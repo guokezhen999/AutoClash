@@ -1,0 +1,34 @@
+# Byte-code files
+*.pyc
+__pycache__/
+
+# Virtual environment
+venv/
+.venv/
+
+# IDE specific files
+.vscode/
+.idea/
+
+# Operating System files
+.DS_Store
+Thumbs.db
+
+# User-specific configuration or sensitive data
+config.ini          # If it contains sensitive API keys/credentials
+*.env
+.env.local
+
+# Log files
+*.log
+
+# Test output
+.pytest_cache/
+
+# Large files tracked by Git LFS
+*.gif
+*.mp4
+*.mov
+*.avi
+*.jpg
+*.png
