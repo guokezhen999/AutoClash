@@ -60,11 +60,7 @@ class AutoClash:
 
         # 切号信息
         self.switchAccount = True
-        # self.accountList = ['monica', 'Muth', 'SILENT', 'tau', 'a7',
-        #                     'a8', 'nai', 'GC', 'pre', 'End',
-        #                     '40', 'PIN', 'a19', 'a20', 'a21']
         self.accountList = ['40', 'PIN', 'a19', 'a20', 'a21', 'GC']
-        # self.accountList = ['大', '独', '总', '时', '看', '也', '十', '从', '词']
         self.current_player_idx = 0
         self.current_player_name = self.accountList[self.current_player_idx]
 
