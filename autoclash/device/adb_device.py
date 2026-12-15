@@ -1,0 +1,228 @@
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+import cv2
+import numpy as np
+
+
+BASE_SIZE = (2560, 1440)
+_RESOLUTION_RE = re.compile(r'^\s*(\d+)\s*[xX*×]\s*(\d+)\s*$')
+
+
+def validate_resolution(width, height):
+    width, height = int(width), int(height)
+    if width < 960 or height < 540 or width <= height or width * 9 != height * 16:
+        raise ValueError(
+            f'分辨率 {width}×{height} 不受支持，当前模板需要横屏 16:9（如 1600×900、1920×1080、2560×1440）'
+        )
+    return width, height
+
+
+def parse_resolution(value):
+    if value is None:
+        return None
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        return validate_resolution(value[0], value[1])
+    if isinstance(value, str):
+        text = value.strip()
+        if not text or text.lower() == 'auto':
+            return None
+        match = _RESOLUTION_RE.fullmatch(text)
+        if not match:
+            raise ValueError('分辨率格式无效，请使用 宽x高（如 1600x900 或 2560x1440）')
+        return validate_resolution(int(match.group(1)), int(match.group(2)))
+    raise ValueError('分辨率格式无效，请使用 宽x高（如 1600x900 或 2560x1440）')
+
+
+def normalize_frame(frame, target_size=BASE_SIZE):
+    if frame is None or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
+        return frame
+    height, width = frame.shape[:2]
+    if (width, height) == target_size:
+        return frame
+    validate_resolution(width, height)
+    interpolation = cv2.INTER_AREA if width > target_size[0] else cv2.INTER_CUBIC
+    return cv2.resize(frame, target_size, interpolation=interpolation)
+
+
+def _run(*args, timeout=15):
+    result = subprocess.run(args, capture_output=True, timeout=timeout)
+    if result.returncode:
+        detail = (result.stderr or result.stdout).decode(errors='replace').strip()
+        raise RuntimeError(f'{args[0]} 失败 ({result.returncode}): {detail}')
+    return result.stdout
+
+
+def _sdk_tool(sdk, pattern):
+    tools = sorted(sdk.glob(pattern))
+    if not tools:
+        raise FileNotFoundError(f'未找到 {sdk / pattern}，请配置 ANDROID_HOME')
+    return tools[-1]
+
+
+def _build_pinch():
+    source = Path(__file__).with_name('Pinch.java')
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
+    cache = Path.home() / '.cache' / 'autoclash'
+    output = cache / f'pinch-{digest}.jar'
+    if output.is_file():
+        return output
+    sdk = Path(os.getenv('ANDROID_HOME') or os.getenv('ANDROID_SDK_ROOT') or
+               Path.home() / 'Library/Android/sdk')
+    platform = _sdk_tool(sdk, 'platforms/android-*/android.jar')
+    compiler = _sdk_tool(sdk, 'build-tools/*/d8')
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cache) as directory:
+        work = Path(directory)
+        _run('javac', '--release', '8', '-classpath', platform, '-d', work, source, timeout=60)
+        _run(compiler, '--lib', platform, '--min-api', '26', '--output', work / output.name,
+             work / 'Pinch.class', timeout=60)
+        (work / output.name).replace(output)
+    return output
+
+
+def _duration(milliseconds):
+    if not 50 <= milliseconds <= 10000:
+        raise ValueError('手势时长应在 50 到 10000 毫秒之间')
+    return int(milliseconds)
+
+
+class AdbDevice:
+    """坐标以当前 Android 截图（或启用的 logical_size）的左上角为原点，单位为像素。"""
+
+    def __init__(self, serial=None, *, raw_screenshots=False, required_size=None,
+                 resolution=None, logical_size=None):
+        self._required_size = parse_resolution(required_size) if required_size is not None else None
+        self._resolution = parse_resolution(resolution) if resolution is not None else None
+        self._logical_size = parse_resolution(logical_size) if logical_size is not None else None
+        if self._resolution is not None and self._logical_size is None:
+            self._logical_size = BASE_SIZE
+        self._raw_screenshots = raw_screenshots
+        self.serial = serial or os.getenv('ANDROID_SERIAL')
+        if not self.serial:
+            self.serial = _run('adb', 'get-serialno').decode().strip()
+            if not self.serial or self.serial == 'unknown':
+                raise RuntimeError('请通过 -s 或 ANDROID_SERIAL 指定已连接的 ADB 设备')
+        self._physical_size = self._resolution
+        self._size = self._logical_size or self._physical_size
+        self._remote = None
+
+    def _adb(self, *args):
+        return _run('adb', '-s', self.serial, *map(str, args))
+
+    def screenshot(self):
+        frame = self._capture()
+        actual = self._physical_size
+        expected = self._resolution or self._required_size
+        if expected and actual != expected:
+            raise ValueError(f'截图为 {actual[0]}×{actual[1]}，与目标分辨率 '
+                             f'{expected[0]}×{expected[1]} 不符')
+        if self._logical_size:
+            frame = normalize_frame(frame, self._logical_size)
+            self._size = self._logical_size
+        else:
+            self._size = actual
+        return frame
+
+    def _capture(self):
+        if self._raw_screenshots:
+            data = self._adb('exec-out', 'screencap')
+            if len(data) >= 12:
+                width, height, pixel_format = map(int, np.frombuffer(data, '<u4', count=3))
+                offset = len(data) - width * height * 4
+                if width and height and pixel_format in (1, 2) and offset in (12, 16):
+                    pixels = np.frombuffer(data, np.uint8, offset=offset).reshape(height, width, 4)
+                    self._physical_size = width, height
+                    return cv2.cvtColor(pixels, cv2.COLOR_RGBA2BGR)
+            self._raw_screenshots = False
+        data = self._adb('exec-out', 'screencap', '-p')
+        if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+            raise RuntimeError(f'ADB 截图失败: {data[:120]!r}')
+        image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            raise RuntimeError('无法解码 ADB 截图')
+        self._physical_size = image.shape[1], image.shape[0]
+        return image
+
+    @property
+    def physical_size(self):
+        if self._physical_size is None:
+            self.screenshot()
+        return self._physical_size
+
+    @property
+    def size(self):
+        if self._size is None or self._physical_size is None:
+            self.screenshot()
+        return self._size
+
+    def _point(self, pos_x, pos_y):
+        logical_w, logical_h = self.size
+        if not (0 <= pos_x < logical_w and 0 <= pos_y < logical_h):
+            raise ValueError(f'坐标 {(pos_x, pos_y)} 超出屏幕 {(logical_w, logical_h)}')
+        phys_w, phys_h = self.physical_size
+        if (phys_w, phys_h) == (logical_w, logical_h):
+            return int(pos_x), int(pos_y)
+        mapped_x = min(phys_w - 1, max(0, round(pos_x * phys_w / logical_w)))
+        mapped_y = min(phys_h - 1, max(0, round(pos_y * phys_h / logical_h)))
+        return int(mapped_x), int(mapped_y)
+
+    def tap(self, pos_x, pos_y):
+        self._adb('shell', 'input', 'tap', *self._point(pos_x, pos_y))
+
+    def swipe(self, start_x, start_y, end_x, end_y, duration_ms=400):
+        self._adb('shell', 'input', 'swipe', *self._point(start_x, start_y),
+                  *self._point(end_x, end_y), _duration(duration_ms))
+
+    def keyevent(self, code):
+        self._adb('shell', 'input', 'keyevent', int(code))
+
+    def restart_game(self):
+        package = 'com.supercell.clashofclans'
+        activity = self._adb('shell', 'cmd', 'package', 'resolve-activity', '--brief', package)
+        component = activity.decode().strip().splitlines()[-1:]
+        if not component or not component[0].startswith(package + '/'):
+            raise ValueError('无法确认游戏启动入口，不结束进程')
+        activities = self._adb('shell', 'dumpsys', 'activity', 'activities').decode()
+        if not any(package + '/' in line and ('topResumedActivity' in line or 'mResumedActivity' in line)
+                   for line in activities.splitlines()):
+            raise ValueError('游戏不在前台，不结束进程')
+        self._adb('shell', 'am', 'force-stop', package)
+        self._adb('shell', 'am', 'start', '-n', component[0])
+
+    def pinch(self, center_x, center_y, start_radius, end_radius, duration_ms=450):
+        """两指沿水平方向对称移动，半径增大为放大，减小为缩小。"""
+        duration = _duration(duration_ms)
+        logical_w, _ = self.size
+        phys_w, _ = self.physical_size
+        start, end = int(start_radius), int(end_radius)
+        if min(start, end) < 1 or start == end:
+            raise ValueError('两个手势半径必须是不同的正整数')
+        radius = max(start, end)
+        self._point(center_x - radius, center_y)
+        self._point(center_x + radius, center_y)
+        mapped_x, mapped_y = self._point(center_x, center_y)
+        if phys_w != logical_w:
+            scale = phys_w / logical_w
+            start = max(1, round(start * scale))
+            end = max(1, round(end * scale))
+            if start == end:
+                end = start + (1 if end_radius > start_radius else -1)
+        if not self._remote:
+            jar = _build_pinch()
+            remote = f'/data/local/tmp/autoclash-{jar.name}'
+            self._adb('push', jar, remote)
+            self._adb('shell', 'chmod', '444', remote)
+            self._remote = remote
+        self._adb('shell', f'CLASSPATH={self._remote}', 'app_process', '/system/bin',
+                  'Pinch', mapped_x, mapped_y, start, end, duration)
+
+    def zoom(self, direction, duration_ms=450):
+        width, height = self.size
+        near, far = width // 16, width // 4
+        start, end = {'in': (near, far), 'out': (far, near)}[direction]
+        self.pinch(width // 2, height // 2, start, end, duration_ms)

@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AutoClash · 任务控制台</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+                <rect width="32" height="32" rx="9"/>
+                <path d="M7 22 15 7h2l8 15h-5l-4-8-4 8z"/>
+                <circle cx="16" cy="22" r="2"/>
+            </svg>
+            <span>AutoClash</span>
+        </div>
+        <span class="topbar-title">任务控制台</span>
+        <div class="topbar-right">
+            <button type="button" id="live-run-pill" class="live-pill" hidden>
+                <i></i><span id="live-run-text">任务运行中</span>
+            </button>
+            <span class="local"><i></i>仅本机访问</span>
+        </div>
+    </header>
+
+    <div class="layout">
+        <aside class="sidebar">
+            <div class="line sidebar-head">
+                <h2>ADB 设备 <small id="count">0</small></h2>
+                <button type="button" id="refresh" class="icon-btn" title="刷新设备" aria-label="刷新设备">
+                    <svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>
+                </button>
+            </div>
+            <form id="connect" class="connect">
+                <input id="address" type="text" placeholder="端口或 IP:端口" title="输入端口（如 16384）或 IP:端口（如 127.0.0.1:16384）" autocomplete="off" spellcheck="false" aria-label="ADB 地址或端口">
+                <button id="connect-btn" type="submit">连接</button>
+            </form>
+            <p class="connect-feedback" id="connect-feedback" role="status" hidden></p>
+            <nav id="devices" class="device-list" aria-label="设备列表"></nav>
+            <p class="muted discovery-msg" id="discovery" role="status">正在检测设备…</p>
+            <div class="tip">
+                <strong>运行环境</strong>
+                <p>中文界面 · 横屏 16:9（按 2560 × 1440 模板缩放）</p>
+                <span>请将游戏置于前台，并开启 USB 调试或连接模拟器。</span>
+            </div>
+        </aside>
+
+        <main class="main">
+            <section id="empty" class="panel empty">
+                <svg viewBox="0 0 64 64" aria-hidden="true">
+                    <rect x="6" y="14" width="52" height="36" rx="6"/>
+                    <path d="M49 15v34M55 30v4M18 32h18M27 23v18"/>
+                </svg>
+                <h1 id="empty-title">正在检测设备</h1>
+                <p id="empty-message">连接设备后，在这里管理账号和任务。</p>
+                <button type="button" id="retry" class="primary">重新检测设备</button>
+            </section>
+
+            <div id="workspace" hidden>
+                <section class="panel hero-card">
+                    <div class="line hero">
+                        <div class="hero-info">
+                            <div class="heading">
+                                <h1 id="model"></h1>
+                                <span class="badge" id="status"></span>
+                            </div>
+                            <div class="hero-meta">
+                                <code id="serial"></code>
+                                <span class="meta-dot" aria-hidden="true">·</span>
+                                <span id="res-summary" class="muted">自动适配分辨率</span>
+                            </div>
+                        </div>
+                        <div class="actions">
+                            <button type="button" id="reconnect" hidden>重新连接</button>
+                            <button type="button" id="device-settings-toggle" aria-expanded="false" aria-controls="device-settings">
+                                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                                <span>设备设置</span>
+                            </button>
+                            <button type="button" id="scan">
+                                <svg viewBox="0 0 24 24"><circle cx="10" cy="9" r="4"/><path d="M3 20a7 7 0 0 1 12-4m3-3v8m-4-4h8"/></svg>
+                                <span>检测账号</span>
+                            </button>
+                            <button type="button" id="start" class="primary">
+                                <svg viewBox="0 0 24 24"><path d="M6 4v16l14-8z"/></svg>
+                                <span>启动任务</span>
+                            </button>
+                            <button type="button" id="stop" class="danger" hidden>
+                                <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+                                <span>立即停止</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="device-settings" class="settings-drawer" hidden>
+                        <div class="drawer-grid">
+                            <form id="resolution-form" class="drawer-card">
+                                <div class="drawer-card-head">
+                                    <h3>屏幕分辨率</h3>
+                                    <span id="res-hint" class="muted"></span>
+                                </div>
+                                <div class="resolution-inputs">
+                                    <input id="res-width" type="number" min="960" max="7680" step="1" placeholder="宽（自动）" aria-label="屏幕宽度">
+                                    <span class="muted" aria-hidden="true">×</span>
+                                    <input id="res-height" type="number" min="540" max="4320" step="1" placeholder="高（自动）" aria-label="屏幕高度">
+                                    <button id="res-save" type="submit">保存</button>
+                                    <button id="res-detect" type="button">自动获取</button>
+                                    <button id="res-auto" type="button" class="plain">自动适配</button>
+                                </div>
+                            </form>
+
+                            <form id="migrate" class="drawer-card">
+                                <div class="drawer-card-head">
+                                    <h3>迁移账号配置</h3>
+                                    <span id="migrate-tip" class="muted">按 Supercell ID 名称覆盖目标设备配置，不影响源设备</span>
+                                </div>
+                                <div class="migrate-row">
+                                    <label class="inline-field">源设备 <select id="migrate-source"></select></label>
+                                    <span class="muted" aria-hidden="true">→</span>
+                                    <label class="inline-field">目标设备 <select id="migrate-target"></select></label>
+                                    <button id="migrate-apply" class="primary" type="submit">确认迁移</button>
+                                </div>
+                            </form>
+
+                            <div class="drawer-card drawer-danger">
+                                <div class="drawer-card-head">
+                                    <h3>移除设备</h3>
+                                    <span class="muted">清除该设备保存的账号配置与历史运行记录</span>
+                                </div>
+                                <button type="button" id="delete-device" class="danger-ghost">删除设备</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="page-bar">
+                        <nav class="page-tabs" aria-label="工作区页面">
+                            <button type="button" class="page-tab" id="tab-tasks" data-route="tasks" aria-current="page">
+                                <span>任务总览</span>
+                                <span class="tab-pill" id="tab-selected">0 / 0</span>
+                            </button>
+                            <button type="button" class="page-tab" id="tab-batch" data-route="batch">
+                                <span>批量配置</span>
+                            </button>
+                            <button type="button" class="page-tab" id="tab-account" data-route="account">
+                                <span>账号设置</span>
+                                <span class="tab-pill tab-pill-name" id="tab-account-name" hidden></span>
+                            </button>
+                        </nav>
+                        <span id="saved" role="status"></span>
+                    </div>
+                </section>
+
+                <div id="notice" class="notice-bar" role="status" hidden>
+                    <span id="notice-text"></span>
+                    <button type="button" id="notice-action" class="notice-action" hidden></button>
+                </div>
+
+                <!-- 页面一：任务总览 -->
+                <div id="view-tasks" class="page-view">
+                    <section class="panel">
+                        <div id="account-empty" class="placeholder"></div>
+                        <div id="editor" hidden>
+                            <div class="tasks-toolbar">
+                                <div class="toolbar-group">
+                                    <span class="toolbar-label">账号</span>
+                                    <button type="button" id="sel-all" class="mini-btn">一键全选</button>
+                                    <button type="button" id="sel-invert" class="mini-btn">一键反选</button>
+                                    <button type="button" id="sel-none" class="mini-btn ghost">清空</button>
+                                    <span id="selected" class="selection-badge">已选 0 / 0</span>
+                                </div>
+                                <div class="toolbar-group toolbar-scope">
+                                    <span class="toolbar-label">列一键作用范围</span>
+                                    <div class="segmented segmented-sm" role="group" aria-label="任务列一键勾选作用范围">
+                                        <button type="button" id="scope-all" class="seg-btn" aria-pressed="true">全部账号</button>
+                                        <button type="button" id="scope-selected" class="seg-btn" aria-pressed="false">仅已选</button>
+                                    </div>
+                                </div>
+                                <div class="toolbar-group toolbar-right">
+                                    <span class="muted order">顺序：出售 → 购买 → 都城 → 家乡</span>
+                                    <button type="button" id="go-batch" class="accent-outline">批量配置 →</button>
+                                </div>
+                            </div>
+
+                            <div class="table-wrap">
+                                <table class="tasks-table">
+                                    <thead>
+                                        <tr>
+                                            <th class="col-account">账号 / 大本营</th>
+                                            <th class="col-task">
+                                                <div class="col-head">
+                                                    <span>出售</span>
+                                                    <div class="col-actions">
+                                                        <button type="button" class="col-btn" data-col="sell" data-op="all" title="一键勾选或取消「出售」">全选</button>
+                                                        <button type="button" class="col-btn" data-col="sell" data-op="invert" title="一键反选「出售」">反选</button>
+                                                    </div>
+                                                </div>
+                                            </th>
+                                            <th class="col-task">
+                                                <div class="col-head">
+                                                    <span>购买</span>
+                                                    <div class="col-actions">
+                                                        <button type="button" class="col-btn" data-col="buy" data-op="all" title="一键勾选或取消「购买」">全选</button>
+                                                        <button type="button" class="col-btn" data-col="buy" data-op="invert" title="一键反选「购买」">反选</button>
+                                                    </div>
+                                                </div>
+                                            </th>
+                                            <th class="col-task">
+                                                <div class="col-head">
+                                                    <span>都城</span>
+                                                    <div class="col-actions">
+                                                        <button type="button" class="col-btn" data-col="capital" data-op="all" title="一键勾选或取消「都城」">全选</button>
+                                                        <button type="button" class="col-btn" data-col="capital" data-op="invert" title="一键反选「都城」">反选</button>
+                                                    </div>
+                                                </div>
+                                            </th>
+                                            <th class="col-task">
+                                                <div class="col-head">
+                                                    <span>家乡</span>
+                                                    <div class="col-actions">
+                                                        <button type="button" class="col-btn" data-col="home" data-op="all" title="一键勾选或取消「家乡」">全选</button>
+                                                        <button type="button" class="col-btn" data-col="home" data-op="invert" title="一键反选「家乡」">反选</button>
+                                                    </div>
+                                                </div>
+                                            </th>
+                                            <th class="col-home-summary">家乡参数 / 设置</th>
+                                            <th class="col-outcome">执行状态</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="rows"></tbody>
+                                </table>
+                            </div>
+                            <div class="footnote">出售与购买沿用脚本的三种魔法物品，先卖后买。都城使用剩余次数，家乡搜索会消耗金币。</div>
+                        </div>
+                    </section>
+
+                    <section class="panel log-panel" id="log-panel">
+                        <div class="line section-head">
+                            <div class="heading">
+                                <h2>运行日志</h2>
+                                <span id="progress"></span>
+                            </div>
+                            <button type="button" id="follow" class="plain" aria-pressed="true">跟随最新</button>
+                        </div>
+                        <div id="logs" role="log" tabindex="0"></div>
+                    </section>
+                </div>
+
+                <!-- 页面二：批量配置独立页 -->
+                <div id="view-batch" class="page-view" hidden>
+                    <div class="subpage-head">
+                        <button type="button" id="batch-back" class="back-btn">← 返回任务总览</button>
+                        <div class="subpage-titles">
+                            <h2>批量配置</h2>
+                            <p class="muted">先选择目标账号，再设置需要统一覆盖的项；保持「不修改」或留空的字段不会被改动。</p>
+                        </div>
+                    </div>
+
+                    <div id="batch-empty" class="panel placeholder" hidden></div>
+
+                    <div id="batch-body" class="split-view batch-layout" hidden>
+                        <section class="panel target-panel">
+                            <div class="panel-head">
+                                <h3>目标账号</h3>
+                                <span id="batch-target-count" class="selection-badge">已选 0 / 0</span>
+                            </div>
+                            <div class="target-toolbar">
+                                <button type="button" id="batch-sel-all" class="mini-btn">全选</button>
+                                <button type="button" id="batch-sel-invert" class="mini-btn">反选</button>
+                                <button type="button" id="batch-sel-none" class="mini-btn ghost">清空</button>
+                                <button type="button" id="batch-sel-sync" class="mini-btn ghost">同步运行勾选</button>
+                            </div>
+                            <div id="batch-targets" class="target-list"></div>
+                        </section>
+
+                        <form id="batch-form" class="batch-form">
+                            <div id="batch-sections" class="form-stack"></div>
+                            <div class="panel batch-footer">
+                                <div class="batch-preview-wrap">
+                                    <span class="batch-preview-label">待应用变更</span>
+                                    <p id="batch-preview" class="muted">尚未修改任何字段</p>
+                                </div>
+                                <div class="batch-footer-actions">
+                                    <button type="button" id="batch-reset">重置表单</button>
+                                    <button type="submit" id="batch-apply" class="primary">应用到已选账号</button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- 页面三：单个账号设置独立页 -->
+                <div id="view-account" class="page-view" hidden>
+                    <div class="subpage-head">
+                        <button type="button" id="account-back" class="back-btn">← 返回任务总览</button>
+                        <div class="subpage-titles">
+                            <div class="heading">
+                                <h2 id="account-title">账号设置</h2>
+                                <span id="account-meta" class="muted"></span>
+                                <span id="account-status-badge" class="badge" hidden></span>
+                            </div>
+                        </div>
+                        <div class="subpage-nav">
+                            <button type="button" id="account-prev">‹ 上一个</button>
+                            <button type="button" id="account-next">下一个 ›</button>
+                        </div>
+                    </div>
+
+                    <div id="account-view-empty" class="panel placeholder" hidden></div>
+
+                    <div id="account-view-body" class="split-view account-layout" hidden>
+                        <section class="panel rail-panel">
+                            <div class="panel-head">
+                                <h3>设备账号</h3>
+                                <span id="account-rail-count" class="muted"></span>
+                            </div>
+                            <div id="account-rail" class="account-rail" role="listbox" aria-label="切换账号"></div>
+                        </section>
+
+                        <div id="account-detail" class="form-stack"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</body>
+</html>

@@ -24,6 +24,8 @@ config.ini          # If it contains sensitive API keys/credentials
 
 # Test output
 .pytest_cache/
+/cache/test_runs/
+/cache/datasets/deployment/*/report.json
 
 # Large files tracked by Git LFS
 *.gif
@@ -32,3 +34,7 @@ config.ini          # If it contains sensitive API keys/credentials
 *.avi
 *.jpg
 *.png
+!/res/template/army/**/*.png
+!/res/template/capital/**/*.png
+!/res/template/magic_item/*.png
+!/res/template/account/*.png

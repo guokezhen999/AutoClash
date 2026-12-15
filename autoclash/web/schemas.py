@@ -1,0 +1,60 @@
+from typing import Annotated, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+Count = Annotated[int, Field(ge=0, le=2**31 - 1)]
+Positive = Annotated[Count, Field(gt=0)]
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+
+
+class Home(StrictModel):
+    enabled: bool = False
+    battles: Positive = 1
+    max_skips: Count = 0
+    gold: Optional[Count] = None
+    elixir: Optional[Count] = None
+    dark_elixir: Optional[Count] = None
+    event_rewards: bool = False
+
+
+class Changes(StrictModel):
+    selected: bool = False
+    sell: bool = False
+    buy: bool = False
+    capital: bool = False
+    home: Home = Field(default_factory=Home)
+
+    @model_validator(mode='after')
+    def check_fields(self):
+        if not (self.model_fields_set - {'home'} or self.home.model_fields_set):
+            raise ValueError('请选择要修改的字段')
+        return self
+
+
+class Patch(StrictModel):
+    config_version: Count
+    account_ids: list[Positive] = Field(min_length=1)
+    changes: Changes
+
+
+class Start(StrictModel):
+    scan_id: str = Field(min_length=1)
+    config_version: Count
+
+
+class Connect(StrictModel):
+    address: str = Field(max_length=128)
+
+
+class Migrate(StrictModel):
+    source_serial: str = Field(min_length=1, max_length=128)
+    target_serial: str = Field(min_length=1, max_length=128)
+
+
+class Resolution(StrictModel):
+    width: Optional[Positive] = None
+    height: Optional[Positive] = None
