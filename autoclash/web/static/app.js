@@ -1,5 +1,5 @@
 import {api, byId, devicePath, element} from './api.js';
-import {firstIssue, navigate, parseHash} from './state.js';
+import {MAX_INT, firstIssue, navigate, parseHash} from './state.js';
 import {renderTasksView, syncTasksControls} from './tasks_view.js';
 import {prefillBatchFromAccount, renderBatchView, resetBatchForDevice} from './batch_view.js';
 import {renderAccountView} from './account_view.js';
@@ -16,8 +16,25 @@ let migrating = false;
 let deleting = false;
 let resolving = false;
 let togglingScreenshots = false;
-const restartAfterDeployBySerial = new Map();
+const loopConfigBySerial = new Map();
 let discoveryError = '';
+
+function getLoopConfig(serial) {
+    if (!loopConfigBySerial.has(serial)) {
+        loopConfigBySerial.set(serial, {count: '1', infinite: false});
+    }
+    return loopConfigBySerial.get(serial);
+}
+
+function parseLoopCount(cfg) {
+    if (cfg.infinite) return {ok: true, value: null};
+    const raw = String(cfg.count ?? '').trim();
+    const parsed = Number(raw);
+    if (!raw || !Number.isInteger(parsed) || parsed < 1 || parsed > MAX_INT) {
+        return {ok: false, error: `循环次数需为 1 ~ ${MAX_INT} 的整数，或勾选「无限」`};
+    }
+    return {ok: true, value: parsed};
+}
 let revision = 0;
 
 let route = parseHash();
@@ -296,10 +313,19 @@ function controls() {
     saveShot.checked = Boolean(device.save_screenshots);
     saveShot.disabled = device.busy || busyUi || togglingScreenshots;
     saveShot.parentElement.classList.toggle('is-on', saveShot.checked);
-    const homeRestart = byId('home-restart');
-    homeRestart.checked = Boolean(restartAfterDeployBySerial.get(device.serial));
-    homeRestart.disabled = device.busy || busyUi;
-    homeRestart.parentElement.classList.toggle('is-on', homeRestart.checked);
+
+    const loopCfg = getLoopConfig(device.serial);
+    const loopCountInput = byId('loop-count');
+    const loopInfinite = byId('loop-infinite');
+    const loopControl = byId('loop-control');
+    if (document.activeElement !== loopCountInput) {
+        loopCountInput.value = loopCfg.count;
+    }
+    loopInfinite.checked = loopCfg.infinite;
+    const loopLocked = device.busy || busyUi;
+    loopCountInput.disabled = loopLocked || loopCfg.infinite;
+    loopInfinite.disabled = loopLocked;
+    loopControl.classList.toggle('is-on', loopCfg.infinite || Number(loopCfg.count) > 1);
     byId('start').hidden = device.busy;
     byId('start').disabled = locked || !hasAccounts || pending > 0 || !count || !!problem;
     byId('stop').hidden = !device.busy;
@@ -700,8 +726,15 @@ async function act(kind) {
             await api(`/runs/${view.device.run_id}/stop`, 'POST');
         } else {
             const {scan_id, config_version} = view.data;
-            const restart_after_deploy = Boolean(restartAfterDeployBySerial.get(view.device.serial));
-            const body = kind === 'runs' ? {scan_id, config_version, restart_after_deploy} : undefined;
+            let body;
+            if (kind === 'runs') {
+                const parsedLoop = parseLoopCount(getLoopConfig(view.device.serial));
+                if (!parsedLoop.ok) {
+                    view.error = parsedLoop.error;
+                    return;
+                }
+                body = {scan_id, config_version, loop_count: parsedLoop.value};
+            }
             const result = await api(`${view.path}/${kind}`, 'POST', body);
             view.device.run_id = result.run_id;
             view.device.busy = true;
@@ -764,14 +797,33 @@ byId('res-detect').onclick = detectResolution;
 byId('res-auto').onclick = () => saveResolution(null, null);
 
 byId('save-screenshots').onchange = event => toggleScreenshots(event.target.checked);
-byId('home-restart').onchange = event => {
+byId('loop-count').oninput = event => {
+    if (!current) return;
+    const cfg = getLoopConfig(current.device.serial);
+    cfg.count = event.target.value;
+    byId('loop-control').classList.toggle('is-on', cfg.infinite || Number(cfg.count) > 1);
+};
+byId('loop-count').onchange = event => {
+    if (!current) return;
+    const cfg = getLoopConfig(current.device.serial);
+    cfg.count = event.target.value.trim();
+    const parsed = parseLoopCount(cfg);
+    if (!parsed.ok) {
+        current.error = parsed.error;
+    } else {
+        cfg.count = String(parsed.value);
+        current.error = '';
+    }
+    controls();
+};
+byId('loop-infinite').onchange = event => {
     if (!current || current.device.busy || current.action) return;
-    const enabled = Boolean(event.target.checked);
-    restartAfterDeployBySerial.set(current.device.serial, enabled);
+    const cfg = getLoopConfig(current.device.serial);
+    cfg.infinite = Boolean(event.target.checked);
     current.error = '';
-    current.info = enabled
-        ? '已开启「进攻后重进」：主世界下完兵、法术与英雄技能后退后台重进，本次启动每个账号仅进攻 1 场'
-        : '已关闭「进攻后重进」，将按各账号配置场数执行';
+    current.info = cfg.infinite
+        ? '已开启「无限循环」，点击启动后将持续循环执行已选账号队列直至手动停止'
+        : `已关闭「无限循环」，将执行 ${cfg.count || 1} 轮账号队列`;
     controls();
 };
 byId('scan').onclick = () => act('scan');

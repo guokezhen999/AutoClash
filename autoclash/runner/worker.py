@@ -39,7 +39,7 @@ def main():
     else:
         status = execute(
             device, job['queue'], _report, capture=capture,
-            restart_after_deploy=bool(job.get('restart_after_deploy')),
+            loop_count=job.get('loop_count', 1),
         )
         _send(status=status, message='任务全部完成' if status == 'done' else '执行结束，部分账号未全部完成')
 

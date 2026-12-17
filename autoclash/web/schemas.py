@@ -19,6 +19,7 @@ class Home(StrictModel):
     elixir: Optional[Count] = None
     dark_elixir: Optional[Count] = None
     event_rewards: bool = False
+    restart_after_deploy: bool = False
 
 
 class Changes(StrictModel):
@@ -44,7 +45,7 @@ class Patch(StrictModel):
 class Start(StrictModel):
     scan_id: str = Field(min_length=1)
     config_version: Count
-    restart_after_deploy: bool = False
+    loop_count: Optional[Positive] = 1
 
 
 class Connect(StrictModel):

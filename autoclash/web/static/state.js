@@ -21,12 +21,14 @@ export const MAX_INT = 2147483647;
 export function getField(account, key) {
     if (key === 'home') return Boolean(account.home.enabled);
     if (key === 'event_rewards') return Boolean(account.home.event_rewards);
+    if (key === 'restart_after_deploy') return Boolean(account.home.restart_after_deploy);
     return Boolean(account[key]);
 }
 
 export function makeChange(key, value) {
     if (key === 'home') return {home: {enabled: value}};
     if (key === 'event_rewards') return {home: {event_rewards: value}};
+    if (key === 'restart_after_deploy') return {home: {restart_after_deploy: value}};
     return {[key]: value};
 }
 
@@ -74,8 +76,9 @@ export function firstIssue(accounts) {
 }
 
 export function homeChips(home) {
+    const battles = home.restart_after_deploy ? 1 : home.battles;
     const chips = [
-        {text: `${home.battles} 场`, cls: ''},
+        {text: `${battles} 场`, cls: ''},
         {text: `换 ${home.max_skips}`, cls: ''},
     ];
     const thresholds = RESOURCES
@@ -85,6 +88,9 @@ export function homeChips(home) {
         chips.push({text: thresholds.join(' / '), cls: home.enabled ? 'chip-accent' : 'chip-muted'});
     } else if (home.enabled) {
         chips.push({text: '未设门槛', cls: 'chip-warn'});
+    }
+    if (home.restart_after_deploy) {
+        chips.push({text: '进攻后重进', cls: home.enabled ? 'chip-accent' : 'chip-muted'});
     }
     if (home.event_rewards) {
         chips.push({text: '活动奖励', cls: 'chip-muted'});

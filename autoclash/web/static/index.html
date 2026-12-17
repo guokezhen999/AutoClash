@@ -79,10 +79,15 @@
                                 <input type="checkbox" id="save-screenshots">
                                 <span>保留截图</span>
                             </label>
-                            <label class="capture-toggle" title="勾选后主世界下完兵、法术与英雄技能后退后台重进，且本次启动每个账号仅进攻 1 场">
-                                <input type="checkbox" id="home-restart">
-                                <span>进攻后重进</span>
-                            </label>
+                            <div class="loop-control" id="loop-control" title="设置整轮账号队列的循环次数；勾选「无限」则持续循环直到手动停止">
+                                <span class="loop-label">循环</span>
+                                <input type="number" id="loop-count" min="1" max="2147483647" step="1" value="1" aria-label="队列循环次数">
+                                <span class="loop-unit">轮</span>
+                                <label class="loop-infinite">
+                                    <input type="checkbox" id="loop-infinite">
+                                    <span>无限</span>
+                                </label>
+                            </div>
                             <button type="button" id="device-settings-toggle" aria-expanded="false" aria-controls="device-settings">
                                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                                 <span>设备设置</span>

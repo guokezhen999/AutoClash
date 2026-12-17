@@ -11,6 +11,7 @@ const SWITCH_DEFS = [
 
 const HOME_SWITCH_DEFS = [
     {key: 'event_rewards', label: '自动领取活动奖励', sub: '家乡进攻结束后检查领取'},
+    {key: 'restart_after_deploy', label: '进攻后重进', sub: '下完兵、法术与英雄技能后重启游戏（开启时单号仅进攻 1 场）'},
 ];
 
 const SEG_OPTIONS = [
@@ -27,7 +28,10 @@ const SELECT_SEG_OPTIONS = [
 
 function emptyDraft() {
     return {
-        switches: {selected: '', sell: '', buy: '', capital: '', home: '', event_rewards: ''},
+        switches: {
+            selected: '', sell: '', buy: '', capital: '', home: '',
+            event_rewards: '', restart_after_deploy: '',
+        },
         numbers: {battles: '', max_skips: '', gold: '', elixir: '', dark_elixir: ''},
         clears: {gold: false, elixir: false, dark_elixir: false},
     };
@@ -58,6 +62,7 @@ export function prefillBatchFromAccount(account, accounts) {
     draft.switches.capital = account.capital ? 'on' : 'off';
     draft.switches.home = account.home.enabled ? 'on' : 'off';
     draft.switches.event_rewards = account.home.event_rewards ? 'on' : 'off';
+    draft.switches.restart_after_deploy = account.home.restart_after_deploy ? 'on' : 'off';
     draft.numbers.battles = String(account.home.battles);
     draft.numbers.max_skips = String(account.home.max_skips);
     for (const key of RESOURCES) {
@@ -86,6 +91,7 @@ function buildPayload() {
         const boolVal = val === 'on';
         if (def.key === 'home') home.enabled = boolVal;
         else if (def.key === 'event_rewards') home.event_rewards = boolVal;
+        else if (def.key === 'restart_after_deploy') home.restart_after_deploy = boolVal;
         else changes[def.key] = boolVal;
         const word = def.key === 'selected' ? (boolVal ? '选中' : '取消选中') : (boolVal ? '开启' : '关闭');
         summary.push(`${def.label} → ${word}`);

@@ -53,9 +53,9 @@ def scan_accounts(device, report, capture=None):
     return result
 
 
-def _home(device, settings, report, *, account_name=None, capture=None, restart_after_deploy=False):
+def _home(device, settings, report, *, account_name=None, capture=None):
     minimums = {key: settings[key] for key in RESOURCES if settings[key] is not None}
-    restart = bool(restart_after_deploy or settings.get('restart_after_deploy'))
+    restart = bool(settings.get('restart_after_deploy'))
     total = 1 if restart else settings['battles']
     maximum = settings['max_skips']
     progress = dict(completed_battles=0, skip_count=0)
@@ -82,11 +82,10 @@ def _home(device, settings, report, *, account_name=None, capture=None, restart_
     return 'done', f'完成 {total} 场家乡进攻', progress
 
 
-def _perform(device, task, account, report, capture=None, *, restart_after_deploy=False):
+def _perform(device, task, account, report, capture=None):
     name = account['name']
     if task == 'home':
-        return _home(device, account['home'], report, account_name=name, capture=capture,
-                     restart_after_deploy=restart_after_deploy)
+        return _home(device, account['home'], report, account_name=name, capture=capture)
     if task == 'capital':
         record = capture.screen_recorder(account=name, task='capital') if capture else None
         result = raid_once(device, record=record)
@@ -147,7 +146,9 @@ def _account_outcome(outcomes):
     return 'failed', f'任务失败：{names}'
 
 
-def execute(device, queue, emit, capture=None, *, restart_after_deploy=False):
+def execute(device, queue, emit, capture=None, *, loop_count=1):
+    if loop_count is not None and loop_count < 1:
+        raise ValueError('循环次数必须为正整数或无限循环')
     partial = False
     current_name = None
     detect_record = capture.screen_recorder(task='account') if capture else None
@@ -169,69 +170,79 @@ def execute(device, queue, emit, capture=None, *, restart_after_deploy=False):
     elif current_name:
         emit('log', f'当前已登录 {current_name}（未在本次队列中），从 {ordered[0]["name"]} 开始执行')
 
-    for index, account in enumerate(ordered):
-        ordinal = account['ordinal']
-        name = account['name']
-        task = None
-        already_here = start_in_place and index == 0
+    active_name = current_name if start_in_place else None
+    cycle = 0
+    multi_round = loop_count is None or loop_count > 1
+    while loop_count is None or cycle < loop_count:
+        cycle += 1
+        if multi_round:
+            label = f'第 {cycle} 轮' if loop_count is None else f'第 {cycle}/{loop_count} 轮'
+            emit('log', f'开始{label}循环')
+        for account in ordered:
+            ordinal = account['ordinal']
+            name = account['name']
+            task = None
+            already_here = active_name == name
 
-        def report(state, message, details=None):
-            emit(state, message, ordinal=ordinal, task=task, details=details)
+            def report(state, message, details=None):
+                emit(state, message, ordinal=ordinal, task=task, details=details)
 
-        report('running', f'当前已在 {name}，准备执行' if already_here else f'切换至 {name}')
-        logger = logging.getLogger('autoclash.workflows')
-        logger.setLevel(logging.INFO)
-        handler = WorkflowLog(report)
-        logger.addHandler(handler)
-        try:
+            report('running', f'当前已在 {name}，准备执行' if already_here else f'切换至 {name}')
+            logger = logging.getLogger('autoclash.workflows')
+            logger.setLevel(logging.INFO)
+            handler = WorkflowLog(report)
+            logger.addHandler(handler)
             try:
-                switch_record = capture.screen_recorder(account=name, task='switch') if capture else None
-                if already_here:
-                    wait_home(device, record=switch_record)
-                    report('log', '当前已在目标账号，直接执行')
-                else:
-                    switched = switch_account(device, name, record=switch_record)
-                    if switched['state'] != 'SUBMITTED':
-                        raise ValueError(f"切号未提交：{switched['state']}")
-                    wait_home(device, record=switch_record)
-                    report('log', '切号已提交，已进入家乡')
-            except Exception as error:
-                message = str(error)[:500] or '执行异常'
-                _capture_error(device, capture, account=name, task='switch', message=message)
-                partial = True
-                emit('skipped', f'跳过该账号：{message}', ordinal=ordinal)
-                recover_record = capture.screen_recorder(account=name, task='switch') if capture else None
-                if not recover_home(device, None, record=recover_record):
-                    raise ValueError('无法安全恢复家乡，已终止该设备任务')
-                emit('log', '已确认回到家乡', ordinal=ordinal)
-                continue
-
-            outcomes = []
-            for current_task in account['tasks']:
-                task = current_task
-                report('running', f'开始{TASKS[task]}')
                 try:
-                    state, message, details = _perform(
-                        device, task, account, report, capture=capture,
-                        restart_after_deploy=restart_after_deploy,
-                    )
-                    report(state, message, details)
+                    switch_record = capture.screen_recorder(account=name, task='switch') if capture else None
+                    if already_here:
+                        wait_home(device, record=switch_record)
+                        report('log', '当前已在目标账号，直接执行')
+                    else:
+                        switched = switch_account(device, name, record=switch_record)
+                        if switched['state'] != 'SUBMITTED':
+                            raise ValueError(f"切号未提交：{switched['state']}")
+                        wait_home(device, record=switch_record)
+                        active_name = name
+                        report('log', '切号已提交，已进入家乡')
                 except Exception as error:
-                    state = 'failed'
+                    active_name = None
                     message = str(error)[:500] or '执行异常'
-                    _capture_error(device, capture, account=name, task=current_task, message=message)
-                    report('failed', message)
-                outcomes.append((current_task, state, message))
-                task = None
-                if state not in ('done', 'limit'):
-                    recover_record = capture.screen_recorder(account=name, task=current_task) if capture else None
-                    if not recover_home(device, current_task, record=recover_record):
+                    _capture_error(device, capture, account=name, task='switch', message=message)
+                    partial = True
+                    emit('skipped', f'跳过该账号：{message}', ordinal=ordinal)
+                    recover_record = capture.screen_recorder(account=name, task='switch') if capture else None
+                    if not recover_home(device, None, record=recover_record):
                         raise ValueError('无法安全恢复家乡，已终止该设备任务')
                     emit('log', '已确认回到家乡', ordinal=ordinal)
+                    continue
 
-            account_state, account_message = _account_outcome(outcomes)
-            partial |= account_state != 'done'
-            emit(account_state, account_message, ordinal=ordinal)
-        finally:
-            logger.removeHandler(handler)
+                outcomes = []
+                for current_task in account['tasks']:
+                    task = current_task
+                    report('running', f'开始{TASKS[task]}')
+                    try:
+                        state, message, details = _perform(device, task, account, report, capture=capture)
+                        report(state, message, details)
+                    except Exception as error:
+                        state = 'failed'
+                        message = str(error)[:500] or '执行异常'
+                        _capture_error(device, capture, account=name, task=current_task, message=message)
+                        report('failed', message)
+                    outcomes.append((current_task, state, message))
+                    task = None
+                    if state not in ('done', 'limit'):
+                        recover_record = capture.screen_recorder(account=name, task=current_task) if capture else None
+                        if not recover_home(device, current_task, record=recover_record):
+                            raise ValueError('无法安全恢复家乡，已终止该设备任务')
+                        emit('log', '已确认回到家乡', ordinal=ordinal)
+
+                account_state, account_message = _account_outcome(outcomes)
+                partial |= account_state != 'done'
+                emit(account_state, account_message, ordinal=ordinal)
+            finally:
+                logger.removeHandler(handler)
+        if multi_round:
+            label = f'第 {cycle} 轮' if loop_count is None else f'第 {cycle}/{loop_count} 轮'
+            emit('log', f'{label}循环结束')
     return 'partial' if partial else 'done'

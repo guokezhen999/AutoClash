@@ -137,8 +137,10 @@ function renderDetail(account, locked) {
     strategyHead.append(strategyHeadText);
 
     const strategyGrid = element('div', null, 'field-grid');
+    const restartOn = Boolean(account.home.restart_after_deploy);
     for (const key of ['battles', 'max_skips']) {
         const meta = NUMBERS[key];
+        const lockedByRestart = key === 'battles' && restartOn;
         const box = element('div', null, 'field-box');
         const label = element('label', meta.label, 'field-label');
         const input = element('input');
@@ -147,7 +149,7 @@ function renderDetail(account, locked) {
         input.max = MAX_INT;
         input.step = 1;
         input.required = true;
-        input.disabled = locked;
+        input.disabled = locked || lockedByRestart;
         input.value = account.home[key] ?? '';
         input.onchange = () => {
             if (!input.reportValidity()) {
@@ -157,7 +159,10 @@ function renderDetail(account, locked) {
             saveAccount({home: {[key]: input.valueAsNumber}});
         };
         label.append(input);
-        box.append(label, element('small', meta.hint, 'muted'));
+        const hint = lockedByRestart
+            ? '已开启「进攻后重进」，运行时强制只进攻 1 场（关闭后恢复使用此处场数）'
+            : meta.hint;
+        box.append(label, element('small', hint, 'muted'));
         strategyGrid.append(box);
     }
 
@@ -176,6 +181,22 @@ function renderDetail(account, locked) {
     rewardRow.append(rewardText, rewardCheck);
     rewardBox.append(rewardRow);
     strategyGrid.append(rewardBox);
+
+    const restartBox = element('div', null, 'field-box');
+    restartBox.append(element('span', '进攻后重进', 'field-label'));
+    const restartRow = element('label', null, 'switch-row');
+    const restartText = element('span');
+    restartText.append(
+        element('span', '释放完毕后退后台重进', 'switch-row-label'),
+        element('span', '下完兵、法术与英雄技能后重启游戏，运行时强制只进攻 1 场', 'switch-row-sub'),
+    );
+    const restartCheck = checkbox(`${account.name} 进攻后重进`, restartOn, value => {
+        saveAccount({home: {restart_after_deploy: value}});
+    });
+    restartCheck.disabled = locked;
+    restartRow.append(restartText, restartCheck);
+    restartBox.append(restartRow);
+    strategyGrid.append(restartBox);
 
     strategyCard.append(strategyHead, strategyGrid);
 

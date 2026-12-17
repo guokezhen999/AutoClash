@@ -43,7 +43,8 @@ def _account(row):
                 selected=bool(row['selected']), sell=bool(row['sell']), buy=bool(row['buy']),
                 capital=bool(row['capital']), home=dict(enabled=bool(row['home_enabled']),
                 battles=row['battles'], max_skips=row['max_skips'], gold=row['gold'], elixir=row['elixir'],
-                dark_elixir=row['dark_elixir'], event_rewards=bool(row['event_rewards'])))
+                dark_elixir=row['dark_elixir'], event_rewards=bool(row['event_rewards']),
+                restart_after_deploy=bool(row['restart_after_deploy'])))
 
 
 class Store:
@@ -62,7 +63,8 @@ class Store:
                 scan_id TEXT, position INTEGER, selected INTEGER DEFAULT 0, sell INTEGER DEFAULT 0,
                 buy INTEGER DEFAULT 0, capital INTEGER DEFAULT 0, home_enabled INTEGER DEFAULT 0,
                 battles INTEGER DEFAULT 1, max_skips INTEGER DEFAULT 0, gold INTEGER, elixir INTEGER,
-                dark_elixir INTEGER, event_rewards INTEGER DEFAULT 0, UNIQUE(serial, display_name));
+                dark_elixir INTEGER, event_rewards INTEGER DEFAULT 0,
+                restart_after_deploy INTEGER DEFAULT 0, UNIQUE(serial, display_name));
             CREATE TABLE IF NOT EXISTS runs (
                 run_id TEXT PRIMARY KEY, serial TEXT, kind TEXT, status TEXT, config_version INTEGER,
                 started_at TEXT, ended_at TEXT, reason TEXT, capture_dir TEXT);
@@ -78,6 +80,7 @@ class Store:
                 state TEXT, message TEXT, details TEXT, PRIMARY KEY(run_id, seq));
         ''')
         columns = {row['name'] for row in self.db.execute('PRAGMA table_info(devices)')}
+        account_columns = {row['name'] for row in self.db.execute('PRAGMA table_info(accounts)')}
         run_columns = {row['name'] for row in self.db.execute('PRAGMA table_info(runs)')}
         with self.db:
             if 'resolution_width' not in columns:
@@ -86,6 +89,8 @@ class Store:
                 self.db.execute('ALTER TABLE devices ADD COLUMN resolution_height INTEGER')
             if 'save_screenshots' not in columns:
                 self.db.execute('ALTER TABLE devices ADD COLUMN save_screenshots INTEGER DEFAULT 0')
+            if 'restart_after_deploy' not in account_columns:
+                self.db.execute('ALTER TABLE accounts ADD COLUMN restart_after_deploy INTEGER DEFAULT 0')
             if 'capture_dir' not in run_columns:
                 self.db.execute('ALTER TABLE runs ADD COLUMN capture_dir TEXT')
         for row in self.db.execute("SELECT run_id FROM runs WHERE status='running'").fetchall():
@@ -221,16 +226,19 @@ class Store:
                 scan_id = target_scan_id if (create_preview and row['display_name'] in visible) else None
                 self.db.execute('''INSERT INTO accounts(
                         serial,display_name,village,town_hall,scan_id,position,selected,sell,buy,capital,
-                        home_enabled,battles,max_skips,gold,elixir,dark_elixir,event_rewards)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        home_enabled,battles,max_skips,gold,elixir,dark_elixir,event_rewards,
+                        restart_after_deploy)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(serial,display_name) DO UPDATE SET
                         selected=excluded.selected,sell=excluded.sell,buy=excluded.buy,capital=excluded.capital,
                         home_enabled=excluded.home_enabled,battles=excluded.battles,max_skips=excluded.max_skips,
                         gold=excluded.gold,elixir=excluded.elixir,dark_elixir=excluded.dark_elixir,
-                        event_rewards=excluded.event_rewards''', (
+                        event_rewards=excluded.event_rewards,
+                        restart_after_deploy=excluded.restart_after_deploy''', (
                     target_serial, row['display_name'], row['village'], row['town_hall'], scan_id, row['position'],
                     row['selected'], row['sell'], row['buy'], row['capital'], row['home_enabled'], row['battles'],
-                    row['max_skips'], row['gold'], row['elixir'], row['dark_elixir'], row['event_rewards']))
+                    row['max_skips'], row['gold'], row['elixir'], row['dark_elixir'], row['event_rewards'],
+                    row['restart_after_deploy']))
             return dict(source_serial=source_serial, target_serial=target_serial, total=len(rows), matched=matched,
                         needs_scan=False)
 
@@ -274,10 +282,11 @@ class Store:
         if start and start.scan_id != data['scan_id']:
             raise Conflict('账号列表已变化，请刷新页面')
         queue = build_queue(data['accounts']) if start else []
-        restart_after_deploy = bool(start and start.restart_after_deploy)
-        if restart_after_deploy:
+        loop_count = start.loop_count if start else 1
+        if start:
             queue = [
-                dict(account, home=dict(account['home'], battles=1, restart_after_deploy=True))
+                dict(account, home=dict(account['home'], battles=1))
+                if account['home'].get('restart_after_deploy') else account
                 for account in queue
             ]
         capture_dir = None
@@ -299,14 +308,19 @@ class Store:
                 self.db.executemany('INSERT INTO run_tasks(run_id,ordinal,task,status) VALUES (?,?,?,?)',
                                     [(run_id, ordinal, task, 'queued') for task in account['tasks']])
             if start:
-                suffix = '（主世界进攻后重进 · 每号 1 场）' if restart_after_deploy else ''
+                if loop_count is None:
+                    suffix = '（无限循环）'
+                elif loop_count > 1:
+                    suffix = f'（共 {loop_count} 轮）'
+                else:
+                    suffix = ''
                 start_message = f'准备执行 {len(queue)} 个账号{suffix}'
             else:
                 start_message = '开始检测账号'
             self._event(run_id, 'running', start_message)
         resolution = self.get_resolution(serial)
         return dict(run_id=run_id, kind=kind, serial=serial, queue=queue,
-                    restart_after_deploy=restart_after_deploy,
+                    loop_count=loop_count,
                     resolution=list(resolution) if resolution else None,
                     capture_dir=capture_dir,
                     capture_path=str(capture_path) if capture_path else None)

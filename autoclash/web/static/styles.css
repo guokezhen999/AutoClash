@@ -1263,6 +1263,59 @@ time {
     cursor: not-allowed;
 }
 
+.loop-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    height: 36px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 550;
+    user-select: none;
+    transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.loop-control.is-on {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+.loop-control input[type="number"] {
+    width: 56px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 13px;
+    text-align: center;
+}
+.loop-control input[type="number"]:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.loop-infinite {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 2px;
+    padding-left: 8px;
+    border-left: 1px solid var(--border);
+    cursor: pointer;
+}
+.loop-infinite input {
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+.loop-control:has(#loop-infinite:disabled) {
+    opacity: 0.55;
+}
+
 .log-actions {
     display: flex;
     align-items: center;
