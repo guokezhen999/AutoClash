@@ -1,8 +1,8 @@
 """Detect the Google Play rating prompt and locate its '不再提示' button."""
 
-import cv2
 import numpy as np
-import pytesseract
+
+from autoclash.vision.ocr import read_lines
 
 
 DIALOG_REGION = (600, 540, 1960, 900)
@@ -22,22 +22,19 @@ def _has_dark_dialog(frame, scale):
     return float(bright_text.mean()) >= 0.008
 
 
-def _find_button_box(words, target):
-    cleaned = [word for word in words if word[0]]
-    for start in range(len(cleaned)):
-        joined = ''
-        for end in range(start, len(cleaned)):
-            joined += cleaned[end][0]
-            if joined == target:
-                span = cleaned[start:end + 1]
-                left = min(item[1] for item in span)
-                top = min(item[2] for item in span)
-                right = max(item[3] for item in span)
-                bottom = max(item[4] for item in span)
-                return left, top, right, bottom
-            if not target.startswith(joined):
-                break
-    return None
+def _target_center(box, target):
+    text = ''.join(box.text.split())
+    if text == target:
+        return box.center
+    idx = text.find(target)
+    if idx < 0:
+        return None
+    width = box.right - box.left
+    start_ratio = idx / max(1, len(text))
+    end_ratio = (idx + len(target)) / max(1, len(text))
+    cx = box.left + round(width * (start_ratio + end_ratio) / 2)
+    cy = (box.top + box.bottom) // 2
+    return cx, cy
 
 
 def detect_rating_dialog(frame):
@@ -45,48 +42,26 @@ def detect_rating_dialog(frame):
     if frame is None or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
         return None
     height, width = frame.shape[:2]
-    if width * 9 != height * 16 or width < 1280:
+    if width * 9 != height * 16 or width < 960:
         return None
     scale = width / 2560
     if not _has_dark_dialog(frame, scale):
         return None
     left, top, right, bottom = (round(value * scale) for value in DIALOG_REGION)
     region = frame[top:bottom, left:right]
-    crop_w = DIALOG_REGION[2] - DIALOG_REGION[0]
-    crop_h = DIALOG_REGION[3] - DIALOG_REGION[1]
-    gray = cv2.cvtColor(cv2.resize(region, (crop_w, crop_h)), cv2.COLOR_BGR2GRAY)
-    data = pytesseract.image_to_data(
-        255 - gray,
-        lang='chi_sim',
-        config='--psm 6',
-        output_type=pytesseract.Output.DICT,
-        timeout=3,
-    )
-    lines = []
-    for index, level in enumerate(data['level']):
-        if level == 4:
-            lines.append((data['top'][index], data['top'][index] + data['height'][index], []))
-        elif level == 5 and lines:
-            text = ''.join(data['text'][index].split())
-            if text:
-                x = data['left'][index]
-                y = data['top'][index]
-                w = data['width'][index]
-                h = data['height'][index]
-                lines[-1][2].append((text, x, y, x + w, y + h))
+    lines = read_lines(region, mode='inverted', lang='chi_sim+eng', min_height=None)
+    if not lines:
+        lines = read_lines(region, mode='raw', lang='chi_sim+eng', min_height=None)
 
     prompt_bottom = None
-    for line_top, line_bottom, words in lines:
-        line_text = ''.join(word[0] for word in words)
+    for box in lines:
+        line_text = ''.join(box.text.split())
         if '评分' in line_text and any(key in line_text for key in ('部落冲突', 'Google', 'Clans', '反馈意见')):
-            prompt_bottom = line_bottom
+            prompt_bottom = box.bottom
             continue
-        if prompt_bottom is None or line_top <= prompt_bottom:
+        if prompt_bottom is None or box.top <= prompt_bottom:
             continue
-        box = _find_button_box(words, '不再提示')
-        if box is not None:
-            x1, y1, x2, y2 = box
-            center_x = (x1 + x2) / 2
-            center_y = (y1 + y2) / 2
-            return round(left + center_x * scale), round(top + center_y * scale)
+        center = _target_center(box, '不再提示')
+        if center is not None:
+            return left + center[0], top + center[1]
     return None

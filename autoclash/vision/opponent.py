@@ -1,80 +1,93 @@
-"""Read-only regular battle menu and opponent preview inspection."""
+"""Read-only regular battle menu and opponent preview inspection (1600×900 base)."""
 
 import cv2
 
-from autoclash.vision.digits import read_number
-from autoclash.vision.hud_ocr import has_label, is_home, read_label
+from autoclash.vision.hud_ocr import is_home
+from autoclash.vision.ocr import has_text, read_int, read_text
 
 
-def _bonus_loot(crop, scale):
+def _read_loot_rows(crop, rows, *, color_masks=None):
     loot = {}
-    for resource, center in [('gold', 206), ('elixir', 288), ('dark_elixir', 367)]:
-        row = crop(125, center - 23, 390, center + 23)
-        yellow = cv2.inRange(row, (75, 235, 235), (130, 255, 255))
-        loot[resource] = read_number(cv2.cvtColor(yellow, cv2.COLOR_GRAY2BGR), 30 * scale)
+    for resource, center in rows:
+        band = crop(78, center - 15, 270, center + 15)
+        value = read_int(band, mode='auto', min_value=0)
+        if value is None and color_masks and resource in color_masks:
+            lower, upper = color_masks[resource]
+            mask = cv2.inRange(band, lower, upper)
+            value = read_int(255 - mask, mode='raw', min_value=0)
+        loot[resource] = value
     return loot
 
 
-def _colored_loot(crop, scale):
-    loot = {}
-    for resource, center, color in (
-        ('gold', 201, (204, 251, 255)),
-        ('elixir', 282, (253, 232, 255)),
-        ('dark_elixir', 367, (243, 243, 243)),
-    ):
-        row = crop(126, center - 22, 414, center + 22)
-        mask = cv2.inRange(row, tuple(value - 12 for value in color),
-                           tuple(min(255, value + 5) for value in color))
-        loot[resource] = read_number(cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR), 30 * scale)
-    return loot
+def _colored_loot(crop):
+    masks = {
+        'gold': ((192, 239, 243), (209, 255, 255)),
+        'elixir': ((241, 220, 243), (255, 237, 255)),
+        'dark_elixir': ((231, 231, 231), (248, 248, 248)),
+    }
+    return _read_loot_rows(crop, [('gold', 126), ('elixir', 176), ('dark_elixir', 229)], color_masks=masks)
+
+
+def _bonus_loot(crop):
+    yellow = ((75, 235, 235), (130, 255, 255))
+    masks = {'gold': yellow, 'elixir': yellow, 'dark_elixir': yellow}
+    return _read_loot_rows(crop, [('gold', 129), ('elixir', 180), ('dark_elixir', 229)], color_masks=masks)
+
+
+def _plain_loot(crop):
+    return _read_loot_rows(crop, [('gold', 139), ('elixir', 187), ('dark_elixir', 234)])
 
 
 def _preview(crop, width, include_loot):
-    if has_label(crop(2290, 1015, 2480, 1080), '下一个', exact=False):
+    scale = width / 1600
+    if has_text(crop(1431, 634, 1550, 675), '下一个', exact=False):
         if not include_loot:
             return {'state': 'OPPONENT_PREVIEW'}
-        loot = _colored_loot(crop, width / 2560)
-        next_button = (2384, 1050)
-    elif has_label(crop(1438, 597, 1542, 637, 1600), '下一个', exact=False):
+        loot = _colored_loot(crop)
+        if all(value is None for value in loot.values()):
+            loot = _bonus_loot(crop)
+        next_button = (1490, 656)
+    elif has_text(crop(1438, 597, 1542, 637), '下一个', exact=False):
         if not include_loot:
             return {'state': 'OPPONENT_PREVIEW'}
-        next_button = (2384, 985)
-        if '战利品' in read_label(crop(73, 93, 247, 122, 1600)):
-            loot = {}
-            for resource, center in [('gold', 139), ('elixir', 187), ('dark_elixir', 234)]:
-                row = crop(79, center - 14, 270, center + 14, 1600)
-                loot[resource] = read_number(row, 19 * width / 1600)
+        next_button = (1490, 616)
+        if '战利品' in read_text(crop(73, 93, 247, 122)):
+            loot = _plain_loot(crop)
         else:
-            loot = _bonus_loot(crop, width / 2560)
+            loot = _bonus_loot(crop)
     else:
         return None
-    return {'state': 'OPPONENT_PREVIEW', 'loot': loot,
-            'next_button': tuple(round(coord * width / 2560) for coord in next_button)}
+    return {
+        'state': 'OPPONENT_PREVIEW',
+        'loot': loot,
+        'next_button': tuple(round(coord * scale) for coord in next_button),
+    }
 
 
 def inspect_opponent(frame, *, include_loot=False):
     if frame is None or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
         return {'state': 'UNKNOWN'}
     height, width = frame.shape[:2]
-    if width * 9 != height * 16 or width < 1280:
+    if width * 9 != height * 16 or width < 960:
         return {'state': 'UNKNOWN'}
 
-    def crop(left, top, right, bottom, base=2560):
-        scale = width / base
+    def crop(left, top, right, bottom):
+        scale = width / 1600
         return frame[round(top * scale):round(bottom * scale),
                      round(left * scale):round(right * scale)]
 
     preview = _preview(crop, width, include_loot)
     if preview is not None:
         return preview
-    if cv2.mean(cv2.inRange(frame[::12, ::12], (218,) * 3, (255,) * 3))[0] > 185:
+    if cv2.mean(cv2.inRange(frame[::8, ::8], (218,) * 3, (255,) * 3))[0] > 185:
         return {'state': 'SEARCHING'}
-    if has_label(crop(1110, 25, 1450, 80), '战斗结束', exact=False):
+    end_button = crop(25, 678, 200, 729)
+    if cv2.countNonZero(cv2.inRange(end_button, (0, 0, 175), (120, 120, 255))) >= 0.65 * end_button.shape[0] * end_button.shape[1]:
         return {'state': 'IN_BATTLE'}
-    if has_label(crop(307, 1007, 478, 1063), '搜索对手'):
+    if has_text(crop(192, 629, 299, 664), '搜索对手'):
         return {'state': 'SEARCH_MENU'}
     if is_home(frame):
         return {'state': 'HOME'}
-    if has_label(crop(2190, 1240, 2380, 1324), '进攻', exact=False):
+    if has_text(crop(1369, 775, 1488, 828), '进攻', exact=False):
         return {'state': 'ARMY_CONFIRM'}
     return {'state': 'UNKNOWN'}

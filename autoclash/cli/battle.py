@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--templates', type=Path, default=ARMY_DIR)
     parser.add_argument('--resolution', help='设备分辨率，如 1600x900 或 2560x1440，留空自动识别')
     parser.add_argument('--event-rewards', action='store_true', help='选择限时活动货币，优先符石')
+    parser.add_argument('--restart-after-deploy', action='store_true', help='下完兵、法术和英雄技能后重启游戏回营')
     parser.add_argument('--execute', action='store_true', help='实际缩放、滑动和下兵，默认只识别')
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
@@ -49,7 +50,11 @@ def main():
             return 0
         if not layout and not exit_control(frame) and inspect_opponent(frame)['state'] not in ('OPPONENT_PREVIEW', 'IN_BATTLE'):
             raise ValueError('当前不在对手预览或战斗页面')
-        deploy_once(device, frame, templates, event_rewards=args.event_rewards)
+        deploy_once(
+            device, frame, templates,
+            event_rewards=args.event_rewards,
+            restart_after_deploy=args.restart_after_deploy,
+        )
     except ValueError as error:
         logging.error('%s', error)
         return 1

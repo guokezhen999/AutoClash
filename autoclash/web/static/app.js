@@ -3,7 +3,8 @@ import {firstIssue, navigate, parseHash} from './state.js';
 import {renderTasksView, syncTasksControls} from './tasks_view.js';
 import {prefillBatchFromAccount, renderBatchView, resetBatchForDevice} from './batch_view.js';
 import {renderAccountView} from './account_view.js';
-import {renderProgress, watch} from './logs.js';
+import {renderRecordsView} from './records_view.js';
+import {renderProgress, setOpenRecordsHandler, watch} from './logs.js';
 
 const labels = {device: '空闲', unauthorized: '未授权', offline: '离线', disconnected: '已断开'};
 
@@ -14,6 +15,8 @@ let connecting = false;
 let migrating = false;
 let deleting = false;
 let resolving = false;
+let togglingScreenshots = false;
+const restartAfterDeployBySerial = new Map();
 let discoveryError = '';
 let revision = 0;
 
@@ -124,18 +127,18 @@ function sidebar() {
 function viewMeta() {
     const {device, data, fault, loading, action} = current;
     const online = device.state === 'device' && !discoveryError;
-    const ready = ['done', 'partial'].includes(data.scan_state);
+    const hasAccounts = data.accounts.length > 0;
     const busyUi = loading || action || migrating || deleting || resolving;
     const locked = !online || device.busy || busyUi || !!fault;
-    const editLocked = locked || !ready;
+    const editLocked = locked || !hasAccounts;
     const emptyMessage = loading
         ? '正在读取账号…'
         : device.busy
             ? '正在检测账号，请切回「任务总览」查看运行日志…'
-            : ready
+            : data.scan_state === 'done' || data.scan_state === 'partial'
                 ? '没有识别到账号，请检查游戏界面后重新检测。'
-                : '将游戏停在家乡，点击右上角「检测账号」读取当前设备的账号列表。';
-    return {online, ready, busyUi, locked, editLocked, emptyMessage};
+                : '当前设备暂无账号记录，可点击右上角「检测账号」读取或从其他设备迁移配置。';
+    return {online, hasAccounts, busyUi, locked, editLocked, emptyMessage};
 }
 
 function openAccount(accountId) {
@@ -163,6 +166,14 @@ function openTasks() {
     }
 }
 
+function openRecords(runId = null) {
+    if (!navigate('records', runId)) {
+        route = parseHash();
+        renderActiveView(true);
+        controls();
+    }
+}
+
 function renderActiveView(force = false) {
     if (!current) return;
     const {data} = current;
@@ -173,13 +184,14 @@ function renderActiveView(force = false) {
     byId('view-tasks').hidden = activePage !== 'tasks';
     byId('view-batch').hidden = activePage !== 'batch';
     byId('view-account').hidden = activePage !== 'account';
+    byId('view-records').hidden = activePage !== 'records';
 
     for (const tab of document.querySelectorAll('.page-tab')) {
         if (tab.dataset.route === activePage) tab.setAttribute('aria-current', 'page');
         else tab.removeAttribute('aria-current');
     }
 
-    const stateKey = `${current.device.serial}:${activePage}:${route.accountId ?? ''}:${editLocked}:${accounts.length}:${emptyMessage}`;
+    const stateKey = `${current.device.serial}:${activePage}:${route.accountId ?? ''}:${route.runId ?? ''}:${editLocked}:${accounts.length}:${emptyMessage}`;
     if (!force && stateKey === renderedStateKey) {
         if (activePage === 'tasks') syncTasksControls(accounts, editLocked);
         return;
@@ -222,13 +234,36 @@ function renderActiveView(force = false) {
                 route = parseHash();
             }
         }
+    } else if (activePage === 'records') {
+        renderRecordsView(current.device, route.runId, {
+            onBack: openTasks,
+            onSelectRun: runId => {
+                if (route.runId !== runId) {
+                    navigate('records', runId, true);
+                    route = parseHash();
+                }
+            },
+            onInfo: message => {
+                if (current) {
+                    current.error = '';
+                    current.info = message;
+                    controls();
+                }
+            },
+            onError: message => {
+                if (current) {
+                    current.error = message;
+                    controls();
+                }
+            },
+        });
     }
 }
 
 function controls() {
     if (!current) return;
-    const {device, data, pending, fault, loading, action, error, info} = current;
-    const {online, ready, busyUi, locked, editLocked, emptyMessage} = viewMeta();
+    const {device, data, pending, fault, action, error, info} = current;
+    const {online, hasAccounts, busyUi, locked, emptyMessage} = viewMeta();
     const accounts = data.accounts;
     const count = accounts.filter(account => account.selected).length;
     const problem = firstIssue(accounts);
@@ -248,7 +283,7 @@ function controls() {
     byId('res-detect').disabled = !online || resLocked;
     byId('res-auto').disabled = resLocked || !resText;
     byId('res-hint').textContent = resText
-        ? `当前按 ${resText} 映射到 2560 × 1440 模板`
+        ? `当前按 ${resText} 映射到 1600 × 900 模板`
         : '运行时自动识别横屏 16:9 分辨率并映射';
 
     byId('reconnect').hidden = online || device.busy || !tcp;
@@ -257,8 +292,16 @@ function controls() {
     if (!byId('device-settings').hidden) updateMigrateControls();
 
     byId('scan').disabled = locked || pending > 0;
+    const saveShot = byId('save-screenshots');
+    saveShot.checked = Boolean(device.save_screenshots);
+    saveShot.disabled = device.busy || busyUi || togglingScreenshots;
+    saveShot.parentElement.classList.toggle('is-on', saveShot.checked);
+    const homeRestart = byId('home-restart');
+    homeRestart.checked = Boolean(restartAfterDeployBySerial.get(device.serial));
+    homeRestart.disabled = device.busy || busyUi;
+    homeRestart.parentElement.classList.toggle('is-on', homeRestart.checked);
     byId('start').hidden = device.busy;
-    byId('start').disabled = locked || !ready || pending > 0 || !count || !!problem;
+    byId('start').disabled = locked || !hasAccounts || pending > 0 || !count || !!problem;
     byId('stop').hidden = !device.busy;
     byId('stop').disabled = action;
 
@@ -280,7 +323,7 @@ function controls() {
         ? '保存失败'
         : pending
             ? '正在保存…'
-            : ready && accounts.length
+            : hasAccounts
                 ? '✓ 已自动保存'
                 : '';
     byId('saved').className = fault ? 'error' : 'ok';
@@ -292,13 +335,11 @@ function controls() {
     let hint = '';
     if (!online) {
         hint = discoveryError || (device.state === 'unauthorized' ? '请在设备上允许 USB 调试。' : '设备未连接，请检查 ADB 连接。');
-    } else if (!device.busy && !loading && !ready && accounts.length) {
-        hint = '当前仅展示上次检测结果，请重新检测账号后操作。';
     } else if (data.scan_state === 'partial') {
         hint = '账号列表可能不完整，仅显示本次成功识别的账号。';
     }
 
-    const activeProblem = ready && !device.busy ? problem : null;
+    const activeProblem = hasAccounts && !device.busy ? problem : null;
     const message = [fault || error || info, hint, activeProblem?.message].filter(Boolean).join(' ');
     const notice = byId('notice');
     byId('notice-text').textContent = message;
@@ -505,9 +546,7 @@ async function migrateConfig(event) {
         }
         closeSettingsDrawer();
         const target = devices.find(item => item.serial === target_serial);
-        const summary = result.needs_scan
-            ? `已从 ${source_serial} 迁移 ${result.total} 个账号配置到 ${target_serial}，请点击「检测账号」确认后再启动。`
-            : `已从 ${source_serial} 迁移 ${result.total} 个账号配置到 ${target_serial}（已更新当前列表中的 ${result.matched} 个账号）。`;
+        const summary = `已从 ${source_serial} 迁移 ${result.total} 个账号配置到 ${target_serial}（已更新当前列表中的 ${result.matched} 个账号）。`;
         setConnectFeedback(`已迁移 ${result.total} 个账号配置`, 'ok');
         if (target) await select(target, summary);
     } catch (error) {
@@ -625,6 +664,29 @@ async function detectResolution() {
     }
 }
 
+async function toggleScreenshots(enabled) {
+    const view = current;
+    if (!view || togglingScreenshots || view.device.busy || view.action) return;
+    togglingScreenshots = true;
+    revision++;
+    view.error = '';
+    view.info = '';
+    controls();
+    try {
+        const result = await api(`${view.path}/screenshots`, 'PATCH', {save_screenshots: enabled});
+        view.device.save_screenshots = result.save_screenshots;
+        const listed = devices.find(item => item.serial === view.device.serial);
+        if (listed) listed.save_screenshots = result.save_screenshots;
+        view.info = result.save_screenshots ? '已开启「保留截图」，下次运行将保存截图与文本日志' : '已关闭「保留截图」';
+    } catch (error) {
+        if (current === view) view.error = error.message;
+    } finally {
+        revision++;
+        togglingScreenshots = false;
+        controls();
+    }
+}
+
 async function act(kind) {
     const view = current;
     if (!view || view.action || view.pending) return;
@@ -638,11 +700,11 @@ async function act(kind) {
             await api(`/runs/${view.device.run_id}/stop`, 'POST');
         } else {
             const {scan_id, config_version} = view.data;
-            const body = kind === 'runs' ? {scan_id, config_version} : undefined;
+            const restart_after_deploy = Boolean(restartAfterDeployBySerial.get(view.device.serial));
+            const body = kind === 'runs' ? {scan_id, config_version, restart_after_deploy} : undefined;
             const result = await api(`${view.path}/${kind}`, 'POST', body);
             view.device.run_id = result.run_id;
             view.device.busy = true;
-            if (kind === 'scan') view.data.scan_state = 'required';
             if (current === view) observe(view);
             if (route.page !== 'tasks') openTasks();
         }
@@ -701,12 +763,25 @@ byId('resolution-form').onsubmit = event => {
 byId('res-detect').onclick = detectResolution;
 byId('res-auto').onclick = () => saveResolution(null, null);
 
+byId('save-screenshots').onchange = event => toggleScreenshots(event.target.checked);
+byId('home-restart').onchange = event => {
+    if (!current || current.device.busy || current.action) return;
+    const enabled = Boolean(event.target.checked);
+    restartAfterDeployBySerial.set(current.device.serial, enabled);
+    current.error = '';
+    current.info = enabled
+        ? '已开启「进攻后重进」：主世界下完兵、法术与英雄技能后退后台重进，本次启动每个账号仅进攻 1 场'
+        : '已关闭「进攻后重进」，将按各账号配置场数执行';
+    controls();
+};
 byId('scan').onclick = () => act('scan');
 byId('start').onclick = () => act('runs');
 byId('stop').onclick = () => act('stop');
 
 byId('tab-tasks').onclick = openTasks;
 byId('tab-batch').onclick = openBatch;
+byId('tab-records').onclick = () => openRecords();
+setOpenRecordsHandler(runId => openRecords(runId));
 byId('tab-account').onclick = () => {
     const accounts = current?.data.accounts || [];
     const targetId = accounts.find(item => item.id === lastAccountId)?.id ?? accounts[0]?.id ?? null;

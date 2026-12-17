@@ -5,46 +5,71 @@ import time
 
 import cv2
 
+from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.buy_magic_item import PRICES, detect_buy_magic_item, medal_balance, remaining
 from autoclash.vision.sell_magic_item import ITEMS
+from autoclash.workflows.interrupt import handle_interrupt
 from autoclash.workflows.sell_magic_item import _tap
 
 
 logger = logging.getLogger(__name__)
+TENT_JITTER = (10, 10)
+TAB_JITTER = (16, 10)
+CARD_JITTER = (18, 12)
+CONFIRM_JITTER = (20, 10)
+CLOSE_JITTER = (8, 8)
+SWIPE_JITTER = (20, 12)
+SWIPE_DURATION_JITTER = 60
 
 
-def _wait(device, states, record):
+def _wait(device, states, record, *, recover_states=None):
+    active_states = states
     deadline = time.monotonic() + 10
+    counters = {}
     while time.monotonic() < deadline:
         frame = device.screenshot()
         screen = detect_buy_magic_item(frame, include_counts=False)
-        if screen['state'] in states:
+        if screen['state'] in active_states:
             if record:
                 record(screen, frame)
             return frame, screen
-        time.sleep(0.06)
-    raise ValueError(f'等待 {states} 超时，最后识别结果：{screen}')
+        if handle_interrupt(device, frame, record=record, counters=counters) is not None:
+            deadline = time.monotonic() + 10
+            if recover_states is not None:
+                active_states = recover_states
+            continue
+        sleep_jitter(0.06, 0.02)
+    raise ValueError(f'等待 {active_states} 超时，最后识别结果：{screen}')
 
 
 def _open_shop(device, record):
-    view = _wait(device, ('HOME', 'SHOP', 'TABS'), record)
-    if view[1]['state'] == 'HOME':
-        home = view[1]
-        for swipe in [(1580, 890, 1140, 610, 420), (850, 410, 1740, 1030, 550),
-                      (850, 410, 1740, 1030, 550)]:
-            if home['target']:
-                break
-            device.swipe(*swipe)
-            time.sleep(0.45)
-            _, home = _wait(device, ('HOME',), record)
-        if not home['target']:
-            raise ValueError('未找到商人帐篷')
-        _tap(device, home['target'])
-        view = _wait(device, ('SHOP', 'TABS'), record)
-    if view[1]['state'] == 'TABS':
-        _tap(device, view[1]['target'])
-        view = _wait(device, ('SHOP',), record)
-    return view
+    states = ('HOME', 'SHOP', 'TABS')
+    view = _wait(device, states, record)
+    for _ in range(4):
+        if view[1]['state'] == 'SHOP':
+            return view
+        if view[1]['state'] == 'HOME':
+            home = view[1]
+            for swipe in [(988, 556, 713, 381, 420), (531, 256, 1088, 644, 550),
+                          (531, 256, 1088, 644, 550)]:
+                if home['target']:
+                    break
+                device.swipe(
+                    *swipe,
+                    start_jitter=SWIPE_JITTER, end_jitter=SWIPE_JITTER,
+                    duration_jitter=SWIPE_DURATION_JITTER,
+                )
+                sleep_jitter(0.45, 0.10)
+                _, home = _wait(device, ('HOME',), record)
+            if not home['target']:
+                raise ValueError('未找到商人帐篷')
+            _tap(device, home['target'], jitter=TENT_JITTER)
+            view = _wait(device, ('SHOP', 'TABS'), record, recover_states=states)
+            continue
+        if view[1]['state'] == 'TABS':
+            _tap(device, view[1]['target'], jitter=TAB_JITTER)
+            view = _wait(device, ('SHOP',), record, recover_states=states)
+    raise ValueError(f'未能打开商人商店，最后识别结果：{view[1]}')
 
 
 def _find(device, view, name, record):
@@ -57,13 +82,17 @@ def _find(device, view, name, record):
             return view, card
         if not moved or attempt == 8:
             break
-        before = view[0][230:1350:6, 760:2200:6]
+        before = view[0][144:844:6, 475:1375:6]
         above = card or any(other in view[1]['items'] for other in later)
-        start, end = (550, 820) if above else (1070, 480)
-        device.swipe(1490, start, 1490, end, 480)
-        time.sleep(0.2)
+        start, end = (344, 513) if above else (669, 300)
+        device.swipe(
+            931, start, 931, end, 480,
+            start_jitter=SWIPE_JITTER, end_jitter=SWIPE_JITTER,
+            duration_jitter=SWIPE_DURATION_JITTER,
+        )
+        sleep_jitter(0.2, 0.05)
         view = _wait(device, ('SHOP',), record)
-        after = view[0][230:1350:6, 760:2200:6]
+        after = view[0][144:844:6, 475:1375:6]
         moved = cv2.mean(cv2.absdiff(before, after))[1] >= 5
     return view, None
 
@@ -80,15 +109,15 @@ def _buy(device, view, name, card, record):
     if not count:
         return view, count
     for _ in range(2):
-        _tap(device, card['target'])
+        _tap(device, card['target'], jitter=CARD_JITTER)
         _, confirm = _wait(device, ('CONFIRM',), record)
         if confirm['item'] == name and confirm['target']:
-            _tap(device, confirm['target'])
+            _tap(device, confirm['target'], jitter=CONFIRM_JITTER)
             for _ in range(count - 1):
-                _tap(device, card['target'])
-                _tap(device, confirm['target'])
+                _tap(device, card['target'], jitter=CARD_JITTER)
+                _tap(device, confirm['target'], jitter=CONFIRM_JITTER)
             return _wait(device, ('SHOP',), record), count
-        _tap(device, confirm['close'])
+        _tap(device, confirm['close'], jitter=CLOSE_JITTER)
         view = _wait(device, ('SHOP',), record)
         card = view[1]['items'].get(name)
         if not card or card['gray']:
@@ -111,13 +140,13 @@ def buy_magic_item(device, record=None):
     except (ValueError, RuntimeError, OSError, cv2.error):
         _, screen = _wait(device, ('SHOP', 'CONFIRM', 'HOME'), record)
         if screen['state'] == 'CONFIRM':
-            _tap(device, screen['close'])
+            _tap(device, screen['close'], jitter=CLOSE_JITTER)
             _, screen = _wait(device, ('SHOP',), record)
         if screen['state'] == 'SHOP':
-            _tap(device, screen['close'])
+            _tap(device, screen['close'], jitter=CLOSE_JITTER)
             _wait(device, ('HOME',), record)
         raise
-    _tap(device, view[1]['close'])
+    _tap(device, view[1]['close'], jitter=CLOSE_JITTER)
     _wait(device, ('HOME',), record)
     if skipped:
         return {'state': 'PARTIAL', 'submitted': submitted, 'skipped': skipped}

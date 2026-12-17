@@ -3,6 +3,7 @@
 import logging
 import time
 
+from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.chest import TAP_POINT, detect_chest
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.rating import detect_rating_dialog
@@ -10,9 +11,14 @@ from autoclash.vision.rating import detect_rating_dialog
 
 logger = logging.getLogger(__name__)
 TAP_INTERVAL = 0.45
+TAP_INTERVAL_JITTER = 0.10
 MAX_TAPS = 20
 MAX_RATING_TAPS = 3
+MAX_CLAIM_TAPS = 3
 MAX_CONTINUE_TAPS = 3
+RATING_JITTER = (14, 6)
+BUTTON_JITTER = (24, 12)
+CHEST_TAP_JITTER = (50, 40)
 
 
 def dismiss_rating(device, *, frame=None, record=None):
@@ -22,10 +28,10 @@ def dismiss_rating(device, *, frame=None, record=None):
     if target is None:
         return False
     logger.info('识别到评分弹窗，点击不再提示：%s', target)
-    device.tap(*target)
+    device.tap(*target, jitter=RATING_JITTER)
     if record:
         record({'state': 'RATING_DIALOG', 'target': target}, current)
-    time.sleep(0.45)
+    sleep_jitter(0.45, 0.12)
     return True
 
 
@@ -41,6 +47,7 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
     seen_chest = False
     taps = 0
     rating_taps = 0
+    claim_taps = 0
     continue_taps = 0
     unknown_streak = 0
 
@@ -51,15 +58,30 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
             if rating_taps > MAX_RATING_TAPS:
                 raise ValueError('点击评分弹窗「不再提示」后弹窗未关闭')
             logger.info('识别到评分弹窗，点击不再提示：%s', screen['target'])
-            device.tap(*screen['target'])
+            device.tap(*screen['target'], jitter=RATING_JITTER)
             rating_dismissed = True
             if record:
                 record(screen, current)
-            time.sleep(0.45)
+            sleep_jitter(0.45, 0.12)
             current = device.screenshot()
             screen = detect_chest(current)
             if screen['state'] == 'UNKNOWN' and not seen_chest:
                 return {'state': 'RATING_DISMISSED', 'rating_dismissed': True, 'taps': taps}
+            continue
+
+        if state == 'CHEST_CLAIM':
+            seen_chest = True
+            unknown_streak = 0
+            claim_taps += 1
+            if claim_taps > MAX_CLAIM_TAPS:
+                raise ValueError('点击胜利之星宝箱「领取」后页面未关闭')
+            logger.info('识别到胜利之星宝箱领取弹窗，点击领取：%s', screen['target'])
+            if record:
+                record(screen, current)
+            device.tap(*screen['target'], jitter=BUTTON_JITTER)
+            sleep_jitter(0.6, 0.15)
+            current = device.screenshot()
+            screen = detect_chest(current)
             continue
 
         if state == 'CHEST_TAP':
@@ -75,13 +97,13 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
                 if record:
                     record(screen, current)
                 for index in range(batch):
-                    device.tap(*target)
+                    device.tap(*target, jitter=CHEST_TAP_JITTER)
                     taps += 1
                     if index + 1 < batch:
-                        time.sleep(TAP_INTERVAL)
-                time.sleep(0.6)
+                        sleep_jitter(TAP_INTERVAL, TAP_INTERVAL_JITTER)
+                sleep_jitter(0.6, 0.15)
             else:
-                time.sleep(0.45)
+                sleep_jitter(0.45, 0.12)
             current = device.screenshot()
             screen = detect_chest(current)
             continue
@@ -95,10 +117,10 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
             logger.info('识别到宝箱奖励，点击继续：%s', screen['target'])
             if record:
                 record(screen, current)
-            device.tap(*screen['target'])
+            device.tap(*screen['target'], jitter=BUTTON_JITTER)
             close_deadline = min(deadline, time.monotonic() + 4)
             while time.monotonic() < close_deadline:
-                time.sleep(0.45)
+                sleep_jitter(0.45, 0.12)
                 current = device.screenshot()
                 screen = detect_chest(current)
                 if screen['state'] != 'CHEST_REWARD':
@@ -113,10 +135,10 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
             if taps >= MAX_TAPS:
                 raise ValueError('敲宝箱后未识别到奖励页面')
             logger.info('宝箱过渡画面持续未出现奖励，补点一次：%s', TAP_POINT)
-            device.tap(*TAP_POINT)
+            device.tap(*TAP_POINT, jitter=CHEST_TAP_JITTER)
             taps += 1
             unknown_streak = 0
-        time.sleep(0.45)
+        sleep_jitter(0.45, 0.12)
         current = device.screenshot()
         screen = detect_chest(current)
 

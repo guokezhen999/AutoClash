@@ -1,113 +1,246 @@
 """Search from home until an opponent meets the requested loot minimums."""
 
+import logging
 import time
 
-from autoclash.vision.battle_end import end_button_visible, exit_control
+from autoclash.device.jitter import sleep_jitter
+from autoclash.vision.battle import MissingDeploymentArea
+from autoclash.vision.battle_end import end_button_visible, exit_control, reward_layout
+from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.opponent import inspect_opponent
-from autoclash.workflows.battle import deploy_once
+from autoclash.workflows.battle import BattleDisconnected, _collect_rewards, deploy_once
+from autoclash.workflows.chest import dismiss_rating
+from autoclash.workflows.interrupt import MAX_RECONNECTS, handle_interrupt
+from autoclash.workflows.reconnect import reconnect
 
 
+logger = logging.getLogger(__name__)
 RESOURCES = ('gold', 'elixir', 'dark_elixir')
+MAX_ABORT_RETRIES = 3
+ATTACK_JITTER = (18, 14)
+BUTTON_JITTER = (24, 12)
+END_JITTER = (18, 10)
+CONFIRM_JITTER = (22, 10)
+RETURN_JITTER = (24, 12)
 
 
 def exit_preview(device):
     frame = device.screenshot()
     if not end_button_visible(frame) or inspect_opponent(frame)['state'] != 'OPPONENT_PREVIEW':
         raise ValueError('未确认仍处于对手预览，停止退出操作')
-    device.tap(183, 1128)
+    device.tap(114, 705, jitter=END_JITTER)
     deadline = time.monotonic() + 30
     confirmed = returning = False
     while time.monotonic() < deadline:
-        time.sleep(0.5)
+        sleep_jitter(0.5, 0.12)
         frame = device.screenshot()
         if is_home(frame):
             return
         control = exit_control(frame)
         if control == 'CONFIRM_END' and not confirmed and not returning:
-            device.tap(1558, 930)
+            device.tap(974, 581, jitter=CONFIRM_JITTER)
             confirmed = True
         elif control == 'RETURN_HOME' and not returning:
-            device.tap(1280, 1240)
+            device.tap(800, 775, jitter=RETURN_JITTER)
             returning = True
+        elif control is None and detect_disconnect(frame) is not None:
+            if reconnect(device, frame=frame) == 'HOME':
+                return
     raise ValueError('退出对手预览后未确认回到家乡')
 
 
+def _abort_battle(device, *, record=None, event_rewards=False):
+    deadline = time.monotonic() + 45
+    last_taps = {}
+    while time.monotonic() < deadline:
+        frame = device.screenshot()
+        if is_home(frame):
+            if record:
+                record('BATTLE', {'state': 'ABORTED_HOME'}, frame)
+            return
+        if event_rewards and reward_layout(frame):
+            _collect_rewards(device, frame, record)
+            continue
+        now = time.monotonic()
+        control = exit_control(frame)
+        if control == 'RETURN_HOME':
+            if now - last_taps.get('RETURN_HOME', -999) >= 3.0:
+                logger.info('放弃战斗：点击回营 (800, 775)')
+                if record:
+                    record('BATTLE', {'state': 'ABORT_RETURN_HOME'}, frame)
+                device.tap(800, 775, jitter=RETURN_JITTER)
+                last_taps['RETURN_HOME'] = now
+        elif control == 'CONFIRM_END':
+            if now - last_taps.get('CONFIRM_END', -999) >= 3.0:
+                logger.info('放弃战斗：点击确定 (974, 581)')
+                if record:
+                    record('BATTLE', {'state': 'ABORT_CONFIRM_END'}, frame)
+                device.tap(974, 581, jitter=CONFIRM_JITTER)
+                last_taps['CONFIRM_END'] = now
+        elif control is None and dismiss_rating(device, frame=frame):
+            continue
+        elif end_button_visible(frame):
+            if now - last_taps.get('END_BATTLE', -999) >= 3.0:
+                logger.info('未检测到可部署区域且无搜索按钮，点击放弃战斗 (114, 705)')
+                if record:
+                    record('BATTLE', {'state': 'ABORT_END_BATTLE'}, frame)
+                device.tap(114, 705, jitter=END_JITTER)
+                last_taps['END_BATTLE'] = now
+        elif control is None and detect_disconnect(frame) is not None:
+            abort_record = (lambda s, img: record('BATTLE', s, img)) if record else None
+            if reconnect(device, frame=frame, record=abort_record) == 'HOME':
+                return
+        sleep_jitter(0.5, 0.12)
+    raise ValueError('放弃战斗后未确认回到家乡')
+
+
 def search_opponent(device, minimums, templates, *, record=None, event_rewards=False,
-                    max_skips=None, on_skip=None):
+                    max_skips=None, on_skip=None, restart_after_deploy=False):
     if not minimums or any(key not in RESOURCES or value < 0 for key, value in minimums.items()):
         raise ValueError('请指定至少一项非负资源门槛')
     if max_skips is not None and max_skips < 0:
         raise ValueError('最大换人次数不能为负数')
     skip_count = 0
-    skipped = candidate = None
+    abort_count = 0
+    interrupt_counters = {}
     steps = (
-        ('HOME', 'HOME', (165, 1250), 12),
-        ('MENU', 'SEARCH_MENU', (390, 1045), 10),
-        ('CONFIRM', 'ARMY_CONFIRM', (2260, 1284), 15),
-        ('PREVIEW', 'OPPONENT_PREVIEW', None, 60),
+        ('HOME', 'HOME', (103, 781), ATTACK_JITTER, 12),
+        ('MENU', 'SEARCH_MENU', (244, 653), BUTTON_JITTER, 10),
+        ('CONFIRM', 'ARMY_CONFIRM', (1413, 803), BUTTON_JITTER, 15),
+        ('PREVIEW', 'OPPONENT_PREVIEW', None, None, 60),
     )
-    for phase, expected, target, timeout in steps:
-        if candidate is not None and phase != 'PREVIEW':
-            continue
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            frame = device.screenshot()
-            if frame is None or frame.shape != (1440, 2560, 3):
-                return dict(status='UNSUPPORTED_SIZE', phase=phase)
-            observation = inspect_opponent(frame, include_loot=True)
-            state = observation['state']
-            if state == 'OPPONENT_PREVIEW' and phase != 'PREVIEW':
+    while True:
+        skipped = candidate = None
+        restart = False
+        for phase, expected, target, target_jitter, timeout in steps:
+            if candidate is not None and phase != 'PREVIEW':
+                continue
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                frame = device.screenshot()
+                if frame is None or frame.shape != (900, 1600, 3):
+                    return dict(status='UNSUPPORTED_SIZE', phase=phase)
+                observation = inspect_opponent(frame, include_loot=True)
+                state = observation['state']
+                if state == 'OPPONENT_PREVIEW' and phase != 'PREVIEW':
+                    if record:
+                        record('PREVIEW', observation, frame)
+                    candidate = observation
+                    break
                 if record:
-                    record('PREVIEW', observation, frame)
-                candidate = observation
-                break
-            if record:
-                record(phase, observation, frame)
-            if state == 'IN_BATTLE':
-                return dict(status='IN_BATTLE', phase=phase)
-            if state == 'HOME' and phase in ('CONFIRM', 'PREVIEW'):
-                return dict(status='RETURNED_HOME', phase=phase)
-            if time.monotonic() >= deadline:
-                return dict(status='TIMEOUT', phase=phase)
-            if state == 'SEARCHING':
-                skipped = None
-            if state != 'OPPONENT_PREVIEW':
-                candidate = None
-            if state == expected:
-                if target is None:
-                    loot = observation.get('loot') or {}
-                    if loot == skipped or any(loot.get(key) is None for key in minimums):
-                        candidate = None
-                        time.sleep(0.45)
-                        continue
-                    if candidate is None or any(candidate['loot'].get(key) != loot[key] for key in minimums):
-                        candidate = observation
-                        time.sleep(0.45)
-                        continue
-                    if all(loot[key] >= value for key, value in minimums.items()):
-                        try:
-                            deploy_once(device, frame, templates, record=record, event_rewards=event_rewards)
-                        except ValueError as error:
-                            return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(error))
-                        return dict(status='DEPLOYED', phase='BATTLE', loot=loot)
-                    if max_skips is not None and skip_count >= max_skips:
-                        exit_preview(device)
-                        return dict(status='LIMIT', phase='PREVIEW', loot=loot, skip_count=skip_count)
-                    device.tap(*observation['next_button'])
-                    skip_count += 1
-                    if on_skip:
-                        on_skip(skip_count)
-                    skipped = loot
+                    record(phase, observation, frame)
+                if state == 'IN_BATTLE':
+                    return dict(status='IN_BATTLE', phase=phase)
+                if state == 'HOME' and phase in ('CONFIRM', 'PREVIEW'):
+                    return dict(status='RETURNED_HOME', phase=phase)
+                if state != expected and phase in ('HOME', 'MENU', 'CONFIRM'):
+                    interrupt_record = (lambda s, img: record(phase, s, img)) if record else None
+                    if handle_interrupt(device, frame, record=interrupt_record, counters=interrupt_counters) is not None:
+                        restart = True
+                        break
+                elif state == 'UNKNOWN' and phase == 'PREVIEW':
+                    interrupt_record = (lambda s, img: record(phase, s, img)) if record else None
+                    if handle_interrupt(device, frame, record=interrupt_record, counters=interrupt_counters) is not None:
+                        restart = True
+                        break
+                if time.monotonic() >= deadline:
+                    return dict(status='TIMEOUT', phase=phase)
+                if state == 'SEARCHING':
+                    skipped = None
+                if state != 'OPPONENT_PREVIEW':
                     candidate = None
-                    deadline = time.monotonic() + timeout
-                    time.sleep(0.45)
-                    continue
-                device.tap(*target)
-                time.sleep(0.45)
+                if state == expected:
+                    if target is None:
+                        loot = observation.get('loot') or {}
+                        if loot == skipped or any(loot.get(key) is None for key in minimums):
+                            if loot == skipped and detect_disconnect(frame) is not None:
+                                interrupt_record = (lambda s, img: record(phase, s, img)) if record else None
+                                if handle_interrupt(device, frame, record=interrupt_record, counters=interrupt_counters) is not None:
+                                    restart = True
+                                    break
+                            candidate = None
+                            sleep_jitter(0.45, 0.12)
+                            continue
+                        if candidate is None or any(candidate['loot'].get(key) != loot[key] for key in minimums):
+                            candidate = observation
+                            sleep_jitter(0.45, 0.12)
+                            continue
+                        if all(loot[key] >= value for key, value in minimums.items()):
+                            try:
+                                deploy_once(
+                                    device, frame, templates, record=record,
+                                    event_rewards=event_rewards,
+                                    restart_after_deploy=restart_after_deploy,
+                                )
+                            except MissingDeploymentArea:
+                                current = device.screenshot()
+                                after = inspect_opponent(current, include_loot=True)
+                                if after['state'] == 'OPPONENT_PREVIEW' and after.get('next_button'):
+                                    if max_skips is not None and skip_count >= max_skips:
+                                        exit_preview(device)
+                                        return dict(status='LIMIT', phase='PREVIEW', loot=loot, skip_count=skip_count)
+                                    logger.info('未检测到可部署区域，存在搜索按钮，继续搜索下一个')
+                                    device.tap(*after['next_button'], jitter=BUTTON_JITTER)
+                                    skip_count += 1
+                                    if on_skip:
+                                        on_skip(skip_count)
+                                    skipped = after.get('loot') or loot
+                                    candidate = None
+                                    deadline = time.monotonic() + timeout
+                                    sleep_jitter(0.45, 0.12)
+                                    continue
+                                abort_count += 1
+                                try:
+                                    _abort_battle(device, record=record, event_rewards=event_rewards)
+                                except ValueError as error:
+                                    return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(error))
+                                if abort_count > MAX_ABORT_RETRIES:
+                                    return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot,
+                                                reason=f'连续放弃 {MAX_ABORT_RETRIES} 次后仍未检测到可部署区域')
+                                logger.info('已放弃并返回家乡，重新开始家乡进攻流程（%d/%d）',
+                                            abort_count, MAX_ABORT_RETRIES)
+                                restart = True
+                                break
+                            except BattleDisconnected as error:
+                                interrupt_counters['reconnect'] = interrupt_counters.get('reconnect', 0) + 1
+                                if interrupt_counters['reconnect'] > MAX_RECONNECTS:
+                                    return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot,
+                                                reason='连续触发掉线重连次数已达上限')
+                                battle_record = (lambda s, img: record('BATTLE', s, img)) if record else None
+                                reconnected = reconnect(device, frame=error.frame, record=battle_record)
+                                if reconnected == 'TIMEOUT':
+                                    return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot,
+                                                reason='掉线重连超时，未能回到家乡')
+                                if error.deployed:
+                                    return dict(status='DEPLOYED', phase='BATTLE', loot=loot)
+                                logger.info('下兵前掉线已重连回营，重新开始搜索对手')
+                                restart = True
+                                break
+                            except ValueError as error:
+                                return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(error))
+                            return dict(status='DEPLOYED', phase='BATTLE', loot=loot)
+                        if max_skips is not None and skip_count >= max_skips:
+                            exit_preview(device)
+                            return dict(status='LIMIT', phase='PREVIEW', loot=loot, skip_count=skip_count)
+                        device.tap(*observation['next_button'], jitter=BUTTON_JITTER)
+                        skip_count += 1
+                        if on_skip:
+                            on_skip(skip_count)
+                        skipped = loot
+                        candidate = None
+                        deadline = time.monotonic() + timeout
+                        sleep_jitter(0.45, 0.12)
+                        continue
+                    device.tap(*target, jitter=target_jitter)
+                    sleep_jitter(0.45, 0.12)
+                    break
+                if phase == 'HOME' and state != 'UNKNOWN':
+                    return dict(status='NOT_HOME', phase=phase)
+                sleep_jitter(0.45, 0.12)
+            else:
+                return dict(status='TIMEOUT', phase=phase)
+            if restart:
                 break
-            if phase == 'HOME' and state != 'UNKNOWN':
-                return dict(status='NOT_HOME', phase=phase)
-            time.sleep(0.45)
-        else:
-            return dict(status='TIMEOUT', phase=phase)
+        if not restart:
+            break

@@ -1,10 +1,12 @@
 import json
+import shutil
 import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import uuid4
 
 from autoclash.device.adb_device import validate_resolution
-from autoclash.runner.queue import build_queue
+from autoclash.runner.queue import TASKS, build_queue
 
 
 class Conflict(Exception):
@@ -13,6 +15,27 @@ class Conflict(Exception):
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def _local_time(iso_text):
+    if not iso_text:
+        return ''
+    try:
+        return datetime.fromisoformat(iso_text).astimezone().strftime('%Y-%m-%d %H:%M:%S')
+    except ValueError:
+        return iso_text
+
+
+def _format_log_line(timestamp, account_name, task, state, message):
+    parts = [f'[{_local_time(timestamp)}]']
+    if account_name:
+        parts.append(f'[{account_name}]')
+    if task:
+        parts.append(f'[{TASKS.get(task, task)}]')
+    if state:
+        parts.append(f'[{state}]')
+    parts.append(message or '')
+    return ' '.join(parts)
 
 
 def _account(row):
@@ -24,14 +47,16 @@ def _account(row):
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, captures_dir=None):
+        self.captures_dir = Path(captures_dir) if captures_dir else None
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript('''
             CREATE TABLE IF NOT EXISTS devices (
                 serial TEXT PRIMARY KEY, model TEXT, last_seen_at TEXT, scan_id TEXT,
                 scan_state TEXT DEFAULT 'required', config_version INTEGER DEFAULT 0,
-                resolution_width INTEGER, resolution_height INTEGER);
+                resolution_width INTEGER, resolution_height INTEGER,
+                save_screenshots INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS accounts (
                 id INTEGER PRIMARY KEY, serial TEXT, display_name TEXT, village TEXT, town_hall INTEGER,
                 scan_id TEXT, position INTEGER, selected INTEGER DEFAULT 0, sell INTEGER DEFAULT 0,
@@ -40,7 +65,7 @@ class Store:
                 dark_elixir INTEGER, event_rewards INTEGER DEFAULT 0, UNIQUE(serial, display_name));
             CREATE TABLE IF NOT EXISTS runs (
                 run_id TEXT PRIMARY KEY, serial TEXT, kind TEXT, status TEXT, config_version INTEGER,
-                started_at TEXT, ended_at TEXT, reason TEXT);
+                started_at TEXT, ended_at TEXT, reason TEXT, capture_dir TEXT);
             CREATE INDEX IF NOT EXISTS recent_runs ON runs(serial, started_at);
             CREATE TABLE IF NOT EXISTS run_accounts (
                 run_id TEXT, ordinal INTEGER, account_id INTEGER, target_name TEXT, config_snapshot TEXT,
@@ -53,15 +78,18 @@ class Store:
                 state TEXT, message TEXT, details TEXT, PRIMARY KEY(run_id, seq));
         ''')
         columns = {row['name'] for row in self.db.execute('PRAGMA table_info(devices)')}
+        run_columns = {row['name'] for row in self.db.execute('PRAGMA table_info(runs)')}
         with self.db:
             if 'resolution_width' not in columns:
                 self.db.execute('ALTER TABLE devices ADD COLUMN resolution_width INTEGER')
             if 'resolution_height' not in columns:
                 self.db.execute('ALTER TABLE devices ADD COLUMN resolution_height INTEGER')
+            if 'save_screenshots' not in columns:
+                self.db.execute('ALTER TABLE devices ADD COLUMN save_screenshots INTEGER DEFAULT 0')
+            if 'capture_dir' not in run_columns:
+                self.db.execute('ALTER TABLE runs ADD COLUMN capture_dir TEXT')
         for row in self.db.execute("SELECT run_id FROM runs WHERE status='running'").fetchall():
             self.finish(row['run_id'], 'interrupted', '服务异常退出，未恢复执行')
-        with self.db:
-            self.db.execute("UPDATE devices SET scan_state='required'")
 
     def devices(self, detected):
         with self.db:
@@ -76,10 +104,7 @@ class Store:
                     FROM devices ORDER BY serial'''):
                 serial = row['serial']
                 state = detected.get(serial, {}).get('state', 'disconnected')
-                device = dict(row, state=state)
-                if state != 'device' and row['scan_state'] != 'required':
-                    self.db.execute("UPDATE devices SET scan_state='required' WHERE serial=?", (serial,))
-                    device['scan_state'] = 'required'
+                device = dict(row, state=state, save_screenshots=bool(row['save_screenshots']))
                 devices.append(device)
             return devices
 
@@ -121,18 +146,46 @@ class Store:
             )
         return {'serial': serial, 'resolution_width': pair[0], 'resolution_height': pair[1]}
 
+    def get_save_screenshots(self, serial):
+        row = self.db.execute(
+            'SELECT save_screenshots FROM devices WHERE serial=?', (serial,)
+        ).fetchone()
+        if not row:
+            raise KeyError('设备不存在')
+        return bool(row['save_screenshots'])
+
+    def set_save_screenshots(self, serial, enabled):
+        if not self.has_device(serial):
+            raise KeyError('设备不存在')
+        value = 1 if enabled else 0
+        with self.db:
+            self.db.execute(
+                'UPDATE devices SET save_screenshots=? WHERE serial=?', (value, serial)
+            )
+        return {'serial': serial, 'save_screenshots': bool(value)}
+
     def delete_device(self, serial):
+        capture_dirs = []
         with self.db:
             if not self.has_device(serial):
                 raise KeyError('设备不存在')
-            run_ids = [row['run_id'] for row in self.db.execute('SELECT run_id FROM runs WHERE serial=?', (serial,))]
-            for run_id in run_ids:
+            rows = self.db.execute('SELECT run_id, capture_dir FROM runs WHERE serial=?', (serial,)).fetchall()
+            for row in rows:
+                run_id = row['run_id']
+                if row['capture_dir']:
+                    capture_dirs.append(row['capture_dir'])
                 self.db.execute('DELETE FROM run_events WHERE run_id=?', (run_id,))
                 self.db.execute('DELETE FROM run_tasks WHERE run_id=?', (run_id,))
                 self.db.execute('DELETE FROM run_accounts WHERE run_id=?', (run_id,))
             self.db.execute('DELETE FROM runs WHERE serial=?', (serial,))
             self.db.execute('DELETE FROM accounts WHERE serial=?', (serial,))
             self.db.execute('DELETE FROM devices WHERE serial=?', (serial,))
+        if self.captures_dir:
+            root = self.captures_dir.resolve()
+            for name in capture_dirs:
+                target = (root / name).resolve()
+                if target.parent == root and target.is_dir():
+                    shutil.rmtree(target, ignore_errors=True)
 
     def migrate(self, source_serial, target_serial):
         if source_serial == target_serial:
@@ -152,7 +205,7 @@ class Store:
             create_preview = target_scan_id is None
             if create_preview:
                 target_scan_id = f'migrated:{uuid4().hex}'
-                self.db.execute('''UPDATE devices SET scan_id=?,scan_state='required',config_version=config_version+1
+                self.db.execute('''UPDATE devices SET scan_id=?,scan_state='done',config_version=config_version+1
                                    WHERE serial=?''', (target_scan_id, target_serial))
                 visible = {row['display_name'] for row in rows if source['scan_id'] and row['scan_id'] == source['scan_id']}
                 if not visible:
@@ -179,7 +232,7 @@ class Store:
                     row['selected'], row['sell'], row['buy'], row['capital'], row['home_enabled'], row['battles'],
                     row['max_skips'], row['gold'], row['elixir'], row['dark_elixir'], row['event_rewards']))
             return dict(source_serial=source_serial, target_serial=target_serial, total=len(rows), matched=matched,
-                        needs_scan=create_preview or target['scan_state'] not in ('done', 'partial'))
+                        needs_scan=False)
 
     def _save_scan(self, serial, run_id, scan):
         for position, card in enumerate(scan['accounts']):
@@ -193,8 +246,8 @@ class Store:
 
     def _current(self, serial, version):
         data = self.accounts(serial)
-        if data['scan_state'] not in ('done', 'partial'):
-            raise Conflict('请先重新检测账号')
+        if not data['accounts']:
+            raise Conflict('当前设备暂无账号记录，请先检测账号或迁移配置')
         if data['config_version'] != version:
             raise Conflict('配置已更新，请刷新页面后再操作')
         return data
@@ -221,29 +274,76 @@ class Store:
         if start and start.scan_id != data['scan_id']:
             raise Conflict('账号列表已变化，请刷新页面')
         queue = build_queue(data['accounts']) if start else []
+        restart_after_deploy = bool(start and start.restart_after_deploy)
+        if restart_after_deploy:
+            queue = [
+                dict(account, home=dict(account['home'], battles=1, restart_after_deploy=True))
+                for account in queue
+            ]
+        capture_dir = None
+        capture_path = None
+        if self.captures_dir and self.get_save_screenshots(serial):
+            capture_dir = f"{datetime.now():%Y%m%d_%H%M%S}_{kind}_{run_id[:8]}"
+            capture_path = self.captures_dir / capture_dir
+            capture_path.mkdir(parents=True, exist_ok=True)
         with self.db:
-            if not start:
-                self.db.execute("UPDATE devices SET scan_state='required' WHERE serial=?", (serial,))
-            self.db.execute('INSERT INTO runs VALUES (?,?,?,?,?,?,NULL,NULL)',
-                            (run_id, serial, kind, 'running', data['config_version'], _now()))
+            self.db.execute(
+                '''INSERT INTO runs(run_id,serial,kind,status,config_version,started_at,ended_at,reason,capture_dir)
+                   VALUES (?,?,?,?,?,?,NULL,NULL,?)''',
+                (run_id, serial, kind, 'running', data['config_version'], _now(), capture_dir),
+            )
             for account in queue:
                 ordinal = account['ordinal']
                 self.db.execute('INSERT INTO run_accounts VALUES (?,?,?,?,?,?,NULL)',
                                 (run_id, ordinal, account['id'], account['name'], json.dumps(account), 'queued'))
                 self.db.executemany('INSERT INTO run_tasks(run_id,ordinal,task,status) VALUES (?,?,?,?)',
                                     [(run_id, ordinal, task, 'queued') for task in account['tasks']])
-            self._event(run_id, 'running', f'准备执行 {len(queue)} 个账号' if start else '开始检测账号')
+            if start:
+                suffix = '（主世界进攻后重进 · 每号 1 场）' if restart_after_deploy else ''
+                start_message = f'准备执行 {len(queue)} 个账号{suffix}'
+            else:
+                start_message = '开始检测账号'
+            self._event(run_id, 'running', start_message)
         resolution = self.get_resolution(serial)
         return dict(run_id=run_id, kind=kind, serial=serial, queue=queue,
-                    resolution=list(resolution) if resolution else None)
+                    restart_after_deploy=restart_after_deploy,
+                    resolution=list(resolution) if resolution else None,
+                    capture_dir=capture_dir,
+                    capture_path=str(capture_path) if capture_path else None)
+
+    def _append_log_file(self, run_id, timestamp, ordinal, task, state, message):
+        if not self.captures_dir:
+            return
+        row = self.db.execute('SELECT capture_dir FROM runs WHERE run_id=?', (run_id,)).fetchone()
+        if not row or not row['capture_dir']:
+            return
+        folder = self.captures_dir / row['capture_dir']
+        if not folder.is_dir():
+            return
+        account_name = None
+        if ordinal is not None:
+            acc = self.db.execute(
+                'SELECT target_name FROM run_accounts WHERE run_id=? AND ordinal=?',
+                (run_id, ordinal),
+            ).fetchone()
+            if acc:
+                account_name = acc['target_name']
+        line = _format_log_line(timestamp, account_name, task, state, message)
+        try:
+            with (folder / 'run.log').open('a', encoding='utf-8') as handle:
+                handle.write(line + '\n')
+        except OSError:
+            pass
 
     def _event(self, run_id, state, message, ordinal=None, task=None, details=None):
+        timestamp = _now()
         self.db.execute('''INSERT INTO run_events SELECT ?,COALESCE(MAX(seq),0)+1,?,?,?,?,?,?
                            FROM run_events WHERE run_id=?''',
-                        (run_id, _now(), ordinal, task, state, message, json.dumps(details), run_id))
+                        (run_id, timestamp, ordinal, task, state, message, json.dumps(details), run_id))
+        self._append_log_file(run_id, timestamp, ordinal, task, state, message)
 
     def record(self, run_id, state, message, ordinal=None, task=None, details=None):
-        reason = message if state in ('failed', 'skipped', 'unverified', 'limit') else None
+        reason = message if state in ('failed', 'skipped', 'unverified', 'limit', 'partial') else None
         with self.db:
             self._event(run_id, state, message, ordinal, task, details)
             if task and state != 'log':
@@ -298,3 +398,53 @@ class Store:
         rows = self.db.execute('''SELECT * FROM run_events WHERE run_id=? AND seq>? ORDER BY seq LIMIT 100''',
                                (run_id, cursor))
         return [dict(row, details=json.loads(row['details'])) for row in rows]
+
+    def runs_for_device(self, serial, limit=50):
+        if not self.has_device(serial):
+            raise KeyError('设备不存在')
+        rows = self.db.execute('''SELECT runs.*,
+                (SELECT count(*) FROM run_events WHERE run_id=runs.run_id) AS event_count,
+                (SELECT count(*) FROM run_accounts WHERE run_id=runs.run_id) AS account_count
+                FROM runs WHERE serial=? ORDER BY started_at DESC LIMIT ?''', (serial, limit))
+        return [dict(row) for row in rows]
+
+    def run_by_capture_dir(self, dir_name):
+        row = self.db.execute('SELECT * FROM runs WHERE capture_dir=?', (dir_name,)).fetchone()
+        return dict(row) if row else None
+
+    def clear_capture_dir(self, dir_name):
+        with self.db:
+            self.db.execute('UPDATE runs SET capture_dir=NULL WHERE capture_dir=?', (dir_name,))
+
+    def format_run_log(self, run_id):
+        run = self.info(run_id)
+        names = {
+            row['ordinal']: row['target_name']
+            for row in self.db.execute(
+                'SELECT ordinal, target_name FROM run_accounts WHERE run_id=?', (run_id,)
+            )
+        }
+        kind_label = '任务运行' if run['kind'] == 'run' else '账号检测'
+        lines = [
+            f"# AutoClash {kind_label}日志 · {run['run_id']}",
+            f"# 设备: {run['serial']} | 状态: {run['status']} | 开始: {_local_time(run['started_at'])}"
+            + (f" | 结束: {_local_time(run['ended_at'])}" if run['ended_at'] else ''),
+        ]
+        if run.get('capture_dir'):
+            lines.append(f"# 截图目录: {run['capture_dir']}")
+        if run.get('reason'):
+            lines.append(f"# 说明: {run['reason']}")
+        lines.append('')
+        rows = self.db.execute(
+            'SELECT timestamp, ordinal, task, state, message FROM run_events WHERE run_id=? ORDER BY seq',
+            (run_id,),
+        )
+        for row in rows:
+            lines.append(_format_log_line(
+                row['timestamp'],
+                names.get(row['ordinal']),
+                row['task'],
+                row['state'],
+                row['message'],
+            ))
+        return '\n'.join(lines) + '\n'

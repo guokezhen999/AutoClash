@@ -6,17 +6,18 @@ import random
 import cv2
 import numpy as np
 
-from autoclash.vision.digits import read_number
+from autoclash.vision.ocr import read_int, read_text
+from autoclash.vision.template import load_template, match_template
 
 
 ARMY_DIR = Path(__file__).resolve().parents[2] / 'res' / 'template' / 'army'
 _HUD_BOXES = (
-    (0, 0, 480, 470),        # 左上对手与战利品信息
-    (1050, 0, 1510, 160),    # 顶部倒计时/战斗标题
-    (1960, 0, 2560, 340),    # 右上自身资源条
-    (0, 1050, 1220, 1440),   # 左下结束/强化按钮
-    (2090, 950, 2560, 1440), # 右下“下一个”按钮
-    (0, 1185, 2560, 1440),   # 底部兵种卡槽栏
+    (0, 0, 300, 294),        # 左上对手与战利品信息
+    (656, 0, 944, 100),      # 顶部倒计时/战斗标题
+    (1225, 0, 1600, 213),    # 右上自身资源条
+    (0, 656, 763, 900),      # 左下结束/强化按钮
+    (1306, 594, 1600, 900),  # 右下“下一个”按钮
+    (0, 741, 1600, 900),     # 底部兵种卡槽栏
 )
 
 
@@ -51,8 +52,11 @@ def load_templates(directory=ARMY_DIR):
         for path in sorted((Path(directory) / kind.value).glob('*.png')):
             if path.stem in templates:
                 raise ValueError(f'不同分类的模板名称重复：{path.stem}')
-            image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-            if image is None or image.shape[0] * 1.25 > 290 or image.shape[1] * 1.25 > 2560 or not image.std():
+            try:
+                image = load_template(path, color=True)
+            except FileNotFoundError:
+                image = None
+            if image is None or image.shape[0] * 1.25 > 182 or image.shape[1] * 1.25 > 1600 or not image.std():
                 raise ValueError(f'需要有效的卡槽头像模板：{path}')
             templates[path.stem] = Template(kind, image)
     if not templates:
@@ -60,60 +64,66 @@ def load_templates(directory=ARMY_DIR):
     return templates
 
 
-def _card_bar(frame):
-    if frame is None or frame.shape != (1440, 2560, 3):
-        raise ValueError('需要 2560×1440 战斗截图')
-    bar = frame[1150:]
-    return bar, cv2.cvtColor(bar, cv2.COLOR_BGR2GRAY)
+_BAR_ROI = (0, 719, 1600, 900)
+_CARD_SCALES = (1.0, 1.25, 1.1, 0.9)
+_SIEGE_CENTER_SHIFT = 25
 
 
-_SIEGE_CENTER_SHIFT = 40
+def _validate_frame(frame):
+    if frame is None or frame.shape != (900, 1600, 3):
+        raise ValueError('需要 1600×900 战斗截图')
 
 
-def _match_card(frame, bar, gray, template):
-    best = 0
-    for scale in (1.0, 1.25, 1.1, 0.9):
-        patch = cv2.resize(template.image, None, fx=scale, fy=scale)
-        scores = cv2.matchTemplate(gray, patch, cv2.TM_CCOEFF_NORMED)
-        _, score, _, position = cv2.minMaxLoc(scores)
-        if score > best:
-            best = score
-            left, top = position
-            height, width = patch.shape
-            best_scale = scale
-        if best >= 0.92:
-            break
-    if best < 0.65:
-        return None
-    portrait = bar[top:top + height, left:left + width]
-    chroma = np.ptp(portrait, axis=2)
-    center_x = left + width // 2
-    if template.kind == UnitType.SIEGE:
-        center_x -= round(_SIEGE_CENTER_SHIFT * best_scale)
-    center = (center_x, 1150 + top + height // 2)
-    card = Card(center, bool(np.mean(chroma > 22) < 0.08), template.kind, best)
-    if best < 0.78 and not (card.kind == UnitType.HERO and has_health_bar(frame, card)):
-        return None
-    return card
+def _to_card(hit, kind, full_height):
+    center_x = hit.center[0]
+    if kind == UnitType.SIEGE:
+        center_x -= round(_SIEGE_CENTER_SHIFT * hit.scale)
+    center_y = hit.top + round(full_height * hit.scale / 2)
+    return Card((center_x, center_y), hit.gray, kind, hit.score)
+
+
+def _match_card(frame, template):
+    full_h = template.image.shape[0]
+    hit = match_template(
+        frame, template.image, roi=_BAR_ROI, threshold=0.65,
+        scales=_CARD_SCALES, mode='auto', early_stop=0.92, check_faded=True,
+    )
+    if hit is not None:
+        card = _to_card(hit, template.kind, full_h)
+        if hit.score >= 0.78 or (template.kind == UnitType.HERO and has_health_bar(frame, card)):
+            return card
+    # Deployed heroes / siege machines get weapon glow or switch arrows over the bottom 35%.
+    if template.kind.single:
+        top_patch = template.image[:round(full_h * 0.65), :]
+        top_hit = match_template(
+            frame, top_patch, roi=_BAR_ROI, threshold=0.75,
+            scales=_CARD_SCALES, mode='auto', early_stop=0.92, check_faded=True,
+        )
+        if top_hit is not None:
+            card = _to_card(top_hit, template.kind, full_h)
+            if has_health_bar(frame, card):
+                return card
+    return None
 
 
 def match_card(frame, name, template):
-    card = _match_card(frame, *_card_bar(frame), template)
+    _validate_frame(frame)
+    card = _match_card(frame, template)
     if card is None:
         raise ValueError(f'已识别的卡槽丢失：{name}')
     return card
 
 
 def battle_cards(frame, templates):
-    bar, gray = _card_bar(frame)
+    _validate_frame(frame)
     matches = []
     for name, template in templates.items():
-        card = _match_card(frame, bar, gray, template)
+        card = _match_card(frame, template)
         if card is not None:
             matches.append((name, card))
     cards = {}
     for name, card in sorted(matches, key=lambda item: item[1].score, reverse=True):
-        if any(abs(card.center[0] - other.center[0]) < 75 for other in cards.values()):
+        if any(abs(card.center[0] - other.center[0]) < 47 for other in cards.values()):
             continue
         cards[name] = card
     return dict(sorted(cards.items(), key=lambda item: item[1].center[0]))
@@ -127,12 +137,12 @@ def unit_deployed(frame, card):
 
 def has_health_bar(frame, card):
     center, row = card.center
-    header = frame[max(0, row - 110):max(0, row - 30), max(0, center - 85):center + 30]
+    header = frame[max(0, row - 69):max(0, row - 19), max(0, center - 53):center + 19]
     if not header.size:
         return False
     health = cv2.inRange(cv2.cvtColor(header, cv2.COLOR_BGR2HSV),
-                         (38, 130, 100), (85, 255, 255))
-    return bool(np.count_nonzero(health, axis=1).max() >= 55)
+                         (38, 200, 195), (85, 255, 255))
+    return bool(np.count_nonzero(np.count_nonzero(health, axis=1) >= 25) >= 3)
 
 
 def card_count(frame, card):
@@ -141,20 +151,25 @@ def card_count(frame, card):
     if card.kind.single:
         return 1
     center, row = card.center
-    crop = frame[max(0, row - 92):max(0, row - 45), max(0, center - 15):center + 75]
+    crop = frame[max(0, row - 58):max(0, row - 28), max(0, center - 9):center + 47]
     if not crop.size:
         return 1
+    text = read_text(crop, mode='auto', lang='eng')
+    if text:
+        digits = text.lstrip('xX×*')
+        if digits.isdecimal() and int(digits) > 0:
+            return int(digits)
     mask = cv2.inRange(crop, (200, 200, 200), (255, 255, 255))
     _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
     components = sorted(
         (int(stat[0]), int(stat[2]))
         for stat in stats[1:]
-        if stat[4] > 20
+        if stat[4] > 8
     )
     if len(components) >= 2:
-        after_x = max(0, components[0][0] + components[0][1] - 2)
-        value = read_number(crop[:, after_x:], 28)
-        if value is not None and value > 0:
+        after_x = max(0, components[0][0] + components[0][1] - 1)
+        value = read_int(crop[:, after_x:], mode='auto', min_value=1)
+        if value is not None:
             return value
     return 1
 
@@ -220,7 +235,7 @@ def totem_points(frame, deployment, count):
     return central_spell_points(valid, deployment, count)
 
 
-def central_spell_points(valid, deployment, count, *, spacing=32, radius=None):
+def central_spell_points(valid, deployment, count, *, spacing=20, radius=None):
     height, width = deployment.shape
     if radius is None:
         radius = height // 4
@@ -259,11 +274,11 @@ def deployment_mask(frame):
 def filter_deployment(frame, candidates, *, inset=230):
     height, width = frame.shape[:2]
     mask = cv2.resize(candidates.astype(np.uint8), (width, height), interpolation=cv2.INTER_NEAREST)
-    scale_x, scale_y = width / 2560, height / 1440
+    scale_x, scale_y = width / 1600, height / 900
     for left, top, right, bottom in _HUD_BOXES:
         mask[round(top * scale_y):round(bottom * scale_y),
              round(left * scale_x):round(right * scale_x)] = 0
-    margin = max(8, round(width / 200))
+    margin = max(5, round(width / 200))
     mask[:margin, :] = 0
     mask[-margin:, :] = 0
     mask[:, :margin] = 0

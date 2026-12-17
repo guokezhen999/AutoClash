@@ -1,44 +1,47 @@
 import time
 
+from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.account import detect_account_screen
 from autoclash.vision.buy_magic_item import detect_buy_magic_item
-from autoclash.vision.chest import detect_chest
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.sell_magic_item import detect_sell_magic_item
-from autoclash.workflows.chest import open_chest
+from autoclash.workflows.interrupt import handle_interrupt
 from autoclash.workflows.reconnect import reconnect
 
 
-def wait_home(device, timeout=45):
+CLOSE_JITTER = (8, 8)
+
+
+def wait_home(device, timeout=45, *, record=None):
     deadline = time.monotonic() + timeout
+    counters = {}
     while time.monotonic() < deadline:
         frame = device.screenshot()
         if is_home(frame):
             return
-        if detect_disconnect(frame):
-            raise ValueError('检测到掉线弹窗')
-        if detect_chest(frame)['state'] != 'UNKNOWN':
-            open_chest(device, frame=frame)
+        if handle_interrupt(device, frame, record=record, counters=counters) is not None:
             deadline = time.monotonic() + timeout
             continue
-        time.sleep(0.5)
+        sleep_jitter(0.5, 0.12)
     raise ValueError('等待家乡页面超时')
 
 
-def recover_home(device, task):
+def recover_home(device, task, *, record=None):
     previous = None
-    for _ in range(7):
+    counters = {}
+    for _ in range(10):
         frame = device.screenshot()
         if is_home(frame):
             return True
         if detect_disconnect(frame):
-            return reconnect(device, frame=frame) == 'HOME'
-        if detect_chest(frame)['state'] != 'UNKNOWN':
-            try:
-                open_chest(device, frame=frame)
-            except ValueError:
-                return False
+            return reconnect(device, frame=frame, record=record) == 'HOME'
+        try:
+            interrupted = handle_interrupt(device, frame, record=record, counters=counters)
+        except ValueError:
+            return False
+        if interrupted is not None:
+            previous = None
             continue
         if task == 'sell':
             screen = detect_sell_magic_item(frame, include_counts=False)
@@ -49,7 +52,7 @@ def recover_home(device, task):
         else:
             screen = {}
         if screen.get('close') and screen['state'] != previous:
-            device.tap(*screen['close'])
+            device.tap(*screen['close'], jitter=CLOSE_JITTER)
             previous = screen['state']
-        time.sleep(0.6)
+        sleep_jitter(0.6, 0.15)
     return False

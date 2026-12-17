@@ -1227,16 +1227,284 @@ time {
     padding: 14px 20px;
 }
 
+/* Capture Toggle & Text Logs */
+.capture-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink-soft);
+    font-size: 13px;
+    font-weight: 550;
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.capture-toggle:hover {
+    border-color: var(--accent-border);
+    background: var(--surface-subtle);
+}
+.capture-toggle.is-on {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+.capture-toggle input {
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+.capture-toggle:has(input:disabled) {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.log-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.text-log {
+    margin: 0;
+    padding: 14px 20px;
+    background: #fcfdfe;
+    height: 215px;
+    overflow: auto;
+    font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--ink);
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+}
+.text-log-tall {
+    height: 540px;
+    border-top: 1px solid var(--line);
+}
+
+/* Records & Captures Page */
+.badge.err {
+    background: var(--red-soft);
+    color: var(--red);
+    border-color: var(--red-border);
+}
+.records-layout {
+    grid-template-columns: 300px minmax(0, 1fr);
+}
+.records-toolbar {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+}
+.records-list {
+    max-height: 600px;
+    overflow-y: auto;
+    padding: 8px;
+    display: grid;
+    gap: 4px;
+}
+.records-list-empty {
+    padding: 24px 14px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+}
+.record-item-time {
+    font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--muted);
+}
+.records-detail-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--line);
+}
+.records-detail-title-wrap {
+    flex: 1;
+    min-width: 220px;
+}
+.records-detail-title-wrap p {
+    margin-top: 4px;
+    font-size: 12.5px;
+}
+.rec-path {
+    font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+    word-break: break-all;
+}
+.records-detail-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.capture-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 14px;
+    padding: 16px 20px 20px;
+}
+.capture-card {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: border-color 0.14s, box-shadow 0.14s;
+}
+.capture-card:hover {
+    border-color: var(--accent-border);
+    box-shadow: var(--shadow-sm);
+}
+.capture-thumb {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: #0f1722;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    cursor: zoom-in;
+}
+.capture-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.capture-card-body {
+    padding: 9px 11px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.capture-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.capture-name {
+    font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.capture-del-btn {
+    padding: 2px 7px;
+    height: auto;
+    font-size: 11.5px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    flex: none;
+}
+.capture-del-btn:hover:not(:disabled) {
+    color: var(--red);
+    background: var(--red-soft);
+    border-color: var(--red-border);
+}
+.capture-meta {
+    font-size: 11.5px;
+    color: var(--muted);
+}
+
+/* Lightbox Modal */
+.lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+.lightbox-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(12, 20, 31, 0.78);
+    backdrop-filter: blur(2px);
+}
+.lightbox-dialog {
+    position: relative;
+    z-index: 1;
+    width: min(1280px, 95vw);
+    max-height: 92vh;
+    background: var(--surface);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.lightbox-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+}
+.lightbox-caption {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.lightbox-caption strong {
+    font: 600 13.5px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--ink);
+}
+.lightbox-caption span {
+    font-size: 12px;
+}
+.lightbox-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.lightbox-stage {
+    flex: 1;
+    min-height: 0;
+    background: #0c121b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    overflow: auto;
+}
+.lightbox-stage img {
+    max-width: 100%;
+    max-height: calc(92vh - 100px);
+    object-fit: contain;
+    display: block;
+    border-radius: 4px;
+}
+
 /* Responsive */
 @media (max-width: 1180px) {
     .drawer-grid { grid-template-columns: 1fr }
     .batch-layout { grid-template-columns: 260px minmax(0, 1fr) }
     .account-layout { grid-template-columns: 230px minmax(0, 1fr) }
+    .records-layout { grid-template-columns: 260px minmax(0, 1fr) }
 }
 @media (max-width: 960px) {
     .layout { grid-template-columns: 220px minmax(0, 1fr) }
-    .batch-layout, .account-layout { grid-template-columns: 1fr }
-    .target-list, .account-rail { max-height: 260px }
+    .batch-layout, .account-layout, .records-layout { grid-template-columns: 1fr }
+    .target-list, .account-rail, .records-list { max-height: 260px }
 }
 @media (max-width: 780px) {
     .topbar { padding: 0 14px; height: 56px; gap: 10px }

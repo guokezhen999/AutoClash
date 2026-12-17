@@ -43,7 +43,7 @@
             <p class="muted discovery-msg" id="discovery" role="status">正在检测设备…</p>
             <div class="tip">
                 <strong>运行环境</strong>
-                <p>中文界面 · 横屏 16:9（按 2560 × 1440 模板缩放）</p>
+                <p>中文界面 · 横屏 16:9（按 1600 × 900 模板缩放）</p>
                 <span>请将游戏置于前台，并开启 USB 调试或连接模拟器。</span>
             </div>
         </aside>
@@ -75,6 +75,14 @@
                         </div>
                         <div class="actions">
                             <button type="button" id="reconnect" hidden>重新连接</button>
+                            <label class="capture-toggle" title="勾选后在本次运行或检测账号期间自动保存关键画面截图与 run.log">
+                                <input type="checkbox" id="save-screenshots">
+                                <span>保留截图</span>
+                            </label>
+                            <label class="capture-toggle" title="勾选后主世界下完兵、法术与英雄技能后退后台重进，且本次启动每个账号仅进攻 1 场">
+                                <input type="checkbox" id="home-restart">
+                                <span>进攻后重进</span>
+                            </label>
                             <button type="button" id="device-settings-toggle" aria-expanded="false" aria-controls="device-settings">
                                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                                 <span>设备设置</span>
@@ -146,6 +154,9 @@
                             <button type="button" class="page-tab" id="tab-account" data-route="account">
                                 <span>账号设置</span>
                                 <span class="tab-pill tab-pill-name" id="tab-account-name" hidden></span>
+                            </button>
+                            <button type="button" class="page-tab" id="tab-records" data-route="records">
+                                <span>截图与日志</span>
                             </button>
                         </nav>
                         <span id="saved" role="status"></span>
@@ -241,9 +252,16 @@
                                 <h2>运行日志</h2>
                                 <span id="progress"></span>
                             </div>
-                            <button type="button" id="follow" class="plain" aria-pressed="true">跟随最新</button>
+                            <div class="log-actions">
+                                <button type="button" id="log-open-captures" class="plain" hidden>查看截图 →</button>
+                                <button type="button" id="log-text-toggle" class="plain" aria-pressed="false">文本日志</button>
+                                <button type="button" id="log-copy" class="plain" disabled>复制文本</button>
+                                <button type="button" id="log-download" class="plain" disabled>下载 .log</button>
+                                <button type="button" id="follow" class="plain" aria-pressed="true">跟随最新</button>
+                            </div>
                         </div>
                         <div id="logs" role="log" tabindex="0"></div>
+                        <pre id="logs-text" class="text-log" hidden></pre>
                     </section>
                 </div>
 
@@ -321,8 +339,96 @@
                         <div id="account-detail" class="form-stack"></div>
                     </div>
                 </div>
+
+                <!-- 页面四：截图与文本日志管理 -->
+                <div id="view-records" class="page-view" hidden>
+                    <div class="subpage-head">
+                        <button type="button" id="records-back" class="back-btn">← 返回任务总览</button>
+                        <div class="subpage-titles">
+                            <h2>截图与文本日志</h2>
+                            <p id="records-root" class="muted">管理当前设备的历史截图目录，并查看或导出文本日志。</p>
+                        </div>
+                        <div class="subpage-nav">
+                            <button type="button" id="records-refresh">刷新列表</button>
+                            <button type="button" id="records-clear-all" class="danger-ghost">清空全部截图</button>
+                        </div>
+                    </div>
+
+                    <div id="records-empty" class="panel placeholder" hidden></div>
+
+                    <div id="records-body" class="split-view records-layout" hidden>
+                        <section class="panel records-list-panel">
+                            <div class="panel-head">
+                                <h3>运行记录</h3>
+                                <span id="records-summary" class="muted"></span>
+                            </div>
+                            <div class="target-toolbar records-toolbar">
+                                <div class="segmented segmented-sm" role="group" aria-label="筛选运行记录">
+                                    <button type="button" id="records-filter-all" class="seg-btn" aria-pressed="true">全部记录</button>
+                                    <button type="button" id="records-filter-captures" class="seg-btn" aria-pressed="false">仅含截图</button>
+                                </div>
+                            </div>
+                            <div id="records-list" class="records-list" role="listbox" aria-label="运行记录列表"></div>
+                        </section>
+
+                        <section class="panel records-detail-panel">
+                            <div id="records-detail-empty" class="placeholder">请选择左侧一条运行记录查看截图或文本日志。</div>
+                            <div id="records-detail" hidden>
+                                <div class="records-detail-head">
+                                    <div class="records-detail-title-wrap">
+                                        <div class="heading">
+                                            <h3 id="rec-title"></h3>
+                                            <span id="rec-badge" class="badge"></span>
+                                        </div>
+                                        <p id="rec-meta" class="muted"></p>
+                                        <p id="rec-dir-path" class="muted rec-path" hidden></p>
+                                    </div>
+                                    <div class="records-detail-actions">
+                                        <div class="segmented segmented-sm" role="group" aria-label="详情视图切换">
+                                            <button type="button" id="rec-tab-images" class="seg-btn" aria-pressed="true">截图</button>
+                                            <button type="button" id="rec-tab-log" class="seg-btn" aria-pressed="false">文本日志</button>
+                                        </div>
+                                        <button type="button" id="rec-copy-log" class="mini-btn">复制日志</button>
+                                        <button type="button" id="rec-download-log" class="mini-btn">下载 .log</button>
+                                        <button type="button" id="rec-delete-dir" class="mini-btn danger-ghost" hidden>删除截图目录</button>
+                                    </div>
+                                </div>
+
+                                <div id="rec-images-pane">
+                                    <div id="rec-images-empty" class="placeholder" hidden></div>
+                                    <div id="rec-images-grid" class="capture-grid"></div>
+                                </div>
+
+                                <div id="rec-log-pane" hidden>
+                                    <pre id="rec-log-text" class="text-log text-log-tall"></pre>
+                                </div>
+                            </div>
+                        </section>
+                    </div>
+                </div>
             </div>
         </main>
+    </div>
+
+    <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="截图预览" hidden>
+        <div class="lightbox-backdrop" id="lightbox-backdrop"></div>
+        <div class="lightbox-dialog">
+            <div class="lightbox-bar">
+                <div class="lightbox-caption">
+                    <strong id="lightbox-name"></strong>
+                    <span id="lightbox-meta" class="muted"></span>
+                </div>
+                <div class="lightbox-actions">
+                    <button type="button" id="lightbox-prev">‹ 上一张</button>
+                    <button type="button" id="lightbox-next">下一张 ›</button>
+                    <button type="button" id="lightbox-delete" class="danger-ghost">删除此图</button>
+                    <button type="button" id="lightbox-close">关闭</button>
+                </div>
+            </div>
+            <div class="lightbox-stage">
+                <img id="lightbox-img" alt="截图预览">
+            </div>
+        </div>
     </div>
 </body>
 </html>

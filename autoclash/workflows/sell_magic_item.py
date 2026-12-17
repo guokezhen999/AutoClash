@@ -5,39 +5,63 @@ import time
 
 import cv2
 
+from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.sell_magic_item import ITEMS, detect_sell_magic_item, item_count
+from autoclash.workflows.interrupt import handle_interrupt
 
 
 logger = logging.getLogger(__name__)
 TAP_INTERVAL = 0.2
+TAP_INTERVAL_JITTER = 0.05
 DETAIL_ATTEMPTS = 3
+ENTRY_JITTER = (12, 10)
+CLOSE_JITTER = (8, 8)
+ITEM_JITTER = (14, 10)
+BUTTON_JITTER = (20, 10)
+SWIPE_JITTER = (24, 12)
+SWIPE_DURATION_JITTER = 60
 
 
-def _wait(device, states, *, item=None, timeout=12, record=None):
+def _wait(device, states, *, item=None, timeout=12, record=None, recover_states=None):
+    active_states = states
     deadline = time.monotonic() + timeout
     previous = None
+    counters = {}
     while time.monotonic() < deadline:
         frame = device.screenshot()
-        screen = detect_sell_magic_item(frame, states=states, include_counts=False)
-        if record and screen != previous:
-            record(screen, frame)
-        if screen['state'] in states:
+        screen = detect_sell_magic_item(frame, states=active_states, include_counts=False)
+        if screen['state'] in active_states:
+            if record and screen != previous:
+                record(screen, frame)
             if item and screen.get('item') not in (None, item):
                 raise ValueError(f'{ITEMS[item]} 弹窗未通过复核：{screen}')
             if not item or (screen.get('item') == item and screen.get('target')):
                 return frame, screen
+        else:
+            if handle_interrupt(device, frame, record=record, counters=counters) is not None:
+                previous = None
+                deadline = time.monotonic() + timeout
+                if recover_states is not None:
+                    active_states = recover_states
+                continue
+            if record and screen != previous:
+                record(screen, frame)
         previous = screen
-        time.sleep(0.06)
-    raise ValueError(f'等待 {states} 超时，最后识别结果：{previous}')
+        sleep_jitter(0.06, 0.02)
+    raise ValueError(f'等待 {active_states} 超时，最后识别结果：{previous}')
 
 
 def _scroll(device, frame, down):
-    start, end = (480, 990) if down else (990, 480)
-    device.swipe(1300, start, 1300, end, 380)
-    time.sleep(0.15)
+    start, end = (300, 619) if down else (619, 300)
+    device.swipe(
+        813, start, 813, end, 380,
+        start_jitter=SWIPE_JITTER, end_jitter=SWIPE_JITTER,
+        duration_jitter=SWIPE_DURATION_JITTER,
+    )
+    sleep_jitter(0.15, 0.04)
     current, screen = _wait(device, ('INVENTORY',))
-    before = frame[270:1220:6, 150:2400:6]
-    after = current[270:1220:6, 150:2400:6]
+    before = frame[169:763:6, 94:1500:6]
+    after = current[169:763:6, 94:1500:6]
     moved = cv2.mean(cv2.absdiff(before, after))[1] > 10
     return (current, screen), moved
 
@@ -62,24 +86,26 @@ def _find(device, view, name):
 def _open_inventory(device, record=None):
     states = ('HOME', 'INVENTORY')
     view = _wait(device, states, record=record)
-    if view[1]['state'] == 'HOME':
-        device.tap(*view[1]['target'])
-        view = _wait(device, ('INVENTORY',), record=record)
-    return view
+    for _ in range(3):
+        if view[1]['state'] == 'INVENTORY':
+            return view
+        device.tap(*view[1]['target'], jitter=ENTRY_JITTER)
+        view = _wait(device, ('INVENTORY',), record=record, recover_states=states)
+    raise ValueError(f'未能打开背包，最后识别结果：{view[1]}')
 
 
 def _close_inventory(device, view, record):
     close = view[1].get('close')
     if not close:
         raise ValueError('未识别到背包关闭按钮')
-    device.tap(*close)
+    device.tap(*close, jitter=CLOSE_JITTER)
     _wait(device, ('HOME',), record=record)
     logger.info('背包已关闭，已返回家乡')
 
 
-def _tap(device, target):
-    device.tap(*target)
-    time.sleep(TAP_INTERVAL)
+def _tap(device, target, *, jitter=ITEM_JITTER):
+    device.tap(*target, jitter=jitter)
+    sleep_jitter(TAP_INTERVAL, TAP_INTERVAL_JITTER)
 
 
 def _sell_stack(device, view, name, detail, record):
@@ -87,13 +113,13 @@ def _sell_stack(device, view, name, detail, record):
     item = inventory['items'][name]
     count = item_count(frame, item['target'], name)
     logger.info('%s 数量 %d', ITEMS[name], count)
-    _tap(device, detail['target'])
+    _tap(device, detail['target'], jitter=BUTTON_JITTER)
     _, confirm = _wait(device, ('CONFIRM',), item=name, record=record)
-    _tap(device, confirm['target'])
+    _tap(device, confirm['target'], jitter=BUTTON_JITTER)
     for _ in range(count - 1):
-        _tap(device, item['target'])
-        _tap(device, detail['target'])
-        _tap(device, confirm['target'])
+        _tap(device, item['target'], jitter=ITEM_JITTER)
+        _tap(device, detail['target'], jitter=BUTTON_JITTER)
+        _tap(device, confirm['target'], jitter=BUTTON_JITTER)
     return count
 
 
@@ -119,7 +145,7 @@ def sell_magic_item(device, record=None):
             logger.warning('%s 详情为%s，关闭详情（%d/%d）', label, actual, attempt, DETAIL_ATTEMPTS)
             if not detail.get('close'):
                 raise ValueError('未识别到详情关闭按钮，停止操作')
-            _tap(device, detail['close'])
+            _tap(device, detail['close'], jitter=CLOSE_JITTER)
             view = _wait(device, ('INVENTORY',), record=record)
         else:
             logger.warning('%s 详情连续不符，跳过', label)

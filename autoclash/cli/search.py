@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--templates', type=Path, default=ARMY_DIR)
     parser.add_argument('--resolution', help='设备分辨率，如 1600x900 或 2560x1440，留空自动识别')
     parser.add_argument('--event-rewards', action='store_true', help='选择限时活动货币，优先符石')
+    parser.add_argument('--restart-after-deploy', action='store_true', help='下完兵、法术和英雄技能后重启游戏回营')
     parser.add_argument('--execute', action='store_true', help='允许持续消耗金币换人并自动下兵')
     args = parser.parse_args()
     device = AdbDevice(args.serial, resolution=parse_resolution(args.resolution), logical_size=BASE_SIZE)
@@ -52,7 +53,7 @@ def main():
                 center, row = observation['center']
                 image = frame[max(0, row-135):row+125, max(0, center-110):center+110]
             else:
-                image = frame[1150:]
+                image = frame[719:]
             entry['crop'] = f"{index:03}_{observation.get('unit', 'bar')}_{observation['state']}.png"
             if not cv2.imwrite(str(directory / entry['crop']), image):
                 raise OSError(entry['crop'])
@@ -60,7 +61,11 @@ def main():
         with (directory / 'events.jsonl').open('a') as log:
             print(json.dumps(entry), file=log)
 
-    outcome = search_opponent(device, minimums, templates, record=record, event_rewards=args.event_rewards)
+    outcome = search_opponent(
+        device, minimums, templates, record=record,
+        event_rewards=args.event_rewards,
+        restart_after_deploy=args.restart_after_deploy,
+    )
     (directory / 'result.json').write_text(json.dumps(outcome, indent=2))
     print(outcome)
     return 0 if outcome['status'] == 'DEPLOYED' else 1

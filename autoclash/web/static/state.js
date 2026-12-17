@@ -94,21 +94,27 @@ export function homeChips(home) {
 
 export function parseHash() {
     const raw = window.location.hash.replace(/^#\/?/, '').trim();
-    if (!raw || raw === 'tasks') return {page: 'tasks', accountId: null};
-    if (raw === 'batch') return {page: 'batch', accountId: null};
+    if (!raw || raw === 'tasks') return {page: 'tasks', accountId: null, runId: null};
+    if (raw === 'batch') return {page: 'batch', accountId: null, runId: null};
+    const rec = raw.match(/^records(?:\/([A-Za-z0-9_-]+))?$/);
+    if (rec) return {page: 'records', accountId: null, runId: rec[1] || null};
     const match = raw.match(/^account(?:\/(\d+))?$/);
-    if (match) return {page: 'account', accountId: match[1] ? Number(match[1]) : null};
-    return {page: 'tasks', accountId: null};
+    if (match) return {page: 'account', accountId: match[1] ? Number(match[1]) : null, runId: null};
+    return {page: 'tasks', accountId: null, runId: null};
 }
 
-export function navigate(page, accountId = null, replace = false) {
-    const target = page === 'account' && accountId != null
-        ? `#/account/${accountId}`
-        : page === 'batch'
-            ? '#/batch'
-            : page === 'account'
-                ? '#/account'
-                : '#/tasks';
+export function navigate(page, param = null, replace = false) {
+    const target = page === 'account' && param != null
+        ? `#/account/${param}`
+        : page === 'records' && param
+            ? `#/records/${param}`
+            : page === 'records'
+                ? '#/records'
+                : page === 'batch'
+                    ? '#/batch'
+                    : page === 'account'
+                        ? '#/account'
+                        : '#/tasks';
     if (window.location.hash === target) return false;
     if (replace) {
         window.history.replaceState(null, '', target);

@@ -23,19 +23,24 @@ def main():
     threading.Thread(target=_watch_parent, daemon=True).start()
     from autoclash.device.adb_device import BASE_SIZE, AdbDevice
     from autoclash.runner.adapters import execute, scan_accounts
+    from autoclash.runner.capture import CaptureRecorder
 
     serial = job['serial']
     resolution = tuple(job['resolution']) if job.get('resolution') else None
+    capture = CaptureRecorder(job['capture_path']) if job.get('capture_path') else None
     device = AdbDevice(serial, raw_screenshots=serial.startswith('127.0.0.1:'),
                        resolution=resolution, logical_size=BASE_SIZE)
     if job['kind'] == 'scan':
-        scan = scan_accounts(device, _report)
+        scan = scan_accounts(device, _report, capture=capture)
         message = f"识别到 {len(scan['accounts'])} 个账号，已返回家乡"
         if scan['state'] == 'PARTIAL':
             message += '，列表可能不完整'
         _send(status=scan['state'].lower(), message=message, scan=scan)
     else:
-        status = execute(device, job['queue'], _report)
+        status = execute(
+            device, job['queue'], _report, capture=capture,
+            restart_after_deploy=bool(job.get('restart_after_deploy')),
+        )
         _send(status=status, message='任务全部完成' if status == 'done' else '执行结束，部分账号未全部完成')
 
 

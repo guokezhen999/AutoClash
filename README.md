@@ -1,163 +1,221 @@
-# AutoClash: 一个基于Python的部落冲突(Clash of Clans)自动化脚本
+# AutoClash
 
-## 本机网页启动台
+基于 Python 与 ADB 的《部落冲突》（Clash of Clans）中文界面自动化工具，提供多设备本机网页控制台与模块化命令行入口，支持多账号轮换、魔法物品买卖、都城突袭、家乡自动搜鱼与战斗，以及统一的异常弹窗与掉线恢复。
 
-在已能运行原有脚本的 Mac 上，保留原有 ADB、OCR、OpenCV、JDK 和 Android SDK 环境。在项目根目录执行：
+---
+
+## 核心特性
+
+- **统一 16:9 多分辨率适配**：所有视觉规则与模板以 `1600×900` 为逻辑基准，自动兼容任意横屏 16:9 分辨率（宽 ≥ 960、高 ≥ 540，如 `1600×900`、`1920×1080`、`2560×1440`），触控坐标按比例自动映射回设备物理像素。
+- **统一视觉与 OCR 层**：封装 `autoclash/vision/ocr.py` 与 `autoclash/vision/template.py`，在 macOS 上优先调用系统原生 Vision 框架识别中文与数字，不可用或单字符数字漏识时自动回退至 Tesseract。
+- **拟人化触控与时序抖动**：通过 `autoclash/device/jitter.py` 为点击坐标、滑动轨迹、双指缩放与等待间隔提供带边界裁剪的随机扰动。
+- **统一中断与弹窗拦截**：各工作流内置 `autoclash/workflows/interrupt.py`，自动处理掉线重连、更新提示（「可以更新啦！」）、联赛概况弹窗、「首领，欢迎回来！」弹窗、评分弹窗（「不再提示」）以及胜利之星/宝箱开启流程。
+- **本机网页控制台**：FastAPI + SQLite + 零构建原生前端，支持多 ADB 设备并行调度、账号批量/单号配置、跨设备配置迁移、实时 SSE 日志与可选运行截图归档。
+
+---
+
+## 运行环境与安装
+
+### 环境要求
+
+- **系统**：macOS（推荐，可启用原生 Apple Vision OCR）
+- **Python**：建议使用项目根目录下的 `venv` 虚拟环境
+- **设备与游戏**：已连接真机或 Android 模拟器（开启 USB 调试 / ADB），中文版《部落冲突》前台横屏 16:9 运行
+- **外部工具**：
+  - `adb`（Android Platform Tools，确保在 `PATH` 中）
+  - **JDK 与 Android SDK**（`platforms`、`build-tools/d8`，默认路径 `~/Library/Android/sdk` 或通过 `ANDROID_HOME` 指定）：仅双指缩放手势首次编译时需要
+  - **Tesseract**（含 `chi_sim` / `eng` 语言包）：作为非 macOS 环境或单数字识别回退后端
+
+### 安装依赖
 
 ```bash
+# 核心视觉与 OCR 依赖（若尚未在 venv 中安装）
+venv/bin/python -m pip install opencv-python numpy pillow pytesseract pyobjc-framework-Vision pyobjc-framework-Quartz
+
+# 网页控制台依赖
 venv/bin/python -m pip install -r requirements-web.txt
-venv/bin/python -m autoclash.cli.web
 ```
 
-用本机浏览器打开 `http://127.0.0.1:8000`。只运行一个服务进程，不使用热重载。界面刷新和切换设备不会中止任务，关闭网页也不会停止后台执行。退出服务用 `Ctrl+C`。
-
-1. 连接 ADB 设备，将中文游戏保持在横屏 2560×1440 家乡页面。选择设备后点击「检测账号」。账号识别和切换复用原脚本，以 Supercell ID 显示名称为准，切号提交后仅检查家乡页面，不额外核验身份。
-2. 勾选要运行的账号。用「批量配置」仅覆盖本次修改的字段，再按行调整。批量资源栏留空不修改，勾选清空可移除门槛，填 0 表示启用零门槛。设置和勾选自动保存在 `~/Library/Application Support/AutoClash/launcher.sqlite3`。重启服务后重新检测，按设备序列号和名称精确恢复，未检测到的账号不参加本轮执行。
-3. 点击「启动任务」会实际操作当前设备，消耗物品、奖章、金币或进攻次数。各设备独立运行，同一设备依检测顺序逐个切号，按「出售 → 购买 → 都城 → 家乡」执行已开启的任务。出售与购买沿用三种物品的原脚本数量，出售统计为提交数量，购买核对奖章支出。都城执行剩余机会，沿用脚本内的游戏重启行为。运行时不要同时使用其他脚本控制该设备。
-4. 家乡进攻至少填一项资源门槛，所有已填项均需达标。每场独立计算换人次数，首个对手不计为换人，上限为 0 只评估首个对手。最后一个对手仍未达标时尝试安全退出预览，结束该账号剩余场次。原搜索 CLI 默认仍不限次数。
-5. 任务异常或购买未核实时跳过当前账号剩余任务；无法安全恢复家乡时终止当前设备队列。「立即停止」终止该设备工作进程及其本地子进程，不等待回营，不撤销已提交的操作，不自动续跑。请手动恢复游戏页面后再启动。
-
-`autoclash/web/` 提供本机 API、SQLite 存储和无需构建的静态页面；`autoclash/runner/` 管理独立设备进程、队列和工作流适配。日志按运行记录保存，包含账号名称和任务结果，请妥善保护本机数据。
-
-## ADB 设备层
-
-使用 `python -m autoclash.device` 单步操作当前 Android 前台应用，不启动识别、切号或进攻。请先用 `adb devices -l` 确认设备，并在项目根目录运行：
-
-```bash
-source venv/bin/activate
-export ANDROID_SERIAL=127.0.0.1:16512  # 替换为实际设备地址，也可在子命令前用 -s 指定
-python -m autoclash.device screenshot cache/adb.png
-python -m autoclash.device zoom in
-python -m autoclash.device zoom out
-python -m autoclash.device pinch 1280 720 150 480 --ms 500
-```
-
-`pinch` 参数为中心 X、中心 Y、起始半径、结束半径。两指水平对称移动，半径增大为放大。另有 `tap X Y`、`swipe X1 Y1 X2 Y2 --ms 400`、`keyevent 数字键码`。每条命令都会直接作用于当前设备，请先确认界面。坐标使用 Android 截图像素，不叠加 Mac 窗口偏移或 Retina 缩放。
-
-Python 中可复用 `from autoclash.device.adb_device import AdbDevice` 和 `device = AdbDevice()`。`device.screenshot()` 返回 OpenCV BGR 数组并刷新 `device.size`；旋转屏幕或改变分辨率后请重新截图。
-
-双指手势首次使用时需要 JDK 和 Android SDK（platforms、build-tools/d8，默认 `~/Library/Android/sdk`，可设 `ANDROID_HOME`）。本地编译结果缓存在 `~/.cache/autoclash`，通过 ADB 推送到 `/data/local/tmp/autoclash-pinch-*.jar`，按需用 `app_process` 运行，不安装 APK。使用 Android 内部输入接口，已在当前 MuMu API 32 上验证，其他系统版本可能不兼容。
+---
 
 ## 项目结构
 
-- `autoclash/device/`：ADB 截图、触控和双指手势。
-- `autoclash/vision/`：家乡、掉线、对手和战场识别，以及 OCR。
-- `autoclash/workflows/`：重连、搜索对手和战斗流程。
-- `autoclash/cli/`：命令行入口。
-- `cache/`：本地截图、参考图和执行记录。
-
-## 单步命令
-
-```bash
-python -m autoclash.cli.home --image cache/home_live.png
-python -m autoclash.cli.opponent --image cache/search_menu.png
-python -m autoclash.cli.reconnect --help
-python -m autoclash.cli.search --help
-python -m autoclash.cli.battle --help
+```text
+AutoClash/
+├── autoclash/
+│   ├── device/          # ADB 截图、触控、双指手势（Pinch.java）、设备发现与坐标抖动
+│   ├── vision/          # 统一 OCR、模板匹配，以及家乡/对手/战斗/都城/账号/物品/弹窗识别
+│   ├── workflows/       # 切号、搜索、战斗、都城、买卖魔法物品、宝箱、重连与统一中断编排
+│   ├── runner/          # 独立设备工作进程、任务队列、工作流适配与运行截图记录器
+│   ├── web/             # FastAPI 本机 API、SQLite 持久化与静态网页控制台
+│   └── cli/             # 各功能单步与离线识别命令行入口
+├── res/template/        # 1600×900 基准模板（account/、army/、capital/、chest/、magic_item/）
+├── cache/               # 本地调试截图、参考图、离线数据集与单步测试记录
+└── requirements-web.txt # 网页控制台 Python 依赖
 ```
 
-`autoclash.cli.search` 默认只读。加 `--execute` 时至少指定一个最低值：`--gold`、`--elixir`、`--dark-elixir`。所有指定项达标后自动缩放、下兵，否则点击「下一个」继续搜索，持续消耗金币。搜索和战斗使用 `res/template/army/` 中的头像模板，可用 `--templates` 指定目录。
+---
 
-## 检测与切换账号
+## 本机网页控制台
+
+### 启动服务
+
+在项目根目录运行：
 
 ```bash
-python -m autoclash.cli.detect_accounts --image cache/switch_account
-python -m autoclash.cli.switch_account --image cache/switch_account MyHome36
-python -m autoclash.cli.detect_accounts -s "$ANDROID_SERIAL"
-python -m autoclash.cli.switch_account -s "$ANDROID_SERIAL" MyHome36
+venv/bin/python -m autoclash.cli.web
 ```
 
-适用于 2560×1440 中文界面。点击左上角头像 → 设置 →「打开」左侧的切换图标。检测按列表顺序返回 Supercell ID 显示名、村庄名和大本营等级，看到「登录 Supercell ID」即结束，否则在右侧列表向上滑动查看更多账号。检测结束或未找到目标时关闭面板并返回家乡，`PARTIAL` 表示未能完整读取列表。
+浏览器访问 `http://127.0.0.1:8000`（仅允许本机访问，单进程运行，关闭或刷新网页不会中止后台任务，`Ctrl+C` 退出服务）。
 
-切号使用第一行的完整 ID 显示名（区分大小写），不是村庄名。找到即点击，`SUBMITTED` 仅表示已提交点击，不代表新村庄已加载。`--image` 只识别截图，不连接设备。
+### 主要功能
 
-真机测试分别记录在 `cache/test_runs/detect_accounts_*/` 和 `cache/test_runs/switch_account_*/`，包含页面截图、`events.jsonl` 和 `result.json`。
+1. **设备管理**：
+   - 自动发现已连接 ADB 设备，支持在侧边栏直接输入端口（如 `16384`）或 `IP:端口`（如 `127.0.0.1:16384`）连接模拟器/无线设备。
+   - 在「设备设置」中可自动获取或手动指定设备分辨率、按 Supercell ID 名称跨设备迁移账号配置、或删除设备记录。
+2. **四个工作区页面**：
+   - **任务总览**：一键全选/反选/清空账号，支持按列一键勾选任务（可切换作用于「全部账号」或「仅已选」），实时展示各账号进度与 SSE 运行日志（支持结构化/纯文本视图切换、复制与下载 `.log`）。
+   - **批量配置**：先勾选目标账号，再仅对需要统一覆盖的字段做修改；未改动的字段保持原值，资源栏留空不修改，勾选清空可移除门槛，填 `0` 表示零门槛。
+   - **账号设置**：按单个账号精细调整任务开关与家乡参数（场数、单场最大换人次数、金/水/黑油门槛、限时活动奖励）。
+   - **截图与日志**：顶部勾选「保留截图」后，运行或检测账号期间自动记录关键画面 PNG、`manifest.jsonl` 与 `run.log`，可在页面内筛选历史记录、灯箱大图预览、按单图/目录/全量清理，或查看/导出文本日志。
+3. **任务执行与安全机制**：
+   - 点击「检测账号」按列表读取当前设备上的 Supercell ID 显示名、村庄名与大本营等级；配置自动持久化，重新检测后按设备序列号和显示名精确恢复。
+   - 点击「启动任务」后，会先识别当前已登录账号：若该账号在本次队列中，则直接原地开始以减少一次切号；各设备独立子进程并行运行，同一设备内按 **出售 → 购买 → 都城 → 家乡** 顺序执行。
+   - 勾选顶部「进攻后重进」时，家乡战斗在兵种、法术与英雄技能释放完毕后会直接重启游戏回营，且该模式下每个账号本次仅进攻 1 场。
+   - 家乡进攻至少设置一项资源门槛，所有已填项均需达标；每场独立计算换人次数（首个对手不计为换人），达到上限后尝试安全退出预览并结束该账号剩余场次。
+   - 单个任务异常或购买未核实时会先恢复回营，再继续后续流程；若无法安全恢复家乡，则终止当前设备队列。「立即停止」会直接结束该设备工作进程及其本地子进程，不撤销已提交操作，请手动检查画面后再启动。
 
-## 扩展战斗模板
+> 本地数据库与截图默认存储在 `~/Library/Application Support/AutoClash/`（`launcher.sqlite3` 与 `captures/`），其中包含账号名称、运行日志与截图，请妥善保管本机数据。
 
-将头像保存为 `res/template/army/分类/单位名.png`，下次运行自动加载，无需改代码。`--templates` 指向包含分类子目录的根目录，旧版平铺模板需先移入对应分类。文件名（不含扩展名）在各分类间必须唯一。
+---
 
-| 子目录 | 示例 | 行为 |
-| --- | --- | --- |
-| `兵种/` | `陨石哥伦.png` | 从左到右，按数量放置 |
-| `英雄/` | `大守护者.png` | 随机顺序放置，每位一次；下兵完成后随机释放技能 |
-| `攻城机器/` | `部队发射器.png` | 英雄之后放置一次，出现血条后不再点击 |
-| `法术/` | `图腾法术.png` | 下兵后、英雄技能前，按剩余数量在禁放区内从画面中心向外施放图腾法术；其他法术只识别 |
+## 命令行工具（CLI）
 
-图腾法术使用下兵时识别的红线内侧区域，排除全部可下兵位置。接续战斗时若无法识别禁放区，则跳过图腾法术，继续英雄技能流程。
+所有命令均在仓库根目录使用 `venv/bin/python` 运行。多数识别与执行命令同时支持：
+- `--image <路径>`：离线识别单张 PNG 或目录，不连接设备
+- `-s <设备序列号>`：操作指定 ADB 设备（运行前建议先 `adb devices -l` 核对）
+- `--resolution <宽x高>`：指定设备分辨率（如 `1600x900`、`2560x1440`，默认自动适配）
 
-从 2560×1440 原图底栏裁剪头像，避开数量、等级、血条和动态特效。参照同类模板的取景位置：兵种和法术约 126×84，英雄约 72×116，攻城机器约 122×112（宽×高）。数量和血条检测依赖头像中心，建议先离线核对位置、相似度和数量：
+### 1. ADB 设备层
+
+单步执行截屏与触控，不涉及识别或业务流程：
 
 ```bash
+export ANDROID_SERIAL=127.0.0.1:16384  # 也可在子命令前用 -s 指定
+venv/bin/python -m autoclash.device screenshot cache/adb.png
+venv/bin/python -m autoclash.device tap 800 450
+venv/bin/python -m autoclash.device swipe 800 600 800 300 --ms 400
+venv/bin/python -m autoclash.device zoom out
+venv/bin/python -m autoclash.device pinch 800 450 120 360 --ms 500
+venv/bin/python -m autoclash.device keyevent 4
+```
+
+双指手势会在首次使用时通过 `javac` 与 `d8` 编译 `autoclash/device/Pinch.java`，缓存至 `~/.cache/autoclash/` 并推送到设备 `/data/local/tmp/` 通过 `app_process` 调用，无需安装 APK。
+
+### 2. 检测与切换账号
+
+```bash
+venv/bin/python -m autoclash.cli.detect_accounts --image cache/switch_account
+venv/bin/python -m autoclash.cli.detect_accounts -s "$ANDROID_SERIAL"
+
+venv/bin/python -m autoclash.cli.switch_account --image cache/switch_account MyHome36
+venv/bin/python -m autoclash.cli.switch_account -s "$ANDROID_SERIAL" MyHome36
+```
+
+- 按左上角头像 → 设置 → 切换按钮打开 Supercell ID 列表，滚屏读取直至出现「登录 Supercell ID」。
+- 切号匹配第一行的完整 Supercell ID 显示名（区分大小写），返回 `SUBMITTED` 表示已提交点击。
+
+### 3. 家乡搜索与战斗
+
+```bash
+# 离线单帧识别
+venv/bin/python -m autoclash.cli.home --image cache/home_live.png
+venv/bin/python -m autoclash.cli.opponent --image cache/search_menu.png
 venv/bin/python -m autoclash.cli.battle --image cache/battle_reference.png
+
+# 战斗（默认只识别卡槽，加 --execute 才实际下兵）
+venv/bin/python -m autoclash.cli.battle -s "$ANDROID_SERIAL" --execute
+venv/bin/python -m autoclash.cli.battle -s "$ANDROID_SERIAL" --execute --event-rewards --restart-after-deploy
+
+# 搜索并进攻（默认只读，加 --execute 且至少指定一项资源门槛才执行）
+venv/bin/python -m autoclash.cli.search -s "$ANDROID_SERIAL" --gold 800000 --elixir 800000 --execute
+venv/bin/python -m autoclash.cli.search -s "$ANDROID_SERIAL" --dark-elixir 8000 --restart-after-deploy --execute
 ```
 
-只处理本局匹配到的卡槽，未匹配的模板或没有模板的单位会跳过。同一位置优先保留相似度最高的模板。未识别到可部署单位时停止。下兵后每隔 3～9 秒随机点击一位英雄，跳过灰色头像；若启动时已全部放置，直接进入技能阶段。`python -m autoclash.cli.battle -s 设备地址` 只检查卡槽，加 `--execute` 才执行。
+- **下兵顺序**：先缩小视野并识别可部署区域，随机选定一侧，依次部署 `兵种 → 英雄（随机顺序） → 攻城机器`，随后从画面中心向外对禁放区施放可自动投放的法术（`图腾法术`、`克隆法术`、`狂暴法术`），最后按随机间隔释放英雄技能。
+- **战斗收尾**：默认监测摧毁率，若连续 `20` 秒（可在 `autoclash/workflows/battle.py` 调整 `STALL_SECONDS`）不变且至少有 3 次有效读数则点击「放弃/结束战斗」并确认回营；开启 `--restart-after-deploy` 则在下完兵、法术与英雄技能后直接重启游戏回营。
+- **限时活动奖励**：加 `--event-rewards` 自动识别「选择一项奖励」弹窗，仅选标有「活动货币」的卡片（优先符石）。
 
-## 战斗结束与回营
+### 4. 出售与购买魔法物品
 
-下兵和技能流程完成后自动监测摧毁率。连续 20 秒不变、至少 3 次有效读数且仍处于战斗中时，点击左下红色「放弃」或「结束战斗」，识别确认弹窗后点击「确定」。未获胜时放弃可能损失奖杯。摧毁率变化或识别中断会重新计时，100% 时等待自然结算。可在 `autoclash/workflows/battle.py` 修改 `STALL_SECONDS`。
-
-自然结算和主动结束均识别并点击「回营」，点击后本次流程结束。`autoclash.cli.battle --execute` 也支持从确认弹窗或结算页接续。等待结算最多 210 秒，点击结束或确定后各等待最多 30 秒，超时停止并报错。
-
-## 限时活动奖励（默认关闭）
-
-`battle` 和 `search` 均可加 `--event-rewards` 开启。识别战斗中和结算时的「选择一项奖励」弹窗，只选标有「活动货币」的卡片，优先符石，否则从左到右选第一项活动货币。选完后继续战斗或识别回营按钮。活动结束后去掉该参数即可。
+> `-s` 模式会**立即消耗物品或突袭奖章**，操作不可撤销。
 
 ```bash
-venv/bin/python -m autoclash.cli.battle --image cache/home_battle/20261213_111416.png --event-rewards
-venv/bin/python -m autoclash.cli.battle -s 设备地址 --execute --event-rewards
-```
-
-## 出售魔法物品
-
-适用于 2560×1440 中文家乡或已打开的魔法物品背包。`--image` 仅离线识别；`-s` 会立即卖光资源药水、时光钟楼药水和壁垒之戒，无法撤销。
-
-```bash
+# 出售：依次卖光资源药水、时光钟楼药水、壁垒之戒
 venv/bin/python -m autoclash.cli.sell_magic_item --image cache/sell_magic_items
-venv/bin/python -m autoclash.cli.sell_magic_item -s 设备地址
-```
+venv/bin/python -m autoclash.cli.sell_magic_item -s "$ANDROID_SERIAL"
 
-严格按资源药水、时光钟楼药水、壁垒之戒的顺序处理，先找当前页，找不到或数量栏未露全才滑动，灰色图标跳过。详情标题不符或无法识别时，关闭详情并重新截图定位。连续 3 次不符则跳过该物品并继续，最终返回 `PARTIAL` 和 `skipped` 列表。
-
-标题匹配后才从点击前的背包截图读取一次库存。首次确认页核对物品后，剩余次数复用三个坐标，点击间隔 0.2 秒，循环内不截图或 OCR。每种结束后重新定位下一种，最后关闭背包返回家乡。`submitted` 是提交次数，不代表实际成交数量；卡顿、漏点或界面变化可能导致误触。记录在 `cache/test_runs/sell_magic_item_*/`。
-
-## 购买魔法物品
-
-适用于 2560×1440 中文家乡或每周精选商店。`--image` 只离线识别；`-s` 会立即使用突袭奖章购买，不会出售物品。
-
-```bash
+# 购买：定位商人帐篷，用突袭奖章依次购买时光钟楼药水、资源药水、壁垒之戒
 venv/bin/python -m autoclash.cli.buy_magic_item --image cache/buy_magic_items
-venv/bin/python -m autoclash.cli.buy_magic_item -s 设备地址
+venv/bin/python -m autoclash.cli.buy_magic_item -s "$ANDROID_SERIAL"
 ```
 
-从家乡先向左上拖动，定位商人帐篷，进入每周精选的突袭奖章页。按商店顺序只买时光钟楼药水、资源药水、壁垒之戒。每种只读一次剩余次数（`1/3` 买一次，戒指 `×5` 是每份数量），首次核对弹窗物品、奖章和单价，后续复用坐标连续点击，不再截图或 OCR。灰色商品跳过，结束关店返回家乡。
+两者均在详情/弹窗首次核对物品名称、数量或奖章单价后，复用坐标高速连续点击剩余次数；灰色不可用项自动跳过，完成后关闭面板返回家乡。
 
-`submitted` 是提交次数，不代表实际成交数量。卡顿或库存不足可能影响连续点击。无法确认的商品记入 `skipped`，运行记录位于 `cache/test_runs/buy_magic_item_*/`。
-
-## 都城突袭
-
-确认页只识别「立即进攻」和「进攻」按钮，进场前不检查阵容。进入战斗后复用家乡的模板匹配、区域采样和中心法术选点，只区分 `res/template/capital/兵种/` 和 `res/template/capital/法术/`。新增模板时，从 2560×1440 战斗截图截取头像中上部（以头像水平中心为准，参考尺寸 126×80，避开数量、等级和边框），保存为 PNG 后重新运行。请在实战前备齐本次阵容的模板，未匹配的卡片不会被投放。
-
-适用于 2560×1440 中文界面，不限定兵种名称、数量或法术槽位顺序。默认只读，`--execute` 可从家乡、部落都城、「下次突袭」弹窗、都城结算页或突袭地图开始，可能连续消耗多次突袭机会（单次运行最多进攻 6 次）。识别到绿色「下次突袭」按钮时点击一次；若已进入突袭地图则直接读取次数，若回到部落都城则点击「突袭地图」。
+### 5. 都城突袭
 
 ```bash
 venv/bin/python -m autoclash.cli.capital --image cache/capital_battle
-venv/bin/python -m autoclash.cli.capital -s 设备地址
-venv/bin/python -m autoclash.cli.capital -s 设备地址 --execute
+venv/bin/python -m autoclash.cli.capital -s "$ANDROID_SERIAL"
+venv/bin/python -m autoclash.cli.capital -s "$ANDROID_SERIAL" --execute
 ```
 
-从家乡执行时，先将画面缩至最小，再向上滑动屏幕直到地图底部。读取热气球剑标旁的白色或黄色数字，零次时停止；剑标明确但数字不清时进入突袭地图读取次数。地图确认有剩余次数后，先选当前屏幕摧毁率最高的未完成区域（包括 0%，排除 100%），仅当前屏没有目标时才滑动。复核选中百分比后进攻。
+- 默认只读识别，`--execute` 支持从家乡、部落都城、「下次突袭」弹窗、都城结算页或突袭地图启动，单次运行最多连续消耗 6 次突袭机会。
+- 优先选择当前屏摧毁率最高的未完成区域（排除 100%），识别可下兵掩码投放 `res/template/capital/` 中匹配到的兵种与法术；部队耗尽后自动重启游戏回地图继续，次数归零后返回家乡。
 
-识别白线和浅色地面生成下兵掩码，按密度选择同侧区域，识别成功即下兵，不等待倒计时。法术独立从屏幕中心向外选取非下兵区落点，距离识别到的下兵区至少 180 像素，法术点间距至少 96 像素。无可靠落点时重新取帧，不回退到贴边投放。
+### 6. 弹窗恢复与敲宝箱
 
-确认已识别兵种与法术全部耗尽后重启 `com.supercell.clashofclans`，最多等待 90 秒。若已自然结算则不重启。遇到都城结算页时点击底部「地图」，重新读取突袭地图右下角次数：大于 0 时重新选城进攻，等于 0 时点击左下角「地图」→「回营」，无法识别时停止。重启后若直接进入家乡，则重新寻找热气球，继续执行直到次数用完。
+```bash
+# 掉线重连检测（加 --reload 确认后点击重载并等待回营）
+venv/bin/python -m autoclash.cli.reconnect -s "$ANDROID_SERIAL"
+venv/bin/python -m autoclash.cli.reconnect -s "$ANDROID_SERIAL" --reload
 
-## 离线检查下兵区域
+# 评分弹窗与敲宝箱（默认只读，加 --execute 执行点击）
+venv/bin/python -m autoclash.cli.chest --image cache/chest
+venv/bin/python -m autoclash.cli.chest -s "$ANDROID_SERIAL" --execute
+```
 
-把原始 PNG 截图放入 `cache/datasets/deployment/raw/`，运行 `venv/bin/python -m autoclash.cli.deployment`。该命令不连接设备，逐张独立识别，在 `cache/datasets/deployment/results/` 输出同名标注图和 `report.json`。可用 `--input` 和 `--output` 更换目录。
+### 7. 离线检查下兵区域
 
-青色为根据禁放区与外侧地面色差、红色边界筛出的候选区域，黄色为实际选出的候选落点。报告中的坐标使用原图像素。未检出时记录 `reason`，读图失败时记录 `error`；任一情况都会在全部处理完后返回退出码 1。检出不等于已在游戏中验证。
+```bash
+venv/bin/python -m autoclash.cli.deployment
+```
+
+默认读取 `cache/datasets/deployment/raw/` 下的 PNG，并在 `cache/datasets/deployment/results/` 生成叠加标注图与 `report.json`（可用 `--input`、`--output`、`--samples`、`--seed` 自定义）。
+
+---
+
+## 扩展模板规范
+
+新增单位或法术模板时无需修改代码，按分类目录放入对应 PNG 即可自动加载；同一模板集内文件名（不含 `.png`）必须唯一。所有模板均基于 **`1600×900`** 逻辑截图裁剪，裁剪时请避开数量角标、等级数字、血条与动态特效：
+
+| 目录 | 分类子目录 | 参考尺寸（宽×高） | 战斗行为 |
+| --- | --- | --- | --- |
+| `res/template/army/` | `兵种/` | 约 `79×52` | 从左到右按剩余数量部署 |
+| `res/template/army/` | `英雄/` | 约 `45×72` | 随机顺序部署一次，下兵后随机释放技能 |
+| `res/template/army/` | `攻城机器/` | 约 `26×70` | 英雄之后部署一次，出现血条后不再点击 |
+| `res/template/army/` | `法术/` | 约 `79×52` | 自动施放 `图腾法术`、`克隆法术`、`狂暴法术`，其余仅识别 |
+| `res/template/capital/` | `兵种/`、`法术/` | 约 `79×50` | 都城突袭按识别数量投放全部匹配单位与法术 |
+| `res/template/chest/` | 无子目录 | `44×56` | 宝箱剩余点击槽位模板（`tap_ready.png` / `tap_used.png`） |
+
+新增模板后建议先离线验证匹配位置、相似度与数量识别：
+
+```bash
+venv/bin/python -m autoclash.cli.battle --image cache/battle_reference.png
+venv/bin/python -m autoclash.cli.capital --image cache/capital_battle
+```
+
+---
 
 ## 代码仓库
 

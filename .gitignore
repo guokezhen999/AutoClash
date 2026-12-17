@@ -38,3 +38,4 @@ config.ini          # If it contains sensitive API keys/credentials
 !/res/template/capital/**/*.png
 !/res/template/magic_item/*.png
 !/res/template/account/*.png
+!/res/template/chest/*.png

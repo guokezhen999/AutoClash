@@ -1,12 +1,14 @@
 import asyncio
 import fcntl
 import json
+import re
+import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from autoclash.device.discovery import (
@@ -16,23 +18,26 @@ from autoclash.device.discovery import (
     list_devices,
 )
 from autoclash.runner.manager import Manager
-from autoclash.web.schemas import Connect, Migrate, Patch, Resolution, Start
+from autoclash.web.schemas import Connect, Migrate, Patch, Resolution, SaveScreenshots, Start
 from autoclash.web.store import Conflict, Store
 
 
 DATA_DIR = Path.home() / 'Library/Application Support/AutoClash'
+CAPTURES_DIR = DATA_DIR / 'captures'
 STATIC = Path(__file__).with_name('static')
+_SAFE_NAME = re.compile(r'^[A-Za-z0-9._-]+$')
 
 
 @asynccontextmanager
 async def lifespan(app):
     DATA_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    CAPTURES_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (DATA_DIR / 'launcher.lock').open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise RuntimeError('网页启动台已在运行') from error
-        app.state.store = Store(DATA_DIR / 'launcher.sqlite3')
+        app.state.store = Store(DATA_DIR / 'launcher.sqlite3', captures_dir=CAPTURES_DIR)
         app.state.manager = Manager(app.state.store)
         app.state.discovery = asyncio.Lock()
         try:
@@ -96,6 +101,99 @@ async def _devices():
 def _idle(serial):
     if serial in app.state.manager.active:
         raise Conflict('设备正在运行，不能重复启动或修改配置')
+
+
+def _safe_name(name):
+    if not name or '..' in name or not _SAFE_NAME.fullmatch(name):
+        raise HTTPException(400, '无效的目录或文件名')
+    return name
+
+
+def _captures_root():
+    root = app.state.store.captures_dir or CAPTURES_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    return root.resolve()
+
+
+def _capture_folder(dir_name):
+    _safe_name(dir_name)
+    root = _captures_root()
+    target = (root / dir_name).resolve()
+    if target.parent != root or not target.is_dir():
+        raise HTTPException(404, '截图目录不存在')
+    return target
+
+
+def _active_capture_dirs():
+    active = set()
+    for job in app.state.manager.active.values():
+        try:
+            info = app.state.store.info(job.run_id)
+        except KeyError:
+            continue
+        if info.get('capture_dir'):
+            active.add(info['capture_dir'])
+    return active
+
+
+def _capture_stats(folder):
+    if not folder or not folder.is_dir():
+        return {'capture_exists': False, 'image_count': 0, 'size_bytes': 0, 'has_log_file': False}
+    images = 0
+    total = 0
+    for child in folder.iterdir():
+        if child.is_file():
+            try:
+                total += child.stat().st_size
+            except OSError:
+                pass
+            if child.suffix.lower() == '.png':
+                images += 1
+    return {
+        'capture_exists': True,
+        'image_count': images,
+        'size_bytes': total,
+        'has_log_file': (folder / 'run.log').is_file(),
+    }
+
+
+def _read_manifest(folder):
+    entries = {}
+    manifest = folder / 'manifest.jsonl'
+    if not manifest.is_file():
+        return entries
+    try:
+        for line in manifest.read_text(encoding='utf-8').splitlines():
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            if 'file' in item:
+                entries[item['file']] = item
+    except (OSError, json.JSONDecodeError):
+        pass
+    return entries
+
+
+def _capture_files(dir_name, folder):
+    manifest = _read_manifest(folder)
+    files = []
+    for child in sorted(folder.glob('*.png')):
+        meta = manifest.get(child.name, {})
+        try:
+            size = child.stat().st_size
+        except OSError:
+            size = 0
+        files.append({
+            'name': child.name,
+            'size_bytes': size,
+            'time': meta.get('time'),
+            'account': meta.get('account'),
+            'task': meta.get('task'),
+            'phase': meta.get('phase'),
+            'state': meta.get('state'),
+            'url': f'/api/captures/{dir_name}/files/{child.name}',
+        })
+    return files
 
 
 async def _launch(serial, start=None):
@@ -181,6 +279,50 @@ async def set_resolution(serial: str, body: Resolution):
         raise HTTPException(422, str(error)) from error
 
 
+@app.patch('/api/devices/{serial}/screenshots')
+async def set_screenshots(serial: str, body: SaveScreenshots):
+    _idle(serial)
+    return app.state.store.set_save_screenshots(serial, body.save_screenshots)
+
+
+@app.get('/api/devices/{serial}/runs')
+async def device_runs(serial: str, limit: int = 50):
+    limit = max(1, min(limit, 200))
+    root = _captures_root()
+    active_dirs = _active_capture_dirs()
+    runs = app.state.store.runs_for_device(serial, limit=limit)
+    enriched = []
+    for run in runs:
+        dir_name = run.get('capture_dir')
+        folder = (root / dir_name) if dir_name else None
+        stats = _capture_stats(folder)
+        enriched.append({
+            **run,
+            **stats,
+            'capture_path': str(folder) if (dir_name and stats['capture_exists']) else None,
+            'active': bool(dir_name and dir_name in active_dirs),
+        })
+    return {'captures_root': str(root), 'runs': enriched}
+
+
+@app.delete('/api/devices/{serial}/captures')
+async def clear_device_captures(serial: str):
+    _idle(serial)
+    root = _captures_root()
+    runs = app.state.store.runs_for_device(serial, limit=500)
+    deleted = 0
+    for run in runs:
+        dir_name = run.get('capture_dir')
+        if not dir_name:
+            continue
+        target = (root / dir_name).resolve()
+        if target.parent == root and target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+            deleted += 1
+        app.state.store.clear_capture_dir(dir_name)
+    return {'serial': serial, 'deleted_count': deleted}
+
+
 @app.post('/api/devices/{serial}/resolution/detect')
 async def detect_resolution(serial: str):
     _idle(serial)
@@ -224,6 +366,68 @@ async def start(serial: str, body: Start):
 @app.get('/api/runs/{run_id}')
 async def progress(run_id: str):
     return app.state.store.progress(run_id)
+
+
+@app.get('/api/runs/{run_id}/log')
+async def run_log(run_id: str, download: bool = False):
+    text = app.state.store.format_run_log(run_id)
+    headers = {}
+    if download:
+        headers['Content-Disposition'] = f'attachment; filename="autoclash_{run_id[:8]}.log"'
+    return PlainTextResponse(text, media_type='text/plain; charset=utf-8', headers=headers)
+
+
+@app.get('/api/captures/{dir_name}')
+async def capture_detail(dir_name: str):
+    folder = _capture_folder(dir_name)
+    stats = _capture_stats(folder)
+    files = _capture_files(dir_name, folder)
+    run = app.state.store.run_by_capture_dir(dir_name)
+    return {
+        'dir_name': dir_name,
+        'path': str(folder),
+        'active': dir_name in _active_capture_dirs(),
+        'run': run,
+        'files': files,
+        **stats,
+    }
+
+
+@app.get('/api/captures/{dir_name}/files/{filename}')
+async def capture_file(dir_name: str, filename: str):
+    folder = _capture_folder(dir_name)
+    _safe_name(filename)
+    if not filename.lower().endswith('.png'):
+        raise HTTPException(400, '仅支持 PNG 截图文件')
+    target = (folder / filename).resolve()
+    if target.parent != folder or not target.is_file():
+        raise HTTPException(404, '截图文件不存在')
+    return FileResponse(target, media_type='image/png')
+
+
+@app.delete('/api/captures/{dir_name}')
+async def delete_capture(dir_name: str):
+    if dir_name in _active_capture_dirs():
+        raise Conflict('该目录正在写入中，请等待任务结束后再删除')
+    folder = _capture_folder(dir_name)
+    shutil.rmtree(folder)
+    app.state.store.clear_capture_dir(dir_name)
+    return {'deleted': dir_name}
+
+
+@app.delete('/api/captures/{dir_name}/files/{filename}')
+async def delete_capture_file(dir_name: str, filename: str):
+    if dir_name in _active_capture_dirs():
+        raise Conflict('该目录正在写入中，请等待任务结束后再删除')
+    folder = _capture_folder(dir_name)
+    _safe_name(filename)
+    if not filename.lower().endswith('.png'):
+        raise HTTPException(400, '仅支持 PNG 截图文件')
+    target = (folder / filename).resolve()
+    if target.parent != folder or not target.is_file():
+        raise HTTPException(404, '截图文件不存在')
+    target.unlink()
+    return {'deleted': filename}
 
 
 @app.post('/api/runs/{run_id}/stop')

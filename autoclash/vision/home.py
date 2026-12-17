@@ -1,11 +1,10 @@
-"""Read-only home HUD detection on 16:9 Android screenshots."""
+"""Read-only home HUD detection on 16:9 Android screenshots (1600×900 base)."""
 
 import cv2
 import numpy as np
 
 
-
-ICON_STRIP = (2290, 1020, 2500, 1090)
+ICON_STRIP = (1431, 638, 1562, 681)
 
 
 def _coverage(region, lower, upper):
@@ -28,9 +27,9 @@ def detect_home(frame):
     if frame is None or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
         return 'UNKNOWN', {}
     height, width = frame.shape[:2]
-    if width * 9 != height * 16 or width < 1280:
+    if width * 9 != height * 16 or width < 960:
         return 'UNKNOWN', {}
-    scale = width / 2560
+    scale = width / 1600
     left, top, right, bottom = (round(value * scale) for value in ICON_STRIP)
     strip = cv2.resize(frame[top:bottom, left:right], (210, 70))
     scores = _icon_scores(strip)

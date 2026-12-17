@@ -8,8 +8,10 @@ import tempfile
 import cv2
 import numpy as np
 
+from autoclash.device.jitter import jitter_int, jitter_point
 
-BASE_SIZE = (2560, 1440)
+
+BASE_SIZE = (1600, 900)
 _RESOLUTION_RE = re.compile(r'^\s*(\d+)\s*[xX*×]\s*(\d+)\s*$')
 
 
@@ -171,10 +173,30 @@ class AdbDevice:
         mapped_y = min(phys_h - 1, max(0, round(pos_y * phys_h / logical_h)))
         return int(mapped_x), int(mapped_y)
 
-    def tap(self, pos_x, pos_y):
+    def tap(self, pos_x, pos_y, *, jitter=None, distribution='uniform', rng=None):
+        if jitter is not None:
+            pos_x, pos_y = jitter_point(
+                (pos_x, pos_y), jitter, bounds=self.size, distribution=distribution, rng=rng
+            )
         self._adb('shell', 'input', 'tap', *self._point(pos_x, pos_y))
+        return int(pos_x), int(pos_y)
 
-    def swipe(self, start_x, start_y, end_x, end_y, duration_ms=400):
+    def swipe(self, start_x, start_y, end_x, end_y, duration_ms=400, *,
+              start_jitter=None, end_jitter=None, duration_jitter=0,
+              distribution='uniform', rng=None):
+        if start_jitter is not None:
+            start_x, start_y = jitter_point(
+                (start_x, start_y), start_jitter, bounds=self.size, distribution=distribution, rng=rng
+            )
+        if end_jitter is not None:
+            end_x, end_y = jitter_point(
+                (end_x, end_y), end_jitter, bounds=self.size, distribution=distribution, rng=rng
+            )
+        if duration_jitter:
+            duration_ms = jitter_int(
+                duration_ms, duration_jitter, min_value=50, max_value=10000,
+                distribution=distribution, rng=rng,
+            )
         self._adb('shell', 'input', 'swipe', *self._point(start_x, start_y),
                   *self._point(end_x, end_y), _duration(duration_ms))
 
@@ -194,15 +216,42 @@ class AdbDevice:
         self._adb('shell', 'am', 'force-stop', package)
         self._adb('shell', 'am', 'start', '-n', component[0])
 
-    def pinch(self, center_x, center_y, start_radius, end_radius, duration_ms=450):
+    def pinch(self, center_x, center_y, start_radius, end_radius, duration_ms=450, *,
+              center_jitter=None, radius_jitter=0, duration_jitter=0,
+              distribution='uniform', rng=None):
         """两指沿水平方向对称移动，半径增大为放大，减小为缩小。"""
+        if duration_jitter:
+            duration_ms = jitter_int(
+                duration_ms, duration_jitter, min_value=50, max_value=10000,
+                distribution=distribution, rng=rng,
+            )
         duration = _duration(duration_ms)
-        logical_w, _ = self.size
+        logical_w, logical_h = self.size
         phys_w, _ = self.physical_size
         start, end = int(start_radius), int(end_radius)
         if min(start, end) < 1 or start == end:
             raise ValueError('两个手势半径必须是不同的正整数')
+        if radius_jitter:
+            max_radius = max(1, (logical_w - 1) // 2)
+            if end > start:
+                start = jitter_int(start, radius_jitter, min_value=1, max_value=max(1, end - 1),
+                                   distribution=distribution, rng=rng)
+                end = jitter_int(end, radius_jitter, min_value=start + 1, max_value=max_radius,
+                                 distribution=distribution, rng=rng)
+            else:
+                end = jitter_int(end, radius_jitter, min_value=1, max_value=max(1, start - 1),
+                                 distribution=distribution, rng=rng)
+                start = jitter_int(start, radius_jitter, min_value=end + 1, max_value=max_radius,
+                                   distribution=distribution, rng=rng)
         radius = max(start, end)
+        if center_jitter is not None and logical_w - radius > radius:
+            center_x, center_y = jitter_point(
+                (center_x, center_y),
+                center_jitter,
+                bounds=(radius, 0, logical_w - radius, logical_h),
+                distribution=distribution,
+                rng=rng,
+            )
         self._point(center_x - radius, center_y)
         self._point(center_x + radius, center_y)
         mapped_x, mapped_y = self._point(center_x, center_y)
@@ -221,8 +270,13 @@ class AdbDevice:
         self._adb('shell', f'CLASSPATH={self._remote}', 'app_process', '/system/bin',
                   'Pinch', mapped_x, mapped_y, start, end, duration)
 
-    def zoom(self, direction, duration_ms=450):
+    def zoom(self, direction, duration_ms=450, *, center_jitter=None, radius_jitter=0,
+             duration_jitter=0, distribution='uniform', rng=None):
         width, height = self.size
         near, far = width // 16, width // 4
         start, end = {'in': (near, far), 'out': (far, near)}[direction]
-        self.pinch(width // 2, height // 2, start, end, duration_ms)
+        self.pinch(
+            width // 2, height // 2, start, end, duration_ms,
+            center_jitter=center_jitter, radius_jitter=radius_jitter,
+            duration_jitter=duration_jitter, distribution=distribution, rng=rng,
+        )

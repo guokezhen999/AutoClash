@@ -23,6 +23,20 @@ export function formatAmount(value) {
     return value.toLocaleString('zh-CN');
 }
 
+export function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatDateTime(iso) {
+    if (!iso) return '';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return iso;
+    return date.toLocaleString('zh-CN', {hour12: false});
+}
+
 export async function api(path, method = 'GET', body) {
     const options = {method};
     if (body) {
@@ -40,6 +54,20 @@ export async function api(path, method = 'GET', body) {
         throw new Error(error.detail || `请求失败 (${response.status})`);
     }
     return response.json();
+}
+
+export async function apiText(path) {
+    let response;
+    try {
+        response = await fetch('/api' + path);
+    } catch {
+        throw new Error('无法连接本机服务，请检查启动台是否正在运行');
+    }
+    if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.detail || `请求失败 (${response.status})`);
+    }
+    return response.text();
 }
 
 export const devicePath = serial => `/devices/${encodeURIComponent(serial)}`;

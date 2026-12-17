@@ -44,6 +44,7 @@ class Patch(StrictModel):
 class Start(StrictModel):
     scan_id: str = Field(min_length=1)
     config_version: Count
+    restart_after_deploy: bool = False
 
 
 class Connect(StrictModel):
@@ -58,3 +59,7 @@ class Migrate(StrictModel):
 class Resolution(StrictModel):
     width: Optional[Positive] = None
     height: Optional[Positive] = None
+
+
+class SaveScreenshots(StrictModel):
+    save_screenshots: bool

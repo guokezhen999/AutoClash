@@ -1,4 +1,4 @@
-"""Clan capital HUD and raid field recognition at 2560×1440."""
+"""Clan capital HUD and raid field recognition at 1600×900."""
 
 from functools import lru_cache
 
@@ -9,9 +9,8 @@ from autoclash.vision.battle import (
     ARMY_DIR, UnitType, _inner_grass, battle_cards, central_spell_points, deployment_region,
     filter_deployment, load_templates, sample_deployment_points,
 )
-from autoclash.vision.digits import _ocr
 from autoclash.vision.home import detect_home
-from autoclash.vision.hud_ocr import has_label, read_label
+from autoclash.vision.ocr import has_text, read_int
 
 
 CAPITAL_DIR = ARMY_DIR.parent / 'capital'
@@ -34,10 +33,9 @@ def _digits(mask, size):
             if (0 < col and col + span < width and 0 < row and row + length < height
                     and 0.42 <= length / height <= 0.7 and abs(row + length / 2 - height / 2) < height * 0.12):
                 return 0
-    for erosion, mode in ((1, 7), (0, 7), (1, 13), (2, 7)):
-        text = _ocr(tight, erosion, mode)
-        if len(text) == size and text.isdecimal() and (size == 1 or not text.startswith('0')):
-            return int(text)
+    value = read_int(255 - tight, mode='raw', min_value=0)
+    if value is not None and len(str(value)) == size:
+        return value
     return None
 
 
@@ -96,7 +94,7 @@ def balloon(frame):
 
 
 def raid_chances(frame):
-    number = frame[1080:1130, 2340:2390]
+    number = cv2.resize(frame[675:706, 1463:1494], (50, 50), interpolation=cv2.INTER_CUBIC)
     mask = cv2.inRange(number, (0, 180, 185), (255, 255, 255))
     return _chance_digit(mask)
 
@@ -105,36 +103,36 @@ def _percentages(frame, top, bottom, left, right):
     mask = cv2.inRange(frame[top:bottom, left:right], (181,) * 3, (255,) * 3)
     _, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
     parts = [(index, *map(int, stat)) for index, stat in enumerate(stats[1:], 1)
-             if 26 <= stat[3] <= 33 and 9 <= stat[2] <= 31 and stat[4] >= 170]
+             if 15 <= stat[3] <= 22 and 5 <= stat[2] <= 20 and stat[4] >= 65]
     for _, col, row, width, height, area in parts:
-        if not (27 <= width <= 30 and 29 <= height <= 33 and 490 <= area <= 700):
+        if not (16 <= width <= 20 and 17 <= height <= 22 and 180 <= area <= 290):
             continue
         if not mask[row + height // 2, col + width // 2]:
             continue
         digits = []
         start = col
         for index, pos, line, span, _, _ in sorted(parts, key=lambda part: -part[1]):
-            if abs(line - row) <= 3 and 1 <= start - pos - span <= 8:
+            if abs(line - row) <= 2 and 1 <= start - pos - span <= 5:
                 digits.append(index)
                 start = pos
         if len(digits) == 3:
             value = 100
         elif len(digits) in (1, 2):
-            crop = labels[max(0, row - 4):row + height + 4, start:col]
+            crop = labels[max(0, row - 3):row + height + 3, start:col]
             value = _digits(np.isin(crop, digits).astype(np.uint8) * 255, len(digits))
         else:
             continue
         if value is not None:
-            yield value, (left + col + 90, top + row + 190)
+            yield value, (left + col + 56, top + row + 119)
 
 
 def districts(frame):
-    return [(value, point) for value, point in _percentages(frame, 120, 1240, 350, 2210)
-            if value < 100 and point[1] < 1380]
+    return [(value, point) for value, point in _percentages(frame, 75, 775, 219, 1381)
+            if value < 100 and point[1] < 863]
 
 
 def selected_percent(frame):
-    values = list(_percentages(frame, 1190, 1285, 600, 850))
+    values = list(_percentages(frame, 744, 803, 375, 531))
     return values[0][0] if len(values) == 1 else None
 
 
@@ -143,7 +141,7 @@ def _label_glyphs(image):
     _, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
     glyphs = []
     for index, (left, top, width, height, area) in enumerate(stats[1:], 1):
-        if 25 <= height <= 34 and 9 <= width <= 32 and area >= 160:
+        if 15 <= height <= 22 and 5 <= width <= 21 and area >= 60:
             part = labels[top:top + height, left:left + width] == index
             glyphs.append((left, cv2.resize(part.astype(np.float32), (28, 32))))
     return [glyph for _, glyph in sorted(glyphs, key=lambda item: item[0])]
@@ -152,47 +150,47 @@ def _label_glyphs(image):
 def selection_matches(frame, point, selected, percent):
     if selected_percent(selected) == percent:
         return True
-    col, row = point[0] - 90, point[1] - 190
-    width = 62 if percent >= 10 else 32
-    label = _label_glyphs(frame[row - 4:row + 37, col - width:col + 32])
-    panel = _label_glyphs(selected[1190:1285, 640:805])
+    col, row = point[0] - 56, point[1] - 119
+    width = 39 if percent >= 10 else 20
+    label = _label_glyphs(frame[row - 3:row + 24, col - width:col + 21])
+    panel = _label_glyphs(selected[744:803, 400:503])
     return (len(label) == len(panel) == len(str(percent)) + 1 and
             all(np.abs(source - target).mean() < 0.09 for source, target in zip(label, panel)))
 
 
 def capital_home(frame):
-    attack = has_label(frame[1346:1412, 90:242], '战斗')
-    build = has_label(frame[1346:1412, 2320:2440], '建造')
+    attack = has_text(frame[841:882, 56:151], '战斗')
+    build = has_text(frame[841:882, 1450:1525], '建造')
     return (attack and build) or ((attack or build) and detect_home(frame)[0] == 'HOME')
 
 
 def _next_raid(frame):
-    button = cv2.cvtColor(frame[1230:1350, 1050:1510], cv2.COLOR_BGR2HSV)
+    button = cv2.cvtColor(frame[769:844, 656:944], cv2.COLOR_BGR2HSV)
     green = cv2.inRange(button, (30, 80, 140), (80, 255, 255))
     return (cv2.countNonZero(green) > green.size * 0.6 and
-            has_label(frame[1260:1320, 1190:1370], '下次突袭'))
+            has_text(frame[788:825, 744:856], '下次突袭'))
 
 
 def capital_state(frame):
-    if frame is None or frame.shape != (1440, 2560, 3):
-        raise ValueError('需要 2560×1440 都城截图')
+    if frame is None or frame.shape != (900, 1600, 3):
+        raise ValueError('需要 1600×900 都城截图')
     if _next_raid(frame):
         return 'NEXT_RAID'
     if capital_home(frame):
         return 'HOME'
-    if has_label(frame[1215:1280, 1210:1340], '地图') and has_label(frame[952:1025, 1160:1395], '损耗的部队', exact=False):
+    if has_text(frame[759:800, 756:838], '地图') and has_text(frame[595:641, 725:872], '损耗的部队', exact=False):
         return 'RAID_RESULT'
-    if has_label(frame[1105:1158, 90:280], '放弃', '结束战斗'):
+    if has_text(frame[691:724, 56:175], '放弃', '结束战斗'):
         return 'BATTLE'
-    if has_label(frame[172:260, 1050:1500], '立即进攻', exact=False):
-        if has_label(frame[775:885, 2020:2200], '进攻'):
+    if has_text(frame[108:163, 656:938], '立即进攻', exact=False):
+        if has_text(frame[484:553, 1263:1375], '进攻'):
             return 'CONFIRM'
         return 'UNKNOWN'
-    button_crop = frame[1290:1370, 2245:2530]
-    if has_label(button_crop, '地图', exact=False) and has_label(frame[70:145, 1160:1400], '部落都城', exact=False):
+    button_crop = frame[806:856, 1403:1581]
+    if has_text(button_crop, '地图', exact=False) and has_text(frame[44:91, 725:875], '部落都城', exact=False):
         return 'CAPITAL'
-    if has_label(button_crop, '突袭信息', exact=False):
-        return 'SELECTED' if has_label(frame[1240:1310, 1430:1590], '进攻') else 'RAID_MAP'
+    if has_text(button_crop, '突袭信息', exact=False):
+        return 'SELECTED' if has_text(frame[775:819, 894:994], '进攻') else 'RAID_MAP'
     return 'UNKNOWN'
 
 
@@ -203,16 +201,16 @@ def capital_army(frame):
     army = {}
     for name, card in sorted(cards.items(), key=lambda item: item[1].kind == UnitType.SPELL):
         center, row = card.center
-        header = frame[row - 84:row - 46, center - 12:center + 67]
+        header = frame[row - 53:row - 29, center - 8:center + 42]
         white = cv2.inRange(header, (181,) * 3, (255,) * 3)
         if card.gray:
             gray = cv2.inRange(header, (100,) * 3, (155,) * 3)
-            if cv2.countNonZero(gray) < 400 or cv2.countNonZero(white) >= 30:
+            if cv2.countNonZero(gray) < 155 or cv2.countNonZero(white) >= 12:
                 raise ValueError(f'无法确认{name}是否耗尽')
             army[name] = (card, 0)
             continue
         _, labels, stats, _ = cv2.connectedComponentsWithStats(white)
-        digits = [index for index, stat in enumerate(stats[1:], 1) if 24 <= stat[3] <= 29 and stat[4] > 120]
+        digits = [index for index, stat in enumerate(stats[1:], 1) if 14 <= stat[3] <= 19 and stat[4] > 45]
         number = _digits(np.isin(labels, digits).astype(np.uint8) * 255, len(digits))
         if number is None or number < 1:
             raise ValueError(f'{name}数量不明')
@@ -272,7 +270,7 @@ def raid_points(frame, rng, army):
     deployment, interior = _raid_masks(frame)
     region = deployment_region(deployment, rng=rng)
     troops = sample_deployment_points(region, troop_count, rng=rng)
-    spells = central_spell_points(interior, deployment, spell_count, spacing=96, radius=frame.shape[0] // 2)
+    spells = central_spell_points(interior, deployment, spell_count, spacing=60, radius=frame.shape[0] // 2)
     if len(spells) < spell_count:
         spells.extend(sample_deployment_points(region, spell_count - len(spells), rng=rng))
     return troops, spells
