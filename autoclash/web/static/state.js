@@ -8,6 +8,25 @@ export const TASK_HINTS = {
     capital: '消耗当前账号剩余都城突袭次数',
     home: '按下方进攻参数与资源门槛搜索并进攻',
 };
+export const TASK_LABELS = {
+    ...TASKS,
+    scan: '检测账号',
+    account: '识别账号',
+    switch: '切换账号',
+};
+export const RUN_STATES = {
+    running: '运行中',
+    done: '完成',
+    full: '满仓跳过',
+    queued: '排队中',
+    failed: '失败',
+    skipped: '已跳过',
+    unverified: '未核实',
+    partial: '部分完成',
+    limit: '换人上限',
+    interrupted: '已中断',
+    cancelled: '已取消',
+};
 export const NUMBERS = {
     battles: {label: '目标场数', min: 1, required: true, hint: '本轮至少完成的有效进攻场数'},
     max_skips: {label: '每场最大换人', min: 0, required: true, hint: '为 0 时只看首个对手；未达标则结束该账号本轮家乡进攻'},
@@ -17,6 +36,22 @@ export const NUMBERS = {
 };
 export const RESOURCES = ['gold', 'elixir', 'dark_elixir'];
 export const MAX_INT = 2147483647;
+
+export function stateTone(status) {
+    if (status === 'done' || status === 'full') return 'online';
+    if (status === 'running') return 'busy';
+    if (['failed', 'unverified', 'interrupted'].includes(status)) return 'error';
+    if (['partial', 'limit', 'skipped'].includes(status)) return 'warn';
+    return '';
+}
+
+export const runKindLabel = kind => (kind === 'scan' ? '检测账号' : '任务运行');
+
+export function formatResolution(device) {
+    return device?.resolution_width && device?.resolution_height
+        ? `${device.resolution_width} × ${device.resolution_height}`
+        : '';
+}
 
 export function getField(account, key) {
     if (key === 'home') return Boolean(account.home.enabled);
@@ -98,29 +133,48 @@ export function homeChips(home) {
     return chips;
 }
 
+// Routes:
+//   #/config                → 运行配置
+//   #/config/account/<id>   → 运行配置 + 单账号抽屉
+//   #/config/batch          → 运行配置 + 批量编辑抽屉
+//   #/run                   → 当前运行
+//   #/history[/<runId>]     → 历史记录
+// Legacy: #/tasks, #/batch, #/account/<id>, #/records/<id>
+const RUN_ID = /^[A-Za-z0-9_-]+$/;
+const ACCOUNT_ID = /^\d+$/;
+
 export function parseHash() {
     const raw = window.location.hash.replace(/^#\/?/, '').trim();
-    if (!raw || raw === 'tasks') return {page: 'tasks', accountId: null, runId: null};
-    if (raw === 'batch') return {page: 'batch', accountId: null, runId: null};
-    const rec = raw.match(/^records(?:\/([A-Za-z0-9_-]+))?$/);
-    if (rec) return {page: 'records', accountId: null, runId: rec[1] || null};
-    const match = raw.match(/^account(?:\/(\d+))?$/);
-    if (match) return {page: 'account', accountId: match[1] ? Number(match[1]) : null, runId: null};
-    return {page: 'tasks', accountId: null, runId: null};
+    const [head, first, second] = raw.split('/').filter(Boolean);
+    const base = {page: 'config', drawer: null, accountId: null, runId: null};
+    const accountId = value => (ACCOUNT_ID.test(value || '') ? Number(value) : null);
+
+    if (head === 'config') {
+        if (first === 'batch') return {...base, drawer: 'batch'};
+        if (first === 'account') return {...base, drawer: 'account', accountId: accountId(second)};
+        return base;
+    }
+    if (head === 'batch') return {...base, drawer: 'batch'};
+    if (head === 'account') return {...base, drawer: 'account', accountId: accountId(first)};
+    if (head === 'run') return {...base, page: 'run'};
+    if (head === 'history' || head === 'records') {
+        return {...base, page: 'history', runId: RUN_ID.test(first || '') ? first : null};
+    }
+    return base;
 }
 
-export function navigate(page, param = null, replace = false) {
-    const target = page === 'account' && param != null
-        ? `#/account/${param}`
-        : page === 'records' && param
-            ? `#/records/${param}`
-            : page === 'records'
-                ? '#/records'
-                : page === 'batch'
-                    ? '#/batch'
-                    : page === 'account'
-                        ? '#/account'
-                        : '#/tasks';
+export function routeHash(route) {
+    if (route.page === 'run') return '#/run';
+    if (route.page === 'history') return route.runId ? `#/history/${route.runId}` : '#/history';
+    if (route.drawer === 'batch') return '#/config/batch';
+    if (route.drawer === 'account') {
+        return route.accountId != null ? `#/config/account/${route.accountId}` : '#/config/account';
+    }
+    return '#/config';
+}
+
+export function navigate(route, replace = false) {
+    const target = routeHash({page: 'config', drawer: null, accountId: null, runId: null, ...route});
     if (window.location.hash === target) return false;
     if (replace) {
         window.history.replaceState(null, '', target);

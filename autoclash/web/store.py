@@ -67,11 +67,13 @@ class Store:
                 restart_after_deploy INTEGER DEFAULT 0, UNIQUE(serial, display_name));
             CREATE TABLE IF NOT EXISTS runs (
                 run_id TEXT PRIMARY KEY, serial TEXT, kind TEXT, status TEXT, config_version INTEGER,
-                started_at TEXT, ended_at TEXT, reason TEXT, capture_dir TEXT);
+                started_at TEXT, ended_at TEXT, reason TEXT, capture_dir TEXT,
+                skip_storage_ratio INTEGER);
             CREATE INDEX IF NOT EXISTS recent_runs ON runs(serial, started_at);
             CREATE TABLE IF NOT EXISTS run_accounts (
                 run_id TEXT, ordinal INTEGER, account_id INTEGER, target_name TEXT, config_snapshot TEXT,
-                status TEXT, reason TEXT, PRIMARY KEY(run_id, ordinal));
+                status TEXT, reason TEXT, resources TEXT, home_attacks INTEGER DEFAULT 0,
+                capital_attacks INTEGER DEFAULT 0, PRIMARY KEY(run_id, ordinal));
             CREATE TABLE IF NOT EXISTS run_tasks (
                 run_id TEXT, ordinal INTEGER, task TEXT, status TEXT, completed_battles INTEGER DEFAULT 0,
                 skip_count INTEGER DEFAULT 0, result TEXT, reason TEXT, PRIMARY KEY(run_id, ordinal, task));
@@ -82,6 +84,7 @@ class Store:
         columns = {row['name'] for row in self.db.execute('PRAGMA table_info(devices)')}
         account_columns = {row['name'] for row in self.db.execute('PRAGMA table_info(accounts)')}
         run_columns = {row['name'] for row in self.db.execute('PRAGMA table_info(runs)')}
+        run_account_columns = {row['name'] for row in self.db.execute('PRAGMA table_info(run_accounts)')}
         with self.db:
             if 'resolution_width' not in columns:
                 self.db.execute('ALTER TABLE devices ADD COLUMN resolution_width INTEGER')
@@ -93,6 +96,14 @@ class Store:
                 self.db.execute('ALTER TABLE accounts ADD COLUMN restart_after_deploy INTEGER DEFAULT 0')
             if 'capture_dir' not in run_columns:
                 self.db.execute('ALTER TABLE runs ADD COLUMN capture_dir TEXT')
+            if 'skip_storage_ratio' not in run_columns:
+                self.db.execute('ALTER TABLE runs ADD COLUMN skip_storage_ratio INTEGER')
+            if 'resources' not in run_account_columns:
+                self.db.execute('ALTER TABLE run_accounts ADD COLUMN resources TEXT')
+            if 'home_attacks' not in run_account_columns:
+                self.db.execute('ALTER TABLE run_accounts ADD COLUMN home_attacks INTEGER DEFAULT 0')
+            if 'capital_attacks' not in run_account_columns:
+                self.db.execute('ALTER TABLE run_accounts ADD COLUMN capital_attacks INTEGER DEFAULT 0')
         for row in self.db.execute("SELECT run_id FROM runs WHERE status='running'").fetchall():
             self.finish(row['run_id'], 'interrupted', '服务异常退出，未恢复执行')
 
@@ -283,6 +294,7 @@ class Store:
             raise Conflict('账号列表已变化，请刷新页面')
         queue = build_queue(data['accounts']) if start else []
         loop_count = start.loop_count if start else 1
+        skip_storage_ratio = start.skip_storage_ratio if start else None
         if start:
             queue = [
                 dict(account, home=dict(account['home'], battles=1))
@@ -297,23 +309,28 @@ class Store:
             capture_path.mkdir(parents=True, exist_ok=True)
         with self.db:
             self.db.execute(
-                '''INSERT INTO runs(run_id,serial,kind,status,config_version,started_at,ended_at,reason,capture_dir)
-                   VALUES (?,?,?,?,?,?,NULL,NULL,?)''',
-                (run_id, serial, kind, 'running', data['config_version'], _now(), capture_dir),
+                '''INSERT INTO runs(run_id,serial,kind,status,config_version,started_at,ended_at,reason,capture_dir,skip_storage_ratio)
+                   VALUES (?,?,?,?,?,?,NULL,NULL,?,?)''',
+                (run_id, serial, kind, 'running', data['config_version'], _now(), capture_dir, skip_storage_ratio),
             )
             for account in queue:
                 ordinal = account['ordinal']
-                self.db.execute('INSERT INTO run_accounts VALUES (?,?,?,?,?,?,NULL)',
-                                (run_id, ordinal, account['id'], account['name'], json.dumps(account), 'queued'))
+                self.db.execute(
+                    '''INSERT INTO run_accounts(run_id,ordinal,account_id,target_name,config_snapshot,status,reason)
+                       VALUES (?,?,?,?,?,?,NULL)''',
+                    (run_id, ordinal, account['id'], account['name'], json.dumps(account), 'queued'),
+                )
                 self.db.executemany('INSERT INTO run_tasks(run_id,ordinal,task,status) VALUES (?,?,?,?)',
                                     [(run_id, ordinal, task, 'queued') for task in account['tasks']])
             if start:
+                tags = []
                 if loop_count is None:
-                    suffix = '（无限循环）'
+                    tags.append('无限循环')
                 elif loop_count > 1:
-                    suffix = f'（共 {loop_count} 轮）'
-                else:
-                    suffix = ''
+                    tags.append(f'共 {loop_count} 轮')
+                if skip_storage_ratio is not None:
+                    tags.append(f'资源均 ≥ {skip_storage_ratio}% 跳过家乡进攻')
+                suffix = f'（{"，".join(tags)}）' if tags else ''
                 start_message = f'准备执行 {len(queue)} 个账号{suffix}'
             else:
                 start_message = '开始检测账号'
@@ -321,6 +338,7 @@ class Store:
         resolution = self.get_resolution(serial)
         return dict(run_id=run_id, kind=kind, serial=serial, queue=queue,
                     loop_count=loop_count,
+                    skip_storage_ratio=skip_storage_ratio,
                     resolution=list(resolution) if resolution else None,
                     capture_dir=capture_dir,
                     capture_path=str(capture_path) if capture_path else None)
@@ -357,11 +375,26 @@ class Store:
         self._append_log_file(run_id, timestamp, ordinal, task, state, message)
 
     def record(self, run_id, state, message, ordinal=None, task=None, details=None):
-        reason = message if state in ('failed', 'skipped', 'unverified', 'limit', 'partial') else None
+        reason = message if state in ('failed', 'skipped', 'unverified', 'limit', 'partial', 'full') else None
         with self.db:
             self._event(run_id, state, message, ordinal, task, details)
+            values = details or {}
+            if ordinal and any(key in values for key in ('resources', 'home_attacks', 'capital_attacks')):
+                self.db.execute(
+                    '''UPDATE run_accounts SET
+                       resources=COALESCE(?, resources),
+                       home_attacks=COALESCE(?, home_attacks),
+                       capital_attacks=COALESCE(?, capital_attacks)
+                       WHERE run_id=? AND ordinal=?''',
+                    (
+                        json.dumps(values['resources']) if values.get('resources') is not None else None,
+                        values.get('home_attacks'),
+                        values.get('capital_attacks'),
+                        run_id,
+                        ordinal,
+                    ),
+                )
             if task and state != 'log':
-                values = details or {}
                 self.db.execute('''UPDATE run_tasks SET status=?,reason=?,result=?,
                     completed_battles=COALESCE(?,completed_battles),skip_count=COALESCE(?,skip_count)
                     WHERE run_id=? AND ordinal=? AND task=?''',
@@ -398,9 +431,18 @@ class Store:
     def progress(self, run_id):
         run = self.info(run_id)
         run['latest_seq'] = self.db.execute('SELECT MAX(seq) FROM run_events WHERE run_id=?', (run_id,)).fetchone()[0]
-        rows = self.db.execute('''SELECT ordinal,account_id,target_name,status,reason FROM run_accounts
-                                  WHERE run_id=? ORDER BY ordinal''', (run_id,))
-        run['accounts'] = [dict(row, tasks=[]) for row in rows]
+        rows = self.db.execute(
+            '''SELECT ordinal,account_id,target_name,status,reason,resources,home_attacks,capital_attacks
+               FROM run_accounts WHERE run_id=? ORDER BY ordinal''',
+            (run_id,),
+        )
+        run['accounts'] = []
+        for row in rows:
+            item = dict(row, tasks=[])
+            item['resources'] = json.loads(item['resources']) if item['resources'] else None
+            item['home_attacks'] = item['home_attacks'] or 0
+            item['capital_attacks'] = item['capital_attacks'] or 0
+            run['accounts'].append(item)
         for row in self.db.execute('SELECT * FROM run_tasks WHERE run_id=? ORDER BY rowid', (run_id,)):
             task = dict(row)
             if task['result']:

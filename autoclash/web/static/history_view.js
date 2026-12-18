@@ -1,33 +1,16 @@
-import {api, apiText, byId, devicePath, element, formatBytes, formatDateTime} from './api.js';
-import {TASKS} from './state.js';
-
-const STATE_LABELS = {
-    running: '运行中',
-    done: '完成',
-    queued: '排队中',
-    failed: '失败',
-    skipped: '已跳过',
-    unverified: '未核实',
-    partial: '部分完成',
-    limit: '换人上限',
-    interrupted: '已中断',
-    cancelled: '已取消',
-};
-
-const TASK_LABELS = {
-    ...TASKS,
-    scan: '检测账号',
-    account: '识别账号',
-    switch: '切换账号',
-};
+import {
+    api, apiText, byId, copyText, devicePath, downloadRunLog,
+    element, formatBytes, formatDateTime,
+} from './api.js';
+import {renderRunTable, renderTotalsChips, runTotals} from './run_report.js';
+import {RUN_STATES, TASK_LABELS, runKindLabel, stateTone} from './state.js';
 
 let initialized = false;
 let latestDevice = null;
 let latestContext = null;
 let latestRuns = [];
-let latestRoot = '';
 let filterMode = 'all'; // 'all' | 'captures'
-let detailTab = 'images'; // 'images' | 'log'
+let detailTab = 'overview'; // 'overview' | 'images' | 'log'
 let selectedRunId = null;
 let currentFiles = [];
 let currentDirName = null;
@@ -37,22 +20,13 @@ let listToken = 0;
 let detailToken = 0;
 
 function visibleRuns() {
-    if (filterMode === 'captures') {
-        return latestRuns.filter(run => run.capture_exists);
-    }
-    return latestRuns;
+    return filterMode === 'captures'
+        ? latestRuns.filter(run => run.capture_exists)
+        : latestRuns;
 }
 
 function selectedRun() {
     return latestRuns.find(item => item.run_id === selectedRunId) || null;
-}
-
-function badgeClass(status) {
-    if (status === 'done') return 'badge online';
-    if (status === 'running') return 'badge busy';
-    if (['failed', 'unverified', 'interrupted'].includes(status)) return 'badge err';
-    if (['partial', 'limit', 'skipped'].includes(status)) return 'badge warn';
-    return 'badge';
 }
 
 function closeLightbox() {
@@ -92,7 +66,9 @@ function renderList() {
     const captureRuns = latestRuns.filter(item => item.capture_exists);
     const totalImages = captureRuns.reduce((sum, item) => sum + (item.image_count || 0), 0);
     const totalSize = captureRuns.reduce((sum, item) => sum + (item.size_bytes || 0), 0);
-    byId('records-summary').textContent = `${captureRuns.length} 个目录 · ${totalImages} 张 · ${formatBytes(totalSize)}`;
+    byId('records-summary').textContent = captureRuns.length
+        ? `${totalImages} 张 · ${formatBytes(totalSize)}`
+        : `${latestRuns.length} 条`;
     byId('records-clear-all').disabled = Boolean(latestDevice?.busy) || !captureRuns.length;
 
     byId('records-filter-all').setAttribute('aria-pressed', String(filterMode === 'all'));
@@ -100,10 +76,13 @@ function renderList() {
 
     const items = visibleRuns();
     if (!items.length) {
-        const empty = element('div', filterMode === 'captures'
-            ? '暂无已保存的截图目录，勾选「保留截图」后再运行即可保存。'
-            : '当前设备暂无运行记录。', 'records-list-empty');
-        list.append(empty);
+        list.append(element(
+            'div',
+            filterMode === 'captures'
+                ? '暂无已保存的截图，在运行配置底部勾选「保留截图」后运行即可保存。'
+                : '当前设备暂无运行记录。',
+            'records-list-empty',
+        ));
         return;
     }
 
@@ -115,33 +94,58 @@ function renderList() {
         btn.onclick = () => selectRun(run.run_id, true);
 
         const top = element('div', null, 'rail-item-top');
-        const label = `${run.kind === 'scan' ? '检测账号' : '任务运行'} · ${run.run_id.slice(0, 8)}`;
-        top.append(element('span', label, 'rail-name'));
-        const st = element('span', STATE_LABELS[run.status] || run.status, 'mini-tag');
+        top.append(element('span', runKindLabel(run.kind), 'rail-name'));
+        const st = element('span', RUN_STATES[run.status] || run.status, 'mini-tag');
         st.dataset.state = run.status;
         top.append(st);
 
-        const sub = element('span', formatDateTime(run.started_at), 'record-item-time');
-
-        const badges = element('div', null, 'rail-badges');
-        if (run.capture_exists) {
-            badges.append(element('span', `${run.image_count} 张截图`, 'mini-tag on'));
-            badges.append(element('span', formatBytes(run.size_bytes), 'mini-tag'));
-        } else {
-            badges.append(element('span', '无截图', 'mini-tag'));
-        }
-        badges.append(element('span', `${run.event_count || 0} 条日志`, 'mini-tag'));
-
-        btn.append(top, sub, badges);
+        const subParts = [formatDateTime(run.started_at)];
+        if (run.capture_exists) subParts.push(`${run.image_count} 张截图`);
+        else subParts.push('无截图');
+        btn.append(top, element('span', subParts.join(' · '), 'record-item-time'));
         list.append(btn);
     }
 }
 
 function syncDetailTabs() {
-    byId('rec-tab-images').setAttribute('aria-pressed', String(detailTab === 'images'));
-    byId('rec-tab-log').setAttribute('aria-pressed', String(detailTab === 'log'));
-    byId('rec-images-pane').hidden = detailTab !== 'images';
-    byId('rec-log-pane').hidden = detailTab !== 'log';
+    const tabs = [
+        ['overview', 'rec-tab-overview', 'rec-overview-pane'],
+        ['images', 'rec-tab-images', 'rec-images-pane'],
+        ['log', 'rec-tab-log', 'rec-log-pane'],
+    ];
+    for (const [key, tabId, paneId] of tabs) {
+        const active = detailTab === key;
+        byId(tabId).setAttribute('aria-selected', String(active));
+        byId(paneId).hidden = !active;
+    }
+}
+
+function renderOverview(snapshot) {
+    const summaryEl = byId('rec-overview-summary');
+    const emptyEl = byId('rec-overview-empty');
+    const head = byId('rec-run-head');
+    const tbody = byId('rec-run-rows');
+    summaryEl.replaceChildren();
+    head.replaceChildren();
+    tbody.replaceChildren();
+
+    if (!snapshot || !snapshot.accounts?.length) {
+        summaryEl.hidden = true;
+        emptyEl.textContent = snapshot?.kind === 'scan'
+            ? '此次为账号检测运行，可在「日志」中查看详细过程。'
+            : '本次运行暂无账号级统计数据。';
+        emptyEl.hidden = false;
+        return;
+    }
+
+    emptyEl.hidden = true;
+    const totals = runTotals(snapshot);
+    summaryEl.hidden = false;
+    summaryEl.append(element('span', `完成 ${totals.finished} / ${totals.total} 个账号`, 'muted'));
+    const chips = element('span', null, 'summary-chips');
+    renderTotalsChips(chips, totals, snapshot);
+    summaryEl.append(chips);
+    renderRunTable(head, tbody, snapshot);
 }
 
 function renderFiles(run, files) {
@@ -152,7 +156,7 @@ function renderFiles(run, files) {
     byId('rec-tab-images').textContent = `截图 (${files.length})`;
 
     if (!run.capture_exists) {
-        empty.textContent = '本次运行未开启「保留截图」或截图目录已被删除，可切换到「文本日志」查看完整记录。';
+        empty.textContent = '本次运行未开启「保留截图」或截图目录已被删除。';
         empty.hidden = false;
         return;
     }
@@ -214,19 +218,22 @@ async function loadDetail(run) {
     byId('records-detail-empty').hidden = true;
     byId('records-detail').hidden = false;
 
-    byId('rec-title').textContent = `${run.kind === 'scan' ? '检测账号' : '任务运行'} · ${run.run_id.slice(0, 8)}`;
+    byId('rec-title').textContent = `${runKindLabel(run.kind)} · ${run.run_id.slice(0, 8)}`;
     const badge = byId('rec-badge');
-    badge.textContent = STATE_LABELS[run.status] || run.status;
-    badge.className = badgeClass(run.status);
+    badge.textContent = RUN_STATES[run.status] || run.status;
+    badge.className = `badge ${stateTone(run.status)}`.trim();
 
-    const timeParts = [`开始 ${formatDateTime(run.started_at)}`];
-    if (run.ended_at) timeParts.push(`结束 ${formatDateTime(run.ended_at)}`);
-    if (run.reason) timeParts.push(run.reason);
-    byId('rec-meta').textContent = timeParts.join(' · ');
+    const metaParts = [formatDateTime(run.started_at)];
+    if (run.ended_at) metaParts.push(`结束 ${formatDateTime(run.ended_at)}`);
+    if (run.account_count) metaParts.push(`${run.account_count} 个账号`);
+    if (run.capture_exists) metaParts.push(`${run.image_count} 张截图 (${formatBytes(run.size_bytes)})`);
+    if (run.reason) metaParts.push(run.reason);
+    byId('rec-meta').textContent = metaParts.join(' · ');
 
     const dirPathEl = byId('rec-dir-path');
     if (run.capture_exists && run.capture_path) {
-        dirPathEl.textContent = `目录：${run.capture_path}（${run.image_count} 张 · ${formatBytes(run.size_bytes)}）`;
+        dirPathEl.textContent = run.capture_path;
+        dirPathEl.title = run.capture_path;
         dirPathEl.hidden = false;
     } else {
         dirPathEl.hidden = true;
@@ -239,25 +246,35 @@ async function loadDetail(run) {
     byId('rec-tab-images').textContent = `截图 (${run.image_count || 0})`;
     syncDetailTabs();
 
+    byId('rec-overview-summary').hidden = true;
+    byId('rec-overview-empty').textContent = '正在加载概览…';
+    byId('rec-overview-empty').hidden = false;
+    byId('rec-run-head').replaceChildren();
+    byId('rec-run-rows').replaceChildren();
+
     byId('rec-images-grid').replaceChildren();
     byId('rec-images-empty').textContent = run.capture_exists ? '正在加载截图…' : '';
     byId('rec-images-empty').hidden = !run.capture_exists;
-    byId('rec-log-text').textContent = '正在加载文本日志…';
+    byId('rec-log-text').textContent = '正在加载日志…';
 
     try {
-        const [captureData, logText] = await Promise.all([
+        const [snapshot, captureData, logText] = await Promise.all([
+            api(`/runs/${encodeURIComponent(run.run_id)}`),
             run.capture_exists ? api(`/captures/${encodeURIComponent(run.capture_dir)}`) : Promise.resolve(null),
             apiText(`/runs/${encodeURIComponent(run.run_id)}/log`),
         ]);
         if (token !== detailToken) return;
         currentLogText = logText;
-        byId('rec-log-text').textContent = logText || '暂无日志内容';
+        renderOverview(snapshot);
         renderFiles(run, captureData ? captureData.files : []);
+        byId('rec-log-text').textContent = logText || '暂无日志内容';
     } catch (error) {
         if (token !== detailToken) return;
-        byId('rec-log-text').textContent = `加载失败：${error.message}`;
+        byId('rec-overview-empty').textContent = `加载失败：${error.message}`;
+        byId('rec-overview-empty').hidden = false;
         byId('rec-images-empty').textContent = `加载失败：${error.message}`;
         byId('rec-images-empty').hidden = false;
+        byId('rec-log-text').textContent = `加载失败：${error.message}`;
     }
 }
 
@@ -270,11 +287,9 @@ async function selectRun(runId, updateRoute = false) {
         renderList();
         return;
     }
-    detailTab = run.capture_exists ? 'images' : 'log';
+    detailTab = run.kind === 'run' ? 'overview' : (run.capture_exists ? 'images' : 'log');
     renderList();
-    if (updateRoute) {
-        latestContext?.onSelectRun?.(run.run_id);
-    }
+    if (updateRoute) latestContext?.onSelectRun?.(run.run_id);
     await loadDetail(run);
 }
 
@@ -284,7 +299,7 @@ async function deleteFile(dirName, filename) {
         await api(`/captures/${encodeURIComponent(dirName)}/files/${encodeURIComponent(filename)}`, 'DELETE');
         const wasOpen = !byId('lightbox').hidden;
         const prevIndex = lightboxIndex;
-        await reloadRecords(selectedRunId);
+        await reloadHistory(selectedRunId);
         if (wasOpen) {
             if (currentFiles.length) showLightbox(Math.min(prevIndex, currentFiles.length - 1));
             else closeLightbox();
@@ -297,14 +312,14 @@ async function deleteFile(dirName, filename) {
 async function deleteCurrentDir() {
     const run = selectedRun();
     if (!run || !run.capture_exists || run.active) return;
-    if (!window.confirm(`确定删除截图目录 ${run.capture_dir}（含 ${run.image_count} 张截图）吗？文本日志记录仍会保留。`)) {
+    if (!window.confirm(`确定删除截图目录 ${run.capture_dir}（含 ${run.image_count} 张截图）吗？运行记录和文本日志仍会保留。`)) {
         return;
     }
     try {
         await api(`/captures/${encodeURIComponent(run.capture_dir)}`, 'DELETE');
         closeLightbox();
         latestContext?.onInfo?.(`已删除截图目录 ${run.capture_dir}`);
-        await reloadRecords(run.run_id);
+        await reloadHistory(run.run_id);
     } catch (error) {
         latestContext?.onError?.(error.message);
     }
@@ -319,36 +334,13 @@ async function clearAllCaptures() {
         const result = await api(`${devicePath(latestDevice.serial)}/captures`, 'DELETE');
         closeLightbox();
         latestContext?.onInfo?.(`已清空 ${result.deleted_count} 个截图目录`);
-        await reloadRecords(selectedRunId);
+        await reloadHistory(selectedRunId);
     } catch (error) {
         latestContext?.onError?.(error.message);
     }
 }
 
-async function copyLog() {
-    if (!currentLogText) return;
-    const btn = byId('rec-copy-log');
-    try {
-        await navigator.clipboard.writeText(currentLogText);
-        btn.textContent = '已复制 ✓';
-        setTimeout(() => { btn.textContent = '复制日志'; }, 1400);
-    } catch {
-        latestContext?.onError?.('复制失败，请手动选中文本日志复制');
-    }
-}
-
-function downloadLog() {
-    const run = selectedRun();
-    if (!run) return;
-    const link = document.createElement('a');
-    link.href = `/api/runs/${encodeURIComponent(run.run_id)}/log?download=1`;
-    link.download = `autoclash_${run.run_id.slice(0, 8)}.log`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-}
-
-export async function reloadRecords(requestedRunId = null) {
+export async function reloadHistory(requestedRunId = null) {
     if (!latestDevice) return;
     const token = ++listToken;
     const empty = byId('records-empty');
@@ -356,14 +348,15 @@ export async function reloadRecords(requestedRunId = null) {
     try {
         const data = await api(`${devicePath(latestDevice.serial)}/runs?limit=80`);
         if (token !== listToken) return;
-        latestRoot = data.captures_root || '';
         latestRuns = data.runs || [];
-        byId('records-root').textContent = latestRoot
-            ? `截图保存目录：${latestRoot}`
-            : '管理当前设备的历史截图目录，并查看或导出文本日志。';
+        const rootEl = byId('records-root');
+        rootEl.textContent = data.captures_root
+            ? `截图目录：${data.captures_root}`
+            : '查看设备的历史运行、截图与日志。';
+        rootEl.title = data.captures_root || '';
 
         if (!latestRuns.length) {
-            empty.textContent = '当前设备暂无运行记录。启动任务或检测账号后，可在此管理截图并查看文本日志。';
+            empty.textContent = '当前设备暂无运行记录。启动任务或检测账号后将在此保留记录。';
             empty.hidden = false;
             body.hidden = true;
             byId('records-clear-all').disabled = true;
@@ -384,7 +377,7 @@ export async function reloadRecords(requestedRunId = null) {
         selectedRunId = resolved ? resolved.run_id : null;
         renderList();
         if (resolved) {
-            detailTab = resolved.capture_exists ? 'images' : 'log';
+            detailTab = resolved.kind === 'run' ? 'overview' : (resolved.capture_exists ? 'images' : 'log');
             await loadDetail(resolved);
         } else {
             byId('records-detail-empty').hidden = false;
@@ -398,12 +391,11 @@ export async function reloadRecords(requestedRunId = null) {
     }
 }
 
-export function initRecordsView() {
+function initHistoryView() {
     if (initialized) return;
     initialized = true;
 
-    byId('records-back').onclick = () => latestContext?.onBack?.();
-    byId('records-refresh').onclick = () => reloadRecords(selectedRunId);
+    byId('records-refresh').onclick = () => reloadHistory(selectedRunId);
     byId('records-clear-all').onclick = clearAllCaptures;
 
     byId('records-filter-all').onclick = () => {
@@ -415,6 +407,10 @@ export function initRecordsView() {
         renderList();
     };
 
+    byId('rec-tab-overview').onclick = () => {
+        detailTab = 'overview';
+        syncDetailTabs();
+    };
     byId('rec-tab-images').onclick = () => {
         detailTab = 'images';
         syncDetailTabs();
@@ -423,8 +419,15 @@ export function initRecordsView() {
         detailTab = 'log';
         syncDetailTabs();
     };
-    byId('rec-copy-log').onclick = copyLog;
-    byId('rec-download-log').onclick = downloadLog;
+
+    byId('rec-copy-log').onclick = () => {
+        if (!currentLogText) return;
+        copyText(byId('rec-copy-log'), () => currentLogText);
+    };
+    byId('rec-download-log').onclick = () => {
+        const run = selectedRun();
+        if (run) downloadRunLog(run.run_id);
+    };
     byId('rec-delete-dir').onclick = deleteCurrentDir;
 
     byId('lightbox-backdrop').onclick = closeLightbox;
@@ -444,9 +447,10 @@ export function initRecordsView() {
     });
 }
 
-export function renderRecordsView(device, requestedRunId, context) {
-    initRecordsView();
+export function renderHistoryView(device, requestedRunId, context) {
+    initHistoryView();
+    if (latestDevice?.serial !== device.serial) selectedRunId = null;
     latestDevice = device;
     latestContext = context;
-    reloadRecords(requestedRunId);
+    reloadHistory(requestedRunId);
 }

@@ -223,7 +223,7 @@ def _return_home(device):
     _wait(device, 'HOME', timeout=45)
 
 
-def raid_once(device, *, rng=None, record=None):
+def raid_once(device, *, rng=None, record=None, on_attack=None):
     rng = rng if rng is not None else random.SystemRandom()
     frame = device.screenshot()
     state = capital_state(frame)
@@ -268,6 +268,8 @@ def raid_once(device, *, rng=None, record=None):
         _wait(device, 'CONFIRM')
         device.tap(1319, 519, jitter=BUTTON_JITTER)
         frame = _deploy(device, rng)
+        if on_attack:
+            on_attack(len(targets))
         if frame is None:
             logger.info('兵种与法术均已耗尽，重新启动游戏')
             device.restart_game()

@@ -1,17 +1,18 @@
 import {byId, checkbox, element} from './api.js';
-import {MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_SHORT, getField, homeChips} from './state.js';
+import {setDrawerHeader, showDrawer} from './drawer.js';
+import {MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_SHORT, getField} from './state.js';
 
 const SWITCH_DEFS = [
-    {key: 'sell', label: '出售', sub: '魔法物品出售', group: 'tasks'},
-    {key: 'buy', label: '购买', sub: '魔法物品购买', group: 'tasks'},
-    {key: 'capital', label: '都城', sub: '都城突袭进攻', group: 'tasks'},
-    {key: 'home', label: '家乡', sub: '家乡资源搜索进攻', group: 'tasks'},
-    {key: 'selected', label: '参与本轮运行', sub: '同时批量更新账号运行勾选', group: 'tasks'},
+    {key: 'sell', label: '出售', sub: '魔法物品出售'},
+    {key: 'buy', label: '购买', sub: '魔法物品购买'},
+    {key: 'capital', label: '都城', sub: '都城突袭进攻'},
+    {key: 'home', label: '家乡', sub: '家乡资源搜索进攻'},
+    {key: 'selected', label: '参与本轮运行', sub: '批量更新账号运行勾选'},
 ];
 
 const HOME_SWITCH_DEFS = [
     {key: 'event_rewards', label: '自动领取活动奖励', sub: '家乡进攻结束后检查领取'},
-    {key: 'restart_after_deploy', label: '进攻后重进', sub: '下完兵、法术与英雄技能后重启游戏（开启时单号仅进攻 1 场）'},
+    {key: 'restart_after_deploy', label: '进攻后重进', sub: '下完兵、法术与技能后重启（开启时仅 1 场）'},
 ];
 
 const SEG_OPTIONS = [
@@ -140,11 +141,11 @@ function updatePreview() {
     }
 
     if (!summary.length) {
-        preview.textContent = '尚未修改任何字段（保持「不修改」或留空的项目不会被改动）';
+        preview.textContent = '尚未修改任何字段（保持「不修改」或留空的项不会被改动）';
     } else if (!count) {
-        preview.textContent = `已配置 ${summary.length} 项变更（${summary.join('，')}），请在左侧勾选目标账号`;
+        preview.textContent = `已配置 ${summary.length} 项变更，请在上方勾选目标账号`;
     } else {
-        preview.textContent = `即将更新 ${count} 个账号：${summary.join('，')}`;
+        preview.textContent = `将更新 ${count} 个账号：${summary.join('，')}`;
     }
 
     applyBtn.textContent = count ? `应用到 ${count} 个账号` : '请先选择目标账号';
@@ -187,19 +188,15 @@ function renderTargets(accounts) {
         const info = element('span', null, 'target-info');
         const nameLine = element('span', null, 'target-name-line');
         nameLine.append(element('span', account.name, 'target-name'));
-        if (account.selected) {
-            nameLine.append(element('span', '运行中勾选', 'mini-tag on'));
-        }
         const meta = element('span', null, 'target-meta');
-        const hall = account.town_hall ? `${account.town_hall}本` : '未知本';
+        const hall = account.town_hall ? `${account.town_hall}本` : '未知';
         meta.append(element('span', hall, 'mini-tag'));
+        if (account.selected) meta.append(element('span', '运行', 'mini-tag on'));
         for (const [key, short] of Object.entries(TASK_SHORT)) {
             if (getField(account, key)) meta.append(element('span', short, 'mini-tag on'));
         }
-        for (const chip of homeChips(account.home).slice(0, 2)) {
-            meta.append(element('span', chip.text, 'mini-tag'));
-        }
-        info.append(nameLine, meta);
+        nameLine.append(meta);
+        info.append(nameLine);
         item.append(input, info);
         list.append(item);
     }
@@ -210,12 +207,12 @@ function renderFormSections(locked) {
     container.replaceChildren();
 
     // Card 1: Task switches
-    const taskCard = element('section', null, 'panel form-card');
+    const taskCard = element('section', null, 'form-card');
     const taskHead = element('div', null, 'card-head');
     const taskHeadText = element('div', null, 'card-head-text');
     taskHeadText.append(
-        element('h3', '任务开关批量设置'),
-        element('p', '选择「开启」或「关闭」以统一覆盖目标账号；保持「不修改」则维持原样。', 'muted'),
+        element('h3', '任务开关'),
+        element('p', '保持「不修改」的项将维持原样。', 'muted'),
     );
     const taskActions = element('div', null, 'card-actions');
     const setAllTasks = val => {
@@ -223,15 +220,15 @@ function renderFormSections(locked) {
         renderFormSections(locked);
         updatePreview();
     };
-    const btnAllOn = element('button', '四项任务全开', 'mini-btn');
+    const btnAllOn = element('button', '四项全开', 'mini-btn');
     btnAllOn.type = 'button';
     btnAllOn.disabled = locked;
     btnAllOn.onclick = () => setAllTasks('on');
-    const btnAllOff = element('button', '四项任务全关', 'mini-btn');
+    const btnAllOff = element('button', '四项全关', 'mini-btn');
     btnAllOff.type = 'button';
     btnAllOff.disabled = locked;
     btnAllOff.onclick = () => setAllTasks('off');
-    const btnAllKeep = element('button', '重置不修改', 'mini-btn ghost');
+    const btnAllKeep = element('button', '不修改', 'mini-btn ghost');
     btnAllKeep.type = 'button';
     btnAllKeep.disabled = locked;
     btnAllKeep.onclick = () => {
@@ -242,7 +239,7 @@ function renderFormSections(locked) {
     taskActions.append(btnAllOn, btnAllOff, btnAllKeep);
     taskHead.append(taskHeadText, taskActions);
 
-    const switchGrid = element('div', null, 'switch-grid');
+    const switchList = element('div', null, 'switch-stack');
     for (const def of SWITCH_DEFS) {
         const row = element('div', null, 'switch-row');
         const labelWrap = element('div');
@@ -252,17 +249,17 @@ function renderFormSections(locked) {
         );
         const options = def.key === 'selected' ? SELECT_SEG_OPTIONS : SEG_OPTIONS;
         row.append(labelWrap, makeSegmented(def.key, options, locked));
-        switchGrid.append(row);
+        switchList.append(row);
     }
-    taskCard.append(taskHead, switchGrid);
+    taskCard.append(taskHead, switchList);
 
     // Card 2: Home attack strategy
-    const strategyCard = element('section', null, 'panel form-card');
+    const strategyCard = element('section', null, 'form-card');
     const strategyHead = element('div', null, 'card-head');
     const strategyHeadText = element('div', null, 'card-head-text');
     strategyHeadText.append(
         element('h3', '家乡进攻策略'),
-        element('p', '留空表示不修改目标账号当前的场数或换人上限。', 'muted'),
+        element('p', '留空表示不修改当前值。', 'muted'),
     );
     strategyHead.append(strategyHeadText);
 
@@ -284,29 +281,34 @@ function renderFormSections(locked) {
             updatePreview();
         };
         label.append(input);
-        box.append(label, element('small', meta.hint, 'muted'));
+        box.append(label);
         strategyGrid.append(box);
     }
 
+    const homeSwitches = element('div', null, 'switch-stack');
     for (const def of HOME_SWITCH_DEFS) {
-        const box = element('div', null, 'field-box');
-        const label = element('span', def.label, 'field-label');
-        box.append(label, makeSegmented(def.key, SEG_OPTIONS, locked), element('small', def.sub, 'muted'));
-        strategyGrid.append(box);
+        const row = element('div', null, 'switch-row');
+        const labelWrap = element('div');
+        labelWrap.append(
+            element('span', def.label, 'switch-row-label'),
+            element('span', def.sub, 'switch-row-sub'),
+        );
+        row.append(labelWrap, makeSegmented(def.key, SEG_OPTIONS, locked));
+        homeSwitches.append(row);
     }
-    strategyCard.append(strategyHead, strategyGrid);
+    strategyCard.append(strategyHead, strategyGrid, homeSwitches);
 
     // Card 3: Home resource thresholds
-    const resCard = element('section', null, 'panel form-card');
+    const resCard = element('section', null, 'form-card');
     const resHead = element('div', null, 'card-head');
     const resHeadText = element('div', null, 'card-head-text');
     resHeadText.append(
         element('h3', '家乡资源门槛'),
-        element('p', '填写数值以统一覆盖门槛；勾选「清空门槛」会将对应资源门槛重置为不限。', 'muted'),
+        element('p', '填写数值统一覆盖；勾选「清空」会重置为不限。', 'muted'),
     );
     resHead.append(resHeadText);
 
-    const resGrid = element('div', null, 'field-grid');
+    const resGrid = element('div', null, 'field-grid field-grid-3');
     for (const key of RESOURCES) {
         const meta = NUMBERS[key];
         const box = element('div', null, 'field-box');
@@ -316,7 +318,7 @@ function renderFormSections(locked) {
         input.min = meta.min;
         input.max = MAX_INT;
         input.step = 1;
-        input.placeholder = draft.clears[key] ? '将清空门槛' : '不修改';
+        input.placeholder = draft.clears[key] ? '将清空' : '不修改';
         input.disabled = locked || draft.clears[key];
         input.value = draft.clears[key] ? '' : draft.numbers[key];
         input.oninput = () => {
@@ -333,11 +335,11 @@ function renderFormSections(locked) {
                 input.value = '';
             }
             input.disabled = locked || checked;
-            input.placeholder = checked ? '将清空门槛' : '不修改';
+            input.placeholder = checked ? '将清空' : '不修改';
             updatePreview();
         });
         clearInput.disabled = locked;
-        clearLabel.append(clearInput, '清空该项门槛');
+        clearLabel.append(clearInput, '清空门槛');
 
         box.append(label, clearLabel);
         resGrid.append(box);
@@ -347,11 +349,9 @@ function renderFormSections(locked) {
     container.append(taskCard, strategyCard, resCard);
 }
 
-export function initBatchView() {
+function initBatchView() {
     if (initialized) return;
     initialized = true;
-
-    byId('batch-back').onclick = () => latestContext?.onBack();
 
     byId('batch-sel-all').onclick = () => {
         const allChecked = latestAccounts.length > 0 && latestAccounts.every(a => targetIds.has(a.id));
@@ -400,24 +400,17 @@ export function initBatchView() {
     };
 }
 
-export function renderBatchView(accounts, context) {
+export function renderBatchDrawer(accounts, context) {
     initBatchView();
     latestAccounts = accounts;
     latestContext = context;
 
-    const empty = byId('batch-empty');
-    const body = byId('batch-body');
-    if (!accounts.length) {
-        empty.hidden = false;
-        body.hidden = true;
-        empty.textContent = context.emptyMessage;
-        return;
-    }
-
-    empty.hidden = true;
-    body.hidden = false;
+    if (!accounts.length) return false;
+    showDrawer('batch');
+    setDrawerHeader('批量编辑', '选择目标账号并设置需要统一覆盖的配置');
     renderTargets(accounts);
     renderFormSections(context.locked);
     byId('batch-reset').disabled = context.locked;
     updatePreview();
+    return true;
 }

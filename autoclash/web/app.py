@@ -66,7 +66,7 @@ async def local_only(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request, error):
-    return JSONResponse({'detail': '设置无效，请检查任务开关、场数、换人次数和资源门槛'}, 422)
+    return JSONResponse({'detail': '设置无效，请检查任务开关、场数、换人次数、资源门槛或满仓跳过比例'}, 422)
 
 
 @app.exception_handler(Conflict)

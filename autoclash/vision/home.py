@@ -1,10 +1,22 @@
-"""Read-only home HUD detection on 16:9 Android screenshots (1600×900 base)."""
+"""Read-only home HUD detection and resource bar inspection (1600×900 base)."""
 
 import cv2
 import numpy as np
 
+from autoclash.vision.ocr import read_int
+
 
 ICON_STRIP = (1431, 638, 1562, 681)
+# Each bar spec at 1600×900:
+# (x1, x2, x_origin, top_y1, top_y2, bot_y1, bot_y2, bgr, text_y1, text_y2, border_top, border_bot)
+_RESOURCE_BARS = {
+    'gold': (1252, 1530, 1560, 30, 32, 63, 67, (13, 192, 231), 34, 61, 28, 70),
+    'elixir': (1252, 1530, 1560, 92, 94, 124, 128, (192, 39, 192), 96, 122, 90, 131),
+    'dark_elixir': (1335, 1530, 1560, 153, 155, 186, 190, (51, 13, 39), 158, 184, 152, 193),
+}
+_BAR_BOT_TOL = 24
+_BAR_TOP_TOL = 36
+_BAR_MAX_GAP = 4
 
 
 def _coverage(region, lower, upper):
@@ -38,3 +50,87 @@ def detect_home(frame):
     if max(scores.values()) < 0.20 and np.max(strip) >= 160:
         return 'NOT_HOME', scores
     return 'UNKNOWN', scores
+
+
+def _normalize_frame(frame):
+    if frame is None or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
+        return None
+    height, width = frame.shape[:2]
+    if width * 9 != height * 16 or width < 960:
+        return None
+    if (height, width) == (900, 1600):
+        return frame
+    return cv2.resize(frame, (1600, 900), interpolation=cv2.INTER_AREA)
+
+
+def _bar_visible(frame, x1, x2, border_top, border_bot):
+    top_border = frame[border_top, x1 + 8:x2 - 8]
+    bot_border = frame[border_bot, x1 + 8:x2 - 8]
+    return bool(
+        np.mean(np.max(top_border, axis=1) < 40) > 0.75
+        and np.mean(np.max(bot_border, axis=1) < 40) > 0.75
+    )
+
+
+def _read_bar(frame, spec):
+    x1, x2, x_origin, top_y1, top_y2, bot_y1, bot_y2, bgr, text_y1, text_y2, border_top, border_bot = spec
+    if not _bar_visible(frame, x1, x2, border_top, border_bot):
+        return {'amount': None, 'ratio': None}
+
+    target = np.array(bgr, dtype=np.int16)
+    bot_strip = frame[bot_y1:bot_y2, x1:x2].astype(np.int16)
+    top_strip = frame[top_y1:top_y2, x1:x2].astype(np.int16)
+    bot_err = np.max(np.abs(bot_strip - target), axis=2).mean(axis=0)
+    top_err = np.max(np.abs(top_strip - target), axis=2).mean(axis=0)
+    filled = (bot_err <= _BAR_BOT_TOL) & (top_err <= _BAR_TOP_TOL)
+
+    run = 0
+    gap = 0
+    for is_filled in filled[::-1]:
+        if is_filled:
+            run += 1 + gap
+            gap = 0
+        else:
+            gap += 1
+            if gap > _BAR_MAX_GAP:
+                break
+    if run == 0:
+        ratio = 0.0
+    else:
+        edge_x = x2 - run
+        ratio = round(min(100.0, max(0.0, (x_origin - edge_x) / (x_origin - x1) * 100.0)), 1)
+
+    crop = frame[text_y1:text_y2, x1:x2 - 2]
+    amount = read_int(crop, mode='auto', min_value=0)
+    if amount is None:
+        mask = cv2.inRange(crop, (215, 215, 215), (255, 255, 255))
+        amount = read_int(255 - mask, mode='raw', min_value=0)
+    return {'amount': amount, 'ratio': ratio}
+
+
+def read_home_resources(frame):
+    """Read gold, elixir, and dark elixir amounts and approximate bar fill ratios on HOME."""
+    normalized = _normalize_frame(frame)
+    if normalized is None:
+        return None
+    if detect_home(normalized)[0] != 'HOME':
+        return None
+    result = {name: _read_bar(normalized, spec) for name, spec in _RESOURCE_BARS.items()}
+    if result['gold']['ratio'] is None and result['elixir']['ratio'] is None:
+        return None
+    return result
+
+
+def resources_exceed_ratio(resources, max_ratio):
+    """Return True when all present home resources meet or exceed `max_ratio` percent."""
+    if not resources or max_ratio is None:
+        return False
+    gold_ratio = resources.get('gold', {}).get('ratio')
+    elixir_ratio = resources.get('elixir', {}).get('ratio')
+    if gold_ratio is None or elixir_ratio is None:
+        return False
+    ratios = [gold_ratio, elixir_ratio]
+    dark_ratio = resources.get('dark_elixir', {}).get('ratio')
+    if dark_ratio is not None:
+        ratios.append(dark_ratio)
+    return all(ratio >= max_ratio for ratio in ratios)

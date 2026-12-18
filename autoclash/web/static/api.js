@@ -71,3 +71,43 @@ export async function apiText(path) {
 }
 
 export const devicePath = serial => `/devices/${encodeURIComponent(serial)}`;
+
+export function downloadRunLog(runId) {
+    if (!runId) return;
+    const link = document.createElement('a');
+    link.href = `/api/runs/${encodeURIComponent(runId)}/log?download=1`;
+    link.download = `autoclash_${runId.slice(0, 8)}.log`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+}
+
+export async function copyText(button, getText) {
+    if (!button.dataset.label) button.dataset.label = button.textContent;
+    try {
+        const text = await getText();
+        await navigator.clipboard.writeText(text);
+        button.textContent = '已复制 ✓';
+    } catch {
+        button.textContent = '复制失败';
+    }
+    clearTimeout(button._copyTimer);
+    button._copyTimer = setTimeout(() => {
+        button.textContent = button.dataset.label;
+    }, 1400);
+}
+
+export function formatDuration(fromIso, toIso) {
+    const start = new Date(fromIso).getTime();
+    const end = toIso ? new Date(toIso).getTime() : Date.now();
+    if (Number.isNaN(start) || Number.isNaN(end) || end < start) return '';
+    const minutes = Math.floor((end - start) / 60000);
+    if (minutes < 1) return '不到 1 分钟';
+    if (minutes < 60) return `${minutes} 分钟`;
+    const hours = Math.floor(minutes / 60);
+    return `${hours} 小时 ${minutes % 60} 分钟`;
+}
+
+export const ICONS = {
+    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+};

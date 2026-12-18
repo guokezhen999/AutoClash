@@ -19,7 +19,7 @@ def wait_home(device, timeout=45, *, record=None):
     while time.monotonic() < deadline:
         frame = device.screenshot()
         if is_home(frame):
-            return
+            return frame
         if handle_interrupt(device, frame, record=record, counters=counters) is not None:
             deadline = time.monotonic() + timeout
             continue

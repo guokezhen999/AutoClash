@@ -40,6 +40,7 @@ def main():
         status = execute(
             device, job['queue'], _report, capture=capture,
             loop_count=job.get('loop_count', 1),
+            skip_storage_ratio=job.get('skip_storage_ratio'),
         )
         _send(status=status, message='任务全部完成' if status == 'done' else '执行结束，部分账号未全部完成')
 

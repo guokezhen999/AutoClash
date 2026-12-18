@@ -1,0 +1,184 @@
+import {element} from './api.js';
+import {RUN_STATES, TASKS} from './state.js';
+
+const RESOURCE_META = [
+    {key: 'gold', short: '金', label: '金币'},
+    {key: 'elixir', short: '水', label: '圣水'},
+    {key: 'dark_elixir', short: '黑', label: '黑油'},
+];
+
+const TASK_KEYS = Object.keys(TASKS);
+
+export function runTotals(run) {
+    const accounts = run?.accounts || [];
+    let finished = 0;
+    let measured = 0;
+    let homeAttacks = 0;
+    let capitalAttacks = 0;
+    for (const item of accounts) {
+        if (!['running', 'queued', 'cancelled'].includes(item.status)) finished++;
+        if (item.resources) measured++;
+        homeAttacks += Number(item.home_attacks || 0);
+        capitalAttacks += Number(item.capital_attacks || 0);
+    }
+    return {
+        total: accounts.length,
+        finished,
+        measured,
+        homeAttacks,
+        capitalAttacks,
+        totalAttacks: homeAttacks + capitalAttacks,
+    };
+}
+
+function formatNum(value) {
+    return value == null ? '—' : Number(value).toLocaleString('en-US');
+}
+
+function buildResourceBars(resources, threshold) {
+    if (!resources) return element('span', '—', 'muted');
+    const hasAny = RESOURCE_META.some(({key}) => {
+        const entry = resources[key];
+        return entry && (entry.amount != null || entry.ratio != null);
+    });
+    if (!hasAny) return element('span', '—', 'muted');
+
+    const wrap = element('div', null, 'res-mini-group');
+    for (const {key, short, label} of RESOURCE_META) {
+        const entry = resources[key];
+        const amount = entry?.amount;
+        const ratio = entry?.ratio;
+        const item = element('div', null, 'res-mini');
+        const pct = ratio != null ? Math.round(ratio) : null;
+        const tipParts = [label, formatNum(amount)];
+        if (pct != null) tipParts.push(`(${pct}%)`);
+        item.title = tipParts.join(' ');
+
+        item.append(element('span', short, 'res-mini-key'));
+        const track = element('div', null, 'res-bar-track');
+        const fill = element('div', null, `res-bar-fill ${key}`);
+        fill.style.width = `${ratio != null ? Math.max(0, Math.min(100, ratio)) : 0}%`;
+        track.append(fill);
+        item.append(track);
+
+        const hit = threshold != null && ratio != null && ratio >= threshold;
+        const valText = pct != null ? `${pct}%` : formatNum(amount);
+        item.append(element('span', valText, `res-mini-val${hit ? ' is-full' : ''}`));
+        wrap.append(item);
+    }
+    return wrap;
+}
+
+function buildTaskCell(taskResult) {
+    const cell = element('td', null, 'col-rt-task');
+    if (!taskResult) {
+        cell.append(element('span', '—', 'muted'));
+        return cell;
+    }
+    const span = element('span', RUN_STATES[taskResult.status] || '—', 'rt-state');
+    span.dataset.state = taskResult.status;
+    if (taskResult.reason) span.title = taskResult.reason;
+    if (taskResult.task === 'home' && taskResult.status === 'running') {
+        span.textContent = `${taskResult.completed_battles}场 · 换${taskResult.skip_count}`;
+    }
+    cell.append(span);
+    return cell;
+}
+
+function buildAttacksCell(item) {
+    const cell = element('td', null, 'col-rt-atk');
+    const homeAtk = Number(item.home_attacks || 0);
+    const capAtk = Number(item.capital_attacks || 0);
+    const sum = homeAtk + capAtk;
+    if (!sum) {
+        cell.append(element('span', '0', 'muted'));
+        return cell;
+    }
+    cell.title = `家乡 ${homeAtk} 次 · 都城 ${capAtk} 次 · 合计 ${sum} 次`;
+    const parts = [];
+    if (homeAtk) parts.push(`家${homeAtk}`);
+    if (capAtk) parts.push(`都${capAtk}`);
+    cell.textContent = parts.join(' ');
+    return cell;
+}
+
+function buildRow(item, isScan, threshold) {
+    const row = element('tr');
+    row.dataset.ordinal = String(item.ordinal);
+    if (item.status === 'running') row.classList.add('is-running');
+
+    const nameCell = element('td', null, 'col-rt-account');
+    nameCell.append(element('span', item.target_name || `账号 #${item.ordinal}`, 'rt-name'));
+    row.append(nameCell);
+
+    const statusCell = element('td', null, 'col-rt-status');
+    const badge = element('span', RUN_STATES[item.status] || item.status || '—', 'rt-state');
+    badge.dataset.state = item.status || '';
+    if (item.reason) badge.title = item.reason;
+    statusCell.append(badge);
+    row.append(statusCell);
+
+    if (isScan) return row;
+
+    const byTask = new Map((item.tasks || []).map(task => [task.task, task]));
+    for (const key of TASK_KEYS) {
+        row.append(buildTaskCell(byTask.get(key)));
+    }
+
+    const resCell = element('td', null, 'col-rt-res');
+    resCell.append(buildResourceBars(item.resources, threshold));
+    row.append(resCell);
+
+    row.append(buildAttacksCell(item));
+    return row;
+}
+
+export function renderRunTable(headEl, tbodyEl, run) {
+    headEl.replaceChildren();
+    tbodyEl.replaceChildren();
+    if (!run || !run.accounts?.length) return;
+
+    const isScan = run.kind === 'scan';
+    const headerRow = element('tr');
+    const cols = isScan
+        ? [
+            {label: '账号', cls: 'col-rt-account'},
+            {label: '状态', cls: 'col-rt-status'},
+        ]
+        : [
+            {label: '账号', cls: 'col-rt-account'},
+            {label: '状态', cls: 'col-rt-status'},
+            ...TASK_KEYS.map(key => ({label: TASKS[key], cls: 'col-rt-task'})),
+            {label: '资源 金/水/黑', cls: 'col-rt-res'},
+            {label: '进攻', cls: 'col-rt-atk'},
+        ];
+    for (const col of cols) {
+        headerRow.append(element('th', col.label, col.cls));
+    }
+    headEl.append(headerRow);
+
+    const threshold = run.skip_storage_ratio;
+    for (const item of run.accounts) {
+        tbodyEl.append(buildRow(item, isScan, threshold));
+    }
+}
+
+export function updateRunRow(tbodyEl, item, run) {
+    if (!tbodyEl || !item || !run) return;
+    const existing = tbodyEl.querySelector(`tr[data-ordinal="${item.ordinal}"]`);
+    if (!existing) return;
+    existing.replaceWith(buildRow(item, run.kind === 'scan', run.skip_storage_ratio));
+}
+
+export function renderTotalsChips(container, totals, run) {
+    container.replaceChildren();
+    if (!run || run.kind !== 'run') return;
+    container.append(
+        element('span', `家乡 ${totals.homeAttacks} 次`, 'chip'),
+        element('span', `都城 ${totals.capitalAttacks} 次`, 'chip'),
+        element('span', `共 ${totals.totalAttacks} 次`, 'chip chip-accent'),
+    );
+    if (run.skip_storage_ratio != null) {
+        container.append(element('span', `满仓 ≥ ${run.skip_storage_ratio}%`, 'chip chip-muted'));
+    }
+}

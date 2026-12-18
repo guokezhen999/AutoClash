@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Count = Annotated[int, Field(ge=0, le=2**31 - 1)]
 Positive = Annotated[Count, Field(gt=0)]
+Percent = Annotated[int, Field(ge=1, le=100)]
 
 
 class StrictModel(BaseModel):
@@ -46,6 +47,7 @@ class Start(StrictModel):
     scan_id: str = Field(min_length=1)
     config_version: Count
     loop_count: Optional[Positive] = 1
+    skip_storage_ratio: Optional[Percent] = None
 
 
 class Connect(StrictModel):
