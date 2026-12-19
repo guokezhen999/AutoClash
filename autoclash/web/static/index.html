@@ -24,11 +24,12 @@
                 <span id="nav-live" class="nav-live" hidden><i></i><span id="nav-live-text">运行中</span></span>
             </a>
             <a class="nav-link" href="#/history" data-page="history">历史记录</a>
+            <a class="nav-link" href="#/statistics" data-page="statistics">账号统计</a>
         </nav>
         <span class="local"><i></i>仅本机访问</span>
     </header>
 
-    <div class="layout">
+    <div class="layout" id="device-layout">
         <aside class="sidebar">
             <div class="sidebar-head">
                 <h2>ADB 设备 <small id="count">0</small></h2>
@@ -78,6 +79,7 @@
                                 <svg viewBox="0 0 24 24"><circle cx="10" cy="9" r="4"/><path d="M3 20a7 7 0 0 1 12-4m3-3v8m-4-4h8"/></svg>
                                 <span>检测账号</span>
                             </button>
+                            <button type="button" id="open-accounts-editor">编辑账号</button>
                             <button type="button" id="open-batch" class="accent-outline">批量编辑</button>
                         </div>
                     </header>
@@ -116,6 +118,10 @@
                                 <span>满仓跳过</span>
                                 <input type="number" id="skip-storage-ratio" min="1" max="100" step="1" placeholder="不限" aria-label="满仓跳过储量百分比">
                                 <span>%</span>
+                            </div>
+                            <div class="param" id="donate-threshold-control" title="每次都城进攻前，右上角都城币超过该值时先去都城宝库捐献；留空表示不捐献">
+                                <span>都城捐币</span>
+                                <input type="number" id="capital-donate-threshold" min="1" max="2147483647" step="1000" placeholder="不捐" aria-label="都城捐币阈值">
                             </div>
                             <label class="param" id="capture-control" title="运行或检测账号期间保存关键画面截图与 run.log">
                                 <input type="checkbox" id="save-screenshots">
@@ -204,7 +210,13 @@
                     <header class="page-head">
                         <div class="page-title">
                             <h1 id="history-title">历史记录</h1>
-                            <p class="page-sub page-sub-ellipsis" id="records-root"></p>
+                            <div class="path-row">
+                                <p class="page-sub path-full" id="records-root"></p>
+                                <div id="records-root-actions" class="path-actions" hidden>
+                                    <button type="button" id="records-copy-root" class="mini-btn">复制路径</button>
+                                    <button type="button" id="records-reveal-root" class="mini-btn">在 Finder 显示</button>
+                                </div>
+                            </div>
                         </div>
                         <div class="page-actions">
                             <button type="button" id="records-refresh">刷新</button>
@@ -236,7 +248,13 @@
                                             <span id="rec-badge" class="badge"></span>
                                         </div>
                                         <p id="rec-meta" class="muted"></p>
-                                        <p id="rec-dir-path" class="muted rec-path" hidden></p>
+                                        <div id="rec-dir-row" class="path-row" hidden>
+                                            <p id="rec-dir-path" class="muted rec-path path-full"></p>
+                                            <div class="path-actions">
+                                                <button type="button" id="rec-copy-dir" class="mini-btn">复制路径</button>
+                                                <button type="button" id="rec-reveal-dir" class="mini-btn">在 Finder 显示</button>
+                                            </div>
+                                        </div>
                                     </div>
                                     <div class="detail-actions">
                                         <button type="button" id="rec-download-log" class="mini-btn">下载 .log</button>
@@ -278,6 +296,59 @@
             </div>
         </main>
     </div>
+
+    <main id="view-statistics" class="main" aria-labelledby="stats-title" hidden>
+        <header class="page-head">
+            <div class="page-title">
+                <h1 id="stats-title">账号统计</h1>
+                <p class="page-sub">全部设备 · 按 Supercell ID 名称合并统计</p>
+            </div>
+            <div class="page-actions">
+                <span class="muted" id="stats-updated"></span>
+                <button type="button" id="stats-refresh">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>
+                    刷新
+                </button>
+            </div>
+        </header>
+        <div class="page-stack">
+            <div class="notice-bar error" id="stats-error" role="alert" hidden></div>
+            <section class="panel stats-overview" aria-label="全部账号汇总">
+                <div><span>累计执行</span><strong id="stats-executions">—</strong><small>每个账号每轮计一次</small></div>
+                <div><span>累计进攻</span><strong id="stats-total">—</strong><small id="stats-split">家乡与都城合计</small></div>
+                <div><span>突袭奖章余额合计</span><strong id="stats-medals">—</strong><small id="stats-medals-known">按最近一次商店读数</small></div>
+                <div><span>本周都城进攻</span><strong id="stats-weekly">—</strong><small id="stats-week"></small></div>
+                <div class="stats-highlight"><span>本周已满 6 次</span><strong id="stats-full">—</strong><small id="stats-remaining"></small></div>
+            </section>
+            <section class="panel" aria-label="账号明细">
+                <div class="stats-toolbar">
+                    <div class="stats-filters" role="group" aria-label="按本周都城进度筛选">
+                        <button type="button" data-filter="all" aria-pressed="true">全部账号</button>
+                        <button type="button" data-filter="none" aria-pressed="false">未进攻</button>
+                        <button type="button" data-filter="some" aria-pressed="false">1–5 次</button>
+                        <button type="button" data-filter="full" aria-pressed="false">已满 6 次</button>
+                    </div>
+                    <input type="text" id="stats-search" aria-label="搜索账号" placeholder="搜索账号名称" autocomplete="off">
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table stats-table">
+                        <thead><tr id="stats-columns"></tr></thead>
+                        <tbody id="stats-rows"></tbody>
+                    </table>
+                </div>
+                <div class="placeholder" id="stats-empty">正在读取统计…</div>
+                <div class="table-foot" id="stats-count"></div>
+            </section>
+            <section class="panel stats-reset">
+                <div>
+                    <h2>本周都城计数</h2>
+                    <p class="muted">本机时间每周五 15:00 自动归零。手动重置对全部账号生效，不影响奖章余额、累计数据、运行记录或游戏内次数。</p>
+                    <p id="stats-reset-time" role="status"></p>
+                </div>
+                <button type="button" class="danger-ghost" id="stats-reset" disabled>重置全部账号本周都城次数</button>
+            </section>
+        </div>
+    </main>
 
     <!-- 右侧抽屉：单账号设置 / 批量编辑 -->
     <div id="drawer" class="drawer" hidden>
@@ -331,6 +402,41 @@
             </footer>
         </aside>
     </div>
+
+    <!-- 手动编辑账号列表弹窗 -->
+    <dialog id="accounts-dialog" class="dialog accounts-dialog" aria-labelledby="ad-title">
+        <header class="dialog-head">
+            <div>
+                <h2 id="ad-title">编辑账号列表</h2>
+                <p class="muted">新增、重命名、调整执行顺序或删除账号；保存后会保留已有账号的任务配置。</p>
+            </div>
+            <button type="button" id="ad-close" class="icon-btn" aria-label="关闭">
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </header>
+        <form id="accounts-form">
+            <div class="dialog-body">
+                <p id="ad-feedback" class="dialog-feedback" role="status" hidden></p>
+                <div class="account-edit-head">
+                    <span>顺序</span>
+                    <span>Supercell ID 名称</span>
+                    <span>村庄名</span>
+                    <span>大本</span>
+                    <span></span>
+                </div>
+                <p id="ad-empty" class="placeholder account-edit-empty" hidden>暂无账号，点击下方「添加账号」新增。</p>
+                <div id="ad-list" class="account-edit-list"></div>
+                <div class="account-edit-toolbar">
+                    <button type="button" id="ad-add">+ 添加账号</button>
+                    <span id="ad-count" class="muted"></span>
+                </div>
+            </div>
+            <footer class="drawer-foot">
+                <button type="button" id="ad-cancel">取消</button>
+                <button type="submit" id="ad-save" class="primary">保存账号列表</button>
+            </footer>
+        </form>
+    </dialog>
 
     <!-- 设备设置弹窗 -->
     <dialog id="device-dialog" class="dialog" aria-labelledby="dd-title">

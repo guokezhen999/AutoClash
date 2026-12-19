@@ -304,7 +304,7 @@ function renderFormSections(locked) {
     const resHeadText = element('div', null, 'card-head-text');
     resHeadText.append(
         element('h3', '家乡资源门槛'),
-        element('p', '填写数值统一覆盖；勾选「清空」会重置为不限。', 'muted'),
+        element('p', '填写数值统一覆盖基础值，搜敌时自动乘以战利品倍数；勾选「清空」会重置为不限。', 'muted'),
     );
     resHead.append(resHeadText);
 

@@ -1,9 +1,11 @@
 import hashlib
+import logging
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 
 import cv2
 import numpy as np
@@ -12,7 +14,11 @@ from autoclash.device.jitter import jitter_int, jitter_point
 
 
 BASE_SIZE = (1600, 900)
+SCREENSHOT_TIMEOUT = 15
+SCREENSHOT_ATTEMPTS = 3
+SCREENSHOT_RETRY_DELAY = 1.0
 _RESOLUTION_RE = re.compile(r'^\s*(\d+)\s*[xX*×]\s*(\d+)\s*$')
+logger = logging.getLogger(__name__)
 
 
 def validate_resolution(width, height):
@@ -113,8 +119,8 @@ class AdbDevice:
         self._size = self._logical_size or self._physical_size
         self._remote = None
 
-    def _adb(self, *args):
-        return _run('adb', '-s', self.serial, *map(str, args))
+    def _adb(self, *args, timeout=15):
+        return _run('adb', '-s', self.serial, *map(str, args), timeout=timeout)
 
     def screenshot(self):
         frame = self._capture()
@@ -130,9 +136,9 @@ class AdbDevice:
             self._size = actual
         return frame
 
-    def _capture(self):
-        if self._raw_screenshots:
-            data = self._adb('exec-out', 'screencap')
+    def _capture_once(self, *, use_raw):
+        if use_raw:
+            data = self._adb('exec-out', 'screencap', timeout=SCREENSHOT_TIMEOUT)
             if len(data) >= 12:
                 width, height, pixel_format = map(int, np.frombuffer(data, '<u4', count=3))
                 offset = len(data) - width * height * 4
@@ -141,7 +147,7 @@ class AdbDevice:
                     self._physical_size = width, height
                     return cv2.cvtColor(pixels, cv2.COLOR_RGBA2BGR)
             self._raw_screenshots = False
-        data = self._adb('exec-out', 'screencap', '-p')
+        data = self._adb('exec-out', 'screencap', '-p', timeout=SCREENSHOT_TIMEOUT)
         if not data.startswith(b'\x89PNG\r\n\x1a\n'):
             raise RuntimeError(f'ADB 截图失败: {data[:120]!r}')
         image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
@@ -149,6 +155,18 @@ class AdbDevice:
             raise RuntimeError('无法解码 ADB 截图')
         self._physical_size = image.shape[1], image.shape[0]
         return image
+
+    def _capture(self):
+        for attempt in range(1, SCREENSHOT_ATTEMPTS + 1):
+            use_raw = self._raw_screenshots and attempt < SCREENSHOT_ATTEMPTS
+            try:
+                return self._capture_once(use_raw=use_raw)
+            except subprocess.TimeoutExpired:
+                if attempt >= SCREENSHOT_ATTEMPTS:
+                    raise
+                logger.warning('ADB 截图超时 (%d/%d)，%.1f 秒后重试',
+                               attempt, SCREENSHOT_ATTEMPTS, SCREENSHOT_RETRY_DELAY)
+                time.sleep(SCREENSHOT_RETRY_DELAY)
 
     @property
     def physical_size(self):

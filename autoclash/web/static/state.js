@@ -157,6 +157,7 @@ export function parseHash() {
     if (head === 'batch') return {...base, drawer: 'batch'};
     if (head === 'account') return {...base, drawer: 'account', accountId: accountId(first)};
     if (head === 'run') return {...base, page: 'run'};
+    if (head === 'statistics') return {...base, page: 'statistics'};
     if (head === 'history' || head === 'records') {
         return {...base, page: 'history', runId: RUN_ID.test(first || '') ? first : null};
     }
@@ -165,6 +166,7 @@ export function parseHash() {
 
 export function routeHash(route) {
     if (route.page === 'run') return '#/run';
+    if (route.page === 'statistics') return '#/statistics';
     if (route.page === 'history') return route.runId ? `#/history/${route.runId}` : '#/history';
     if (route.drawer === 'batch') return '#/config/batch';
     if (route.drawer === 'account') {

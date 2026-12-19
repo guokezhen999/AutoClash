@@ -14,6 +14,7 @@ let detailTab = 'overview'; // 'overview' | 'images' | 'log'
 let selectedRunId = null;
 let currentFiles = [];
 let currentDirName = null;
+let currentCapturesRoot = '';
 let currentLogText = '';
 let lightboxIndex = -1;
 let listToken = 0;
@@ -230,13 +231,14 @@ async function loadDetail(run) {
     if (run.reason) metaParts.push(run.reason);
     byId('rec-meta').textContent = metaParts.join(' · ');
 
+    const dirRowEl = byId('rec-dir-row');
     const dirPathEl = byId('rec-dir-path');
     if (run.capture_exists && run.capture_path) {
         dirPathEl.textContent = run.capture_path;
         dirPathEl.title = run.capture_path;
-        dirPathEl.hidden = false;
+        dirRowEl.hidden = false;
     } else {
-        dirPathEl.hidden = true;
+        dirRowEl.hidden = true;
     }
 
     const delDirBtn = byId('rec-delete-dir');
@@ -350,10 +352,12 @@ export async function reloadHistory(requestedRunId = null) {
         if (token !== listToken) return;
         latestRuns = data.runs || [];
         const rootEl = byId('records-root');
-        rootEl.textContent = data.captures_root
-            ? `截图目录：${data.captures_root}`
+        currentCapturesRoot = data.captures_root || '';
+        rootEl.textContent = currentCapturesRoot
+            ? `截图目录：${currentCapturesRoot}`
             : '查看设备的历史运行、截图与日志。';
-        rootEl.title = data.captures_root || '';
+        rootEl.title = currentCapturesRoot;
+        byId('records-root-actions').hidden = !currentCapturesRoot;
 
         if (!latestRuns.length) {
             empty.textContent = '当前设备暂无运行记录。启动任务或检测账号后将在此保留记录。';
@@ -397,6 +401,32 @@ function initHistoryView() {
 
     byId('records-refresh').onclick = () => reloadHistory(selectedRunId);
     byId('records-clear-all').onclick = clearAllCaptures;
+    byId('records-copy-root').onclick = () => {
+        if (!currentCapturesRoot) return;
+        copyText(byId('records-copy-root'), () => currentCapturesRoot);
+    };
+    byId('records-reveal-root').onclick = async () => {
+        if (!currentCapturesRoot) return;
+        try {
+            await api('/captures/reveal', 'POST');
+        } catch (error) {
+            latestContext?.onError?.(error.message);
+        }
+    };
+    byId('rec-copy-dir').onclick = () => {
+        const run = selectedRun();
+        if (!run?.capture_path) return;
+        copyText(byId('rec-copy-dir'), () => run.capture_path);
+    };
+    byId('rec-reveal-dir').onclick = async () => {
+        const run = selectedRun();
+        if (!run?.capture_dir || !run.capture_exists) return;
+        try {
+            await api(`/captures/${encodeURIComponent(run.capture_dir)}/reveal`, 'POST');
+        } catch (error) {
+            latestContext?.onError?.(error.message);
+        }
+    };
 
     byId('records-filter-all').onclick = () => {
         filterMode = 'all';

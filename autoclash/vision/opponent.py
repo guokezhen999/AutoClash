@@ -1,9 +1,28 @@
 """Read-only regular battle menu and opponent preview inspection (1600×900 base)."""
 
+import re
+import unicodedata
+
 import cv2
 
 from autoclash.vision.hud_ocr import is_home
-from autoclash.vision.ocr import has_text, read_int, read_text
+from autoclash.vision.ocr import has_text, read_int, read_lines, read_text
+
+
+_FACTOR = r'[1-9][0-9]?(?:\.[0-9]{1,2})?'
+_MULTIPLIER = re.compile(
+    rf'(?<![a-z0-9.])(?:[x×✕*]\s*({_FACTOR})|({_FACTOR})\s*[x×✕*倍])(?![a-z0-9.])',
+    re.IGNORECASE,
+)
+
+
+def _loot_multiplier(crop):
+    for line in read_lines(crop(8, 65, 370, 294), min_height=458):
+        match = _MULTIPLIER.search(unicodedata.normalize('NFKC', line.text))
+        if match:
+            number = match[1] or match[2]
+            return float(number) if '.' in number else int(number)
+    return 1
 
 
 def _read_loot_rows(crop, rows, *, color_masks=None):
@@ -64,7 +83,7 @@ def _preview(crop, width, include_loot):
     }
 
 
-def inspect_opponent(frame, *, include_loot=False):
+def inspect_opponent(frame, *, include_loot=False, previous=None):
     if frame is None or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
         return {'state': 'UNKNOWN'}
     height, width = frame.shape[:2]
@@ -78,6 +97,11 @@ def inspect_opponent(frame, *, include_loot=False):
 
     preview = _preview(crop, width, include_loot)
     if preview is not None:
+        if include_loot:
+            if previous and previous.get('loot') == preview['loot']:
+                preview['multiplier'] = previous['multiplier']
+            else:
+                preview['multiplier'] = _loot_multiplier(crop)
         return preview
     if cv2.mean(cv2.inRange(frame[::8, ::8], (218,) * 3, (255,) * 3))[0] > 185:
         return {'state': 'SEARCHING'}

@@ -10,6 +10,20 @@ _SAFE_PART = re.compile(r'[^A-Za-z0-9_-]+')
 _DEDUP_STATES = frozenset({'SEARCHING', 'UNKNOWN'})
 
 
+def read_manifest(folder):
+    try:
+        with (folder / 'manifest.jsonl').open(encoding='utf-8') as manifest:
+            for line in manifest:
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(entry, dict) and isinstance(entry.get('file'), str):
+                    yield entry
+    except (OSError, UnicodeError):
+        return
+
+
 def _slug(value, fallback='item'):
     cleaned = _SAFE_PART.sub('_', str(value or '')).strip('_')
     return cleaned[:32] or fallback

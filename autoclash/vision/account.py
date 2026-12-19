@@ -35,6 +35,37 @@ def _clean_text(text):
     return ''.join(ch.lower() for ch in (text or '') if ch.isalnum() or '\u4e00' <= ch <= '\u9fff')
 
 
+def home_village(frame):
+    """Read the currently logged-in village name at the top-left of HOME."""
+    if frame is None or frame.shape[:2] != (900, 1600):
+        raise ValueError('账号流程需要 1600×900 截图')
+    return read_text(frame[70:104, 150:480], mode='raw', lang='chi_sim+eng', clean=False)
+
+
+def match_account_by_village(accounts, village):
+    """Match a displayed village name to an account in the run queue."""
+    target = _clean_text(village)
+    if not target:
+        return None
+    exact = [account['name'] for account in accounts if _clean_text(account.get('village')) == target]
+    if len(exact) == 1:
+        return exact[0]
+    scored = []
+    for account in accounts:
+        candidate = _clean_text(account.get('village'))
+        if not candidate:
+            continue
+        ratio = SequenceMatcher(None, target, candidate).ratio()
+        if ratio >= 0.75:
+            scored.append((ratio, account['name']))
+    if not scored:
+        return None
+    scored.sort(reverse=True)
+    if len(scored) > 1 and scored[0][0] - scored[1][0] < 0.05:
+        return None
+    return scored[0][1]
+
+
 def current_banner_info(frame):
     """Extract the currently logged-in account's avatar patch and village name from SETTINGS/ACCOUNTS."""
     if frame is None or frame.shape[:2] != (900, 1600):

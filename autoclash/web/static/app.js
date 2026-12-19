@@ -7,10 +7,14 @@ import {renderAccountDrawer} from './account_view.js';
 import {prefillBatchFromAccount, renderBatchDrawer, resetBatchForDevice} from './batch_view.js';
 import {initRunView, liveSummary, renderRunView, watch} from './run_view.js';
 import {renderHistoryView} from './history_view.js';
+import {showStatistics} from './statistics_view.js';
 import {
     closeDeviceDialog, initDeviceDialog, isDeviceBusyAction,
     openDeviceDialog, syncDeviceDialog,
 } from './device_dialog.js';
+import {
+    closeAccountsDialog, initAccountsDialog, isAccountsDialogBusy, openAccountsDialog,
+} from './accounts_dialog.js';
 
 const STATE_LABELS = {
     device: '空闲',
@@ -109,7 +113,7 @@ function viewMeta() {
     const {device, data, fault, loading, action} = current;
     const online = isOnline(device);
     const hasAccounts = data.accounts.length > 0;
-    const busyUi = loading || action || isDeviceBusyAction();
+    const busyUi = loading || action || isDeviceBusyAction() || isAccountsDialogBusy();
     const locked = !online || device.busy || busyUi || Boolean(fault);
     const editLocked = locked || !hasAccounts;
     const emptyMessage = loading
@@ -117,8 +121,8 @@ function viewMeta() {
         : device.busy
             ? '正在检测账号，可前往「当前运行」查看进度…'
             : data.scan_state === 'done' || data.scan_state === 'partial'
-                ? '没有识别到账号，请检查游戏界面后重新检测。'
-                : '当前设备暂无账号，点击右上角「检测账号」或打开左侧设备 ⚙ 迁移配置。';
+                ? '没有识别到账号，请检查游戏界面后重新检测，或点击「编辑账号」手动添加。'
+                : '当前设备暂无账号，点击右上角「检测账号」、「编辑账号」手动添加，或打开左侧设备 ⚙ 迁移配置。';
     return {online, hasAccounts, busyUi, locked, editLocked, emptyMessage};
 }
 
@@ -152,20 +156,22 @@ function openHistory(runId = null) {
 }
 
 function renderActiveView(force = false) {
-    if (!current) return;
-    const {data} = current;
-    const accounts = data.accounts;
-    const {editLocked} = viewMeta();
     const activePage = route.page;
-
-    byId('view-config').hidden = activePage !== 'config';
-    byId('view-run').hidden = activePage !== 'run';
-    byId('view-history').hidden = activePage !== 'history';
-
     for (const link of document.querySelectorAll('.nav-link')) {
         if (link.dataset.page === activePage) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
     }
+    showStatistics(activePage === 'statistics');
+    if (activePage === 'statistics') {
+        hideDrawer();
+        return;
+    }
+    if (!current) return;
+    const accounts = current.data.accounts;
+    const {editLocked} = viewMeta();
+    byId('view-config').hidden = activePage !== 'config';
+    byId('view-run').hidden = activePage !== 'run';
+    byId('view-history').hidden = activePage !== 'history';
 
     const drawerKind = activePage === 'config' ? route.drawer : null;
     if (!drawerKind || !accounts.length) hideDrawer();
@@ -256,6 +262,7 @@ function controls() {
     const problem = firstIssue(accounts);
 
     byId('scan').disabled = locked || pending > 0;
+    byId('open-accounts-editor').disabled = Boolean(device.busy) || busyUi || pending > 0;
     byId('config-table').hidden = !accounts.length;
     byId('account-empty').hidden = Boolean(accounts.length);
     byId('account-empty').textContent = emptyMessage;
@@ -354,6 +361,7 @@ function observe(view) {
 async function select(device, info = '') {
     if (current?.pending) await current.writes;
     closeDeviceDialog();
+    closeAccountsDialog();
     const view = {
         device,
         path: devicePath(device.serial),
@@ -399,6 +407,7 @@ async function refresh() {
         if (!devices.length) {
             current = null;
             closeDeviceDialog();
+            closeAccountsDialog();
             hideDrawer();
             watch(null);
             byId('workspace').hidden = true;
@@ -491,6 +500,7 @@ async function act(kind) {
                     config_version: view.data.config_version,
                     loop_count: params.loop_count,
                     skip_storage_ratio: params.skip_storage_ratio,
+                    capital_donate_threshold: params.capital_donate_threshold,
                 };
             }
             const result = await api(`${view.path}/${kind}`, 'POST', body);
@@ -530,6 +540,33 @@ initRunView({
     onGoConfig: openConfig,
     onOpenHistory: openHistory,
 });
+
+initAccountsDialog({
+    current: () => current,
+    bump: () => { revision++; },
+    refreshUi: () => { sidebar(); controls(); },
+    afterSave: (view, result) => {
+        if (current !== view) return;
+        view.data = result;
+        view.fault = '';
+        view.error = '';
+        view.info = `已保存账号列表，共 ${result.accounts.length} 个账号。`;
+        syncListedDevice(view.device.serial, {
+            config_version: result.config_version,
+            scan_state: result.scan_state,
+            count: result.accounts.length,
+        });
+        resetBatchForDevice(view.device.serial, result.accounts);
+        if (route.drawer === 'account' && !result.accounts.some(item => item.id === route.accountId)) {
+            openConfig();
+        }
+        renderActiveView(true);
+        sidebar();
+        controls();
+    },
+});
+
+byId('open-accounts-editor').onclick = () => openAccountsDialog();
 
 initDeviceDialog({
     current: () => current,
@@ -606,5 +643,6 @@ window.addEventListener('beforeunload', event => {
 
 // Normalize legacy hash URLs on load
 navigate(route, true);
+renderActiveView();
 refresh();
 setInterval(refresh, 5000);

@@ -181,4 +181,7 @@ export function renderTotalsChips(container, totals, run) {
     if (run.skip_storage_ratio != null) {
         container.append(element('span', `满仓 ≥ ${run.skip_storage_ratio}%`, 'chip chip-muted'));
     }
+    if (run.capital_donate_threshold != null) {
+        container.append(element('span', `都城捐币 > ${run.capital_donate_threshold}`, 'chip chip-muted'));
+    }
 }

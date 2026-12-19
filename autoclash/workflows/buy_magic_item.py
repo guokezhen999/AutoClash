@@ -168,7 +168,8 @@ def buy_verified(device, record=None):
     spent = None
     if balances and None not in (balances[0], balances[-1]):
         spent = balances[0] - balances[-1]
-    result.update(expected=expected, spent=spent)
+    balance = next((value for value in reversed(balances) if value is not None), None)
+    result.update(expected=expected, spent=spent, raid_medals=balance)
     if spent != expected:
         result['state'] = 'UNVERIFIED'
     return result

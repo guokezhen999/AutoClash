@@ -188,6 +188,13 @@ def _inner_grass(hue, saturation, value, *, capital=False):
     histogram = np.bincount(hue[flat], minlength=32)
     mode = int(histogram.argmax())
     if histogram[mode] < hue.size * 0.005:
+        if capital:
+            bright = (variance < 120) & (saturation > 60) & (saturation <= 115) & (hue >= 43) & (hue <= 62) & (value > 140)
+            histogram = np.bincount(hue[bright], minlength=32)
+            mode = int(histogram.argmax())
+            if histogram[mode] >= hue.size * 0.005:
+                samples = bright & (np.abs(hue.astype(np.int16) - mode) <= 2)
+                return mode, float(np.median(value[samples])) - 40.0
         raise MissingDeploymentArea('未检测到明显的禁放区着色')
     samples = flat & (np.abs(hue.astype(np.int16) - mode) <= 2)
     return mode, float(np.median(value[samples]))

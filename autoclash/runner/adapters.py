@@ -8,7 +8,7 @@ from autoclash.vision.home import read_home_resources, resources_exceed_ratio
 from autoclash.vision.sell_magic_item import ITEMS
 from autoclash.workflows.account import detect_accounts, detect_current_account, switch_account
 from autoclash.workflows.buy_magic_item import buy_verified
-from autoclash.workflows.capital import raid_once
+from autoclash.workflows.capital import DEFAULT_DONATE_THRESHOLD, raid_once
 from autoclash.workflows.launcher import recover_home, wait_home
 from autoclash.workflows.search_opponent import search_opponent
 from autoclash.workflows.sell_magic_item import sell_magic_item
@@ -150,7 +150,8 @@ def _home(device, settings, report, *, account_name=None, capture=None,
     return 'done', f'完成 {total} 场家乡进攻', final_details
 
 
-def _perform(device, task, account, report, capture=None, *, skip_storage_ratio=None, stats=None):
+def _perform(device, task, account, report, capture=None, *, skip_storage_ratio=None,
+             capital_donate_threshold=DEFAULT_DONATE_THRESHOLD, stats=None):
     name = account['name']
     if task == 'home':
         return _home(
@@ -166,7 +167,8 @@ def _perform(device, task, account, report, capture=None, *, skip_storage_ratio=
                 stats['capital_attacks'] = base_capital + count
                 report('running', f'都城已完成第 {count} 次突袭', {'capital_attacks': stats['capital_attacks']})
 
-        result = raid_once(device, record=record, on_attack=on_raid)
+        result = raid_once(device, record=record, on_attack=on_raid,
+                           donate_threshold=capital_donate_threshold)
         if result['status'] == 'NO_CHANCES':
             return 'done', '无剩余突袭次数', result
         if result['status'] != 'HOME':
@@ -195,11 +197,7 @@ class WorkflowLog(logging.Handler):
         self.report = report
 
     def emit(self, record):
-        message = record.getMessage()
-        if record.name.endswith(('.sell_magic_item', '.buy_magic_item', '.chest', '.welcome', '.interrupt', '.reconnect', '.search_opponent')) or message.startswith(
-                ('突袭地图剩余', '兵种与法术', '兵种、法术', '都城结算', '选定随机', '战斗收尾', '选择摧毁率',
-                 '点击地图触发部署区域', '全部兵种', '施放', '跳过')) or '轮下兵：' in message:
-            self.report('log', message)
+        self.report('log', record.getMessage())
 
 
 def _order_queue(queue, current_name):
@@ -228,7 +226,8 @@ def _account_outcome(outcomes):
     return 'failed', f'任务失败：{names}'
 
 
-def execute(device, queue, emit, capture=None, *, loop_count=1, skip_storage_ratio=None):
+def execute(device, queue, emit, capture=None, *, loop_count=1, skip_storage_ratio=None,
+            capital_donate_threshold=DEFAULT_DONATE_THRESHOLD):
     if loop_count is not None and loop_count < 1:
         raise ValueError('循环次数必须为正整数或无限循环')
     partial = False
@@ -244,10 +243,7 @@ def execute(device, queue, emit, capture=None, *, loop_count=1, skip_storage_rat
     detect_logger.addHandler(detect_handler)
     try:
         emit('log', '正在识别当前登录账号')
-        current_name = detect_current_account(device, record=detect_record)
-    except Exception as error:
-        emit('log', f'未能识别当前登录账号，按列表顺序执行：{str(error)[:200]}')
-        recover_home(device, None, record=detect_record)
+        current_name = detect_current_account(device, queue, record=detect_record)
     finally:
         detect_logger.removeHandler(detect_handler)
     ordered, start_in_place = _order_queue(queue, current_name)
@@ -316,7 +312,8 @@ def execute(device, queue, emit, capture=None, *, loop_count=1, skip_storage_rat
                     try:
                         state, message, details = _perform(
                             device, task, account, report, capture=capture,
-                            skip_storage_ratio=skip_storage_ratio, stats=stats,
+                            skip_storage_ratio=skip_storage_ratio,
+                            capital_donate_threshold=capital_donate_threshold, stats=stats,
                         )
                         report(state, message, details)
                     except Exception as error:

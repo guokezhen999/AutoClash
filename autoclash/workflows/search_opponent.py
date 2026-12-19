@@ -1,7 +1,9 @@
 """Search from home until an opponent meets the requested loot minimums."""
 
 import logging
+import math
 import time
+from decimal import Decimal
 
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.battle import MissingDeploymentArea
@@ -121,8 +123,13 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                 frame = device.screenshot()
                 if frame is None or frame.shape != (900, 1600, 3):
                     return dict(status='UNSUPPORTED_SIZE', phase=phase)
-                observation = inspect_opponent(frame, include_loot=True)
+                observation = inspect_opponent(frame, include_loot=True, previous=candidate)
                 state = observation['state']
+                if state == 'OPPONENT_PREVIEW':
+                    multiplier = Decimal(str(observation['multiplier']))
+                    observation['minimums'] = {
+                        key: math.ceil(value * multiplier) for key, value in minimums.items()
+                    }
                 if state == 'OPPONENT_PREVIEW' and phase != 'PREVIEW':
                     if record:
                         record('PREVIEW', observation, frame)
@@ -166,7 +173,7 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             candidate = observation
                             sleep_jitter(0.45, 0.12)
                             continue
-                        if all(loot[key] >= value for key, value in minimums.items()):
+                        if all(loot[key] >= value for key, value in observation['minimums'].items()):
                             try:
                                 deploy_once(
                                     device, frame, templates, record=record,

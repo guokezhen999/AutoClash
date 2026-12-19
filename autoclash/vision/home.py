@@ -8,11 +8,12 @@ from autoclash.vision.ocr import read_int
 
 ICON_STRIP = (1431, 638, 1562, 681)
 # Each bar spec at 1600×900:
-# (x1, x2, x_origin, top_y1, top_y2, bot_y1, bot_y2, bgr, text_y1, text_y2, border_top, border_bot)
+# (x_left, x1, x2, x_right, top_y1, top_y2, bot_y1, bot_y2, bgr, text_y1, text_y2, border_top, border_bot)
+# x_left 为最左边黑线，x_right 为资源图标右端，[x1, x2) 为图标左侧的平直扫描区间
 _RESOURCE_BARS = {
-    'gold': (1252, 1530, 1560, 30, 32, 63, 67, (13, 192, 231), 34, 61, 28, 70),
-    'elixir': (1252, 1530, 1560, 92, 94, 124, 128, (192, 39, 192), 96, 122, 90, 131),
-    'dark_elixir': (1335, 1530, 1560, 153, 155, 186, 190, (51, 13, 39), 158, 184, 152, 193),
+    'gold': (1244, 1252, 1534, 1581, 30, 32, 63, 67, (13, 192, 231), 34, 61, 28, 70),
+    'elixir': (1244, 1252, 1536, 1579, 92, 94, 124, 128, (192, 39, 192), 96, 122, 90, 131),
+    'dark_elixir': (1326, 1335, 1537, 1579, 153, 155, 186, 190, (51, 13, 39), 158, 184, 152, 193),
 }
 _BAR_BOT_TOL = 24
 _BAR_TOP_TOL = 36
@@ -73,7 +74,7 @@ def _bar_visible(frame, x1, x2, border_top, border_bot):
 
 
 def _read_bar(frame, spec):
-    x1, x2, x_origin, top_y1, top_y2, bot_y1, bot_y2, bgr, text_y1, text_y2, border_top, border_bot = spec
+    x_left, x1, x2, x_right, top_y1, top_y2, bot_y1, bot_y2, bgr, text_y1, text_y2, border_top, border_bot = spec
     if not _bar_visible(frame, x1, x2, border_top, border_bot):
         return {'amount': None, 'ratio': None}
 
@@ -98,7 +99,18 @@ def _read_bar(frame, spec):
         ratio = 0.0
     else:
         edge_x = x2 - run
-        ratio = round(min(100.0, max(0.0, (x_origin - edge_x) / (x_origin - x1) * 100.0)), 1)
+        if edge_x <= x1:
+            cap_y = (border_top + border_bot) // 2 + 2
+            cap_strip = frame[cap_y:cap_y + 4, x_left + 1:x1].astype(np.int16)
+            cap_err = np.max(np.abs(cap_strip - target), axis=2).mean(axis=0)
+            for err in cap_err[::-1]:
+                if err <= _BAR_TOP_TOL:
+                    edge_x -= 1
+                else:
+                    break
+            if edge_x <= x_left + 1:
+                edge_x = x_left
+        ratio = round(min(100.0, max(0.0, (x_right - edge_x) / (x_right - x_left) * 100.0)), 1)
 
     crop = frame[text_y1:text_y2, x1:x2 - 2]
     amount = read_int(crop, mode='auto', min_value=0)

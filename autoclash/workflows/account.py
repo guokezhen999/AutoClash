@@ -7,10 +7,10 @@ import cv2
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.account import (
     account_list,
-    card_avatar_score,
     current_banner_info,
     detect_account_screen,
-    pick_current_account,
+    home_village,
+    match_account_by_village,
 )
 from autoclash.workflows.interrupt import handle_interrupt
 
@@ -137,43 +137,28 @@ def _run(device, target=None, record=None):
                     raise
 
 
-def detect_current_account(device, record=None):
-    """Identify the currently logged-in Supercell ID display name and return to HOME."""
-    candidates = {}
-    cache = {}
+def _open_settings(device, frame, screen, record):
+    for _ in range(MAX_OPEN_STEPS):
+        if screen['state'] in ('SETTINGS', 'ACCOUNTS'):
+            return frame
+        following = STATES[STATES.index(screen['state']) + 1:]
+        device.tap(*screen['target'], jitter=NAV_JITTER)
+        frame, screen = _wait(device, following, record, recover_states=STATES)
+    raise ValueError(f'未能打开设置界面，最后识别结果：{screen}')
+
+
+def detect_current_account(device, accounts, record=None):
+    """Identify the currently logged-in account from HOME or SETTINGS without scrolling."""
     frame, screen = _wait(device, STATES, record)
+    if screen['state'] == 'HOME':
+        matched = match_account_by_village(accounts, home_village(frame))
+        if matched is not None:
+            return matched
     failed = False
     try:
-        frame = _open(device, frame, screen, record)
-        banner_avatar, banner_village = current_banner_info(frame)
-        for page in range(MAX_SWIPES + 1):
-            for attempt in range(4):
-                screen = account_list(frame, details=True, cache=cache)
-                if screen['accounts'] or screen['end']:
-                    break
-                if attempt == 3:
-                    raise ValueError('账号列表未加载或无法识别')
-                frame = _settled(device, frame)
-            for card in screen['accounts']:
-                score = card_avatar_score(frame, card['target'], banner_avatar)
-                previous = candidates.get(card['name'])
-                if previous is None or score > previous['avatar_score']:
-                    candidates[card['name']] = {
-                        'village': card.get('village'),
-                        'avatar_score': score,
-                    }
-            if screen['end'] or page == MAX_SWIPES:
-                break
-            device.swipe(
-                1331, 794, 1331, 516, 500,
-                start_jitter=SWIPE_JITTER, end_jitter=SWIPE_JITTER,
-                duration_jitter=SWIPE_DURATION_JITTER,
-            )
-            current = _settled(device, frame)
-            if cv2.absdiff(frame[113:, 1063:], current[113:, 1063:]).mean() < 0.5:
-                break
-            frame = current
-        return pick_current_account(candidates, banner_village)
+        frame = _open_settings(device, frame, screen, record)
+        _, banner_village = current_banner_info(frame)
+        return match_account_by_village(accounts, banner_village)
     except Exception:
         failed = True
         raise

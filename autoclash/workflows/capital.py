@@ -9,15 +9,16 @@ import cv2
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.battle import UnitType
 from autoclash.vision.capital import (
-    balloon, capital_army, capital_home, capital_state, districts, raid_chances,
-    raid_points, selection_matches,
+    balloon, capital_army, capital_coins, capital_home, capital_peak_entry, capital_state,
+    districts, next_raid_close_point, raid_chances, raid_points, return_home_button,
+    treasury_button, treasury_close_point, treasury_contribute_ready, treasury_menu_item,
 )
-from autoclash.vision.hud_ocr import read_label
 from autoclash.workflows.interrupt import handle_interrupt
 from autoclash.workflows.reconnect import reconnect
 
 
 logger = logging.getLogger(__name__)
+DEFAULT_DONATE_THRESHOLD = 25000
 MAP_ENTRY_STATES = ('NEXT_RAID', 'CAPITAL', 'RAID_MAP')
 START_STATES = ('HOME', 'RAID_RESULT', *MAP_ENTRY_STATES)
 CARD_JITTER = (11, 14)
@@ -25,24 +26,29 @@ SPELL_JITTER = (10, 10)
 DISTRICT_JITTER = (14, 10)
 BALLOON_JITTER = (12, 10)
 BUTTON_JITTER = (22, 12)
+CLOSE_JITTER = (8, 8)
 CORNER_JITTER = (18, 12)
 SWIPE_JITTER = (24, 12)
 SWIPE_DURATION_JITTER = 70
 
 
-def _wait(device, expected, timeout=18):
+def _wait(device, expected):
     states = (expected,) if isinstance(expected, str) else expected
-    deadline = time.monotonic() + timeout
     counters = {}
-    while time.monotonic() < deadline:
+    last_state = None
+    last_log = time.monotonic()
+    while True:
         sleep_jitter(0.6, 0.15)
         frame = device.screenshot()
         state = capital_state(frame)
         if state in states:
             return frame
-        if handle_interrupt(device, frame, counters=counters) is not None:
-            deadline = time.monotonic() + timeout
-    raise ValueError(f'等待都城页面超时：{expected}')
+        now = time.monotonic()
+        if state != last_state or now - last_log >= 5.0:
+            logger.info('等待都城页面 %s，当前画面：%s', states, state)
+            last_state = state
+            last_log = now
+        handle_interrupt(device, frame, counters=counters)
 
 
 def _scroll(device, frame, down):
@@ -60,7 +66,7 @@ def _scroll(device, frame, down):
     return current, moved
 
 
-def _choose_district(device, frame):
+def _choose_district(device, frame, *, record=None):
     for down in (True, False):
         for step in range(7):
             choices = districts(frame)
@@ -69,11 +75,10 @@ def _choose_district(device, frame):
                 best, point = max(choices, key=lambda choice: choice[0])
                 logger.info('选择摧毁率 %d%% 的区域：%s', best, point)
                 device.tap(*point, jitter=DISTRICT_JITTER)
-                for _ in range(2):
-                    selected = _wait(device, 'SELECTED')
-                    if selection_matches(frame, point, selected, best):
-                        return best
-                raise ValueError('选中区域的摧毁率与目标不符，取消进攻')
+                selected = _wait(device, 'SELECTED')
+                if record:
+                    record({'state': 'SELECTED', 'percent': best}, selected)
+                return best
             if step == 6:
                 break
             frame, moved = _scroll(device, frame, down)
@@ -82,26 +87,18 @@ def _choose_district(device, frame):
     raise ValueError('没有识别到摧毁率低于 100% 的区域')
 
 
-def _deploy(device, rng):
-    deadline = time.monotonic() + 30
-    while True:
-        frame = device.screenshot()
-        try:
-            army = capital_army(frame)
-            if not any(count for _, count in army.values()):
-                raise ValueError('没有可投放的兵种或法术')
-            troops, spells = raid_points(frame, rng, army)
-            break
-        except ValueError as error:
-            logger.info('本帧未下兵：%s', error)
-            state = capital_state(frame)
-            if state == 'RAID_RESULT':
-                return frame
-            if state == 'HOME':
-                raise ValueError('确认进攻后返回家乡，未下兵') from error
-            if time.monotonic() >= deadline:
-                raise ValueError(f'未找到可下兵区域：{state}，{error}') from error
-    for _ in range(4):
+def _deploy(device, rng, *, record=None):
+    frame = _wait(device, ('BATTLE', 'RAID_RESULT'))
+    state = capital_state(frame)
+    if record:
+        record({'state': state}, frame)
+    if state == 'RAID_RESULT':
+        return frame
+    army = capital_army(frame)
+    if not any(count for _, count in army.values()):
+        raise ValueError('没有可投放的兵种或法术')
+    troops, spells = raid_points(frame, rng, army)
+    for round_index in range(1, 5):
         points = {UnitType.TROOP: iter(troops), UnitType.SPELL: iter(spells)}
         for name, (card, count) in army.items():
             logger.info('%s ×%d 位置=%s 相似度=%.3f', name, count, card.center, card.score)
@@ -113,28 +110,23 @@ def _deploy(device, rng):
                 device.tap(*next(points[card.kind]), jitter=tap_jitter, rng=rng)
                 sleep_jitter(0.185, 0.065, rng=rng)
         sleep_jitter(0.45, 0.10, rng=rng)
-        for attempt in range(3):
-            frame = device.screenshot()
+        frame = device.screenshot()
+        state = capital_state(frame)
+        if state == 'UNKNOWN':
+            frame = _wait(device, ('BATTLE', 'RAID_RESULT'))
             state = capital_state(frame)
-            if state == 'UNKNOWN':
-                frame = _wait(device, ('BATTLE', 'RAID_RESULT'))
-                state = capital_state(frame)
-            if state == 'RAID_RESULT':
-                return frame
-            if state != 'BATTLE':
-                raise ValueError('未确认仍在都城战斗，不重启游戏')
-            try:
-                updated = capital_army(frame)
-                if updated.keys() != army.keys():
-                    raise ValueError('投放前后匹配到的都城卡槽不一致，不重启游戏')
-                if any(count > army[name][1] for name, (_, count) in updated.items()):
-                    raise ValueError('投放后识别数量异常增加')
-                army = updated
-                break
-            except ValueError as error:
-                if attempt == 2:
-                    raise
-                logger.info('投放后卡槽状态不明，重新取帧：%s', error)
+        if record:
+            record({'state': state, 'round': round_index}, frame)
+        if state == 'RAID_RESULT':
+            return frame
+        if state != 'BATTLE':
+            raise ValueError(f'未确认仍在都城战斗，不重启游戏：{state}')
+        updated = capital_army(frame)
+        if updated.keys() != army.keys():
+            raise ValueError('投放前后匹配到的都城卡槽不一致，不重启游戏')
+        if any(count > army[name][1] for name, (_, count) in updated.items()):
+            raise ValueError('投放后识别数量异常增加')
+        army = updated
         if not any(count for _, count in army.values()):
             return None
     remaining = {name: count for name, (_, count) in army.items() if count}
@@ -174,70 +166,215 @@ def _prepare_home(device, frame, *, allow_reconnect=True):
                 recovered = _recover_home(device, frame) if allow_reconnect else None
                 if recovered is not None:
                     return _prepare_home(device, recovered, allow_reconnect=False)
-                frame = _wait(device, 'HOME', timeout=6)
+                frame = _wait(device, 'HOME')
+            if balloon(frame)[1] is not None:
+                return frame
             current = view(frame)
             stable = (cv2.absdiff(previous, current) < 15).mean() >= 0.90
             previous = current
             if stable:
                 break
         else:
-            raise ValueError(f'无法确认家乡已{stage}，停止寻找热气球')
+            logger.info('家乡视角%s未达到静止阈值，继续检查热气球', stage)
     return frame
 
 
-def _enter_capital(device, frame):
-    frame = _prepare_home(device, frame)
-    chances, point = balloon(frame)
-    if point is None:
-        chances, point = balloon(_wait(device, 'HOME', timeout=6))
-    if point is None:
-        raise ValueError('未识别到热气球剑标')
-    if chances == 0:
-        return None
-    logger.info('热气球剩余次数：%s', chances if chances is not None else '以突袭地图为准')
-    device.tap(*point, jitter=BALLOON_JITTER)
-    return _wait(device, MAP_ENTRY_STATES)
+def _enter_capital(device, frame, *, record=None):
+    for attempt in range(1, 5):
+        chances, point = balloon(frame)
+        if point is None:
+            frame = _prepare_home(device, frame)
+            chances, point = balloon(frame)
+        if point is None:
+            frame = _wait(device, 'HOME')
+            chances, point = balloon(frame)
+        if point is None:
+            raise ValueError('未识别到热气球剑标')
+        if chances == 0:
+            return None
+        logger.info('热气球剩余次数：%s，点击 %s', chances if chances is not None else '以突袭地图为准', point)
+        if record:
+            record({'state': 'HOME', 'balloon': list(point), 'chances': chances}, frame)
+        device.tap(*point, jitter=BALLOON_JITTER)
+        counters = {}
+        left_home = False
+        for _ in range(6):
+            sleep_jitter(0.6, 0.15)
+            frame = device.screenshot()
+            state = capital_state(frame)
+            if state in MAP_ENTRY_STATES:
+                return frame
+            if handle_interrupt(device, frame, counters=counters) is not None:
+                left_home = True
+                break
+            if state != 'HOME':
+                left_home = True
+                break
+        if left_home:
+            return _wait(device, MAP_ENTRY_STATES)
+        logger.info('点击热气球后仍停在家乡（%d/4），重新寻找热气球', attempt)
+        frame = _prepare_home(device, frame)
+    raise ValueError('多次点击热气球未能进入部落都城')
+
+
+def _close_next_raid(device, frame, *, record=None):
+    point = next_raid_close_point(frame)
+    logger.info('都城进度弹窗，点击关闭按钮 %s', point)
+    if record:
+        record({'state': 'NEXT_RAID'}, frame)
+    device.tap(*point, jitter=CLOSE_JITTER)
+    return _wait(device, ('CAPITAL', 'RAID_MAP'))
+
+
+def _return_capital_from_peak(device, frame):
+    state = capital_state(frame)
+    if state == 'CAPITAL_TREASURY':
+        device.tap(*treasury_close_point(frame), jitter=CLOSE_JITTER)
+        frame = _wait(device, ('CAPITAL_PEAK', 'CAPITAL'))
+        state = capital_state(frame)
+    if state == 'CAPITAL_PEAK':
+        device.tap(103, 813, jitter=CORNER_JITTER)
+        frame = _wait(device, 'CAPITAL')
+    return frame
+
+
+def _stable_capital_coins(device, frame, *, record=None):
+    previous = capital_coins(frame)
+    sleep_jitter(1.2, 0.15)
+    frame = device.screenshot()
+    if capital_state(frame) == 'NEXT_RAID':
+        frame = _close_next_raid(device, frame, record=record)
+        previous = None
+    coins = capital_coins(frame)
+    for _ in range(3):
+        if coins is not None and coins == previous:
+            return frame, coins
+        previous = coins
+        sleep_jitter(0.5, 0.10)
+        frame = device.screenshot()
+        if capital_state(frame) == 'NEXT_RAID':
+            frame = _close_next_raid(device, frame, record=record)
+            previous = None
+        coins = capital_coins(frame)
+    return frame, coins
+
+
+def _donate_coins(device, frame, threshold, *, record=None):
+    frame, coins = _stable_capital_coins(device, frame, record=record)
+    if record:
+        record({'state': 'CAPITAL', 'capital_coins': coins}, frame)
+    if coins is None:
+        raise ValueError('未识别到右上角都城币')
+    if coins <= threshold:
+        logger.info('都城币 %d 未超过阈值 %d，直接进攻', coins, threshold)
+        return frame, 0
+    logger.info('都城币 %d 超过阈值 %d，开始捐献都城币', coins, threshold)
+    peak_point = capital_peak_entry(frame)
+    device.tap(*peak_point, jitter=DISTRICT_JITTER)
+    frame = _wait(device, 'CAPITAL_PEAK')
+    if record:
+        record({'state': 'CAPITAL_PEAK', 'capital_coins': coins}, frame)
+
+    menu_point = None
+    for _ in range(3):
+        device.tap(835, 56, jitter=BUTTON_JITTER)
+        for _ in range(4):
+            sleep_jitter(0.35, 0.08)
+            frame = device.screenshot()
+            menu_point = treasury_menu_item(frame)
+            if menu_point is not None:
+                break
+        if menu_point is not None:
+            break
+    if menu_point is None:
+        raise ValueError('未在都城之巅菜单找到都城宝库')
+
+    device.tap(*menu_point, jitter=DISTRICT_JITTER)
+    btn_point = None
+    for _ in range(6):
+        sleep_jitter(0.35, 0.08)
+        frame = device.screenshot()
+        btn_point = treasury_button(frame)
+        if btn_point is not None:
+            break
+    if btn_point is None:
+        raise ValueError('未识别到都城大本营宝库按钮')
+
+    device.tap(*btn_point, jitter=DISTRICT_JITTER)
+    frame = _wait(device, 'CAPITAL_TREASURY')
+    if record:
+        record({'state': 'CAPITAL_TREASURY', 'capital_coins': coins}, frame)
+
+    donated = 0
+    for _ in range(2):
+        if not treasury_contribute_ready(frame):
+            break
+        device.tap(1195, 800, jitter=BUTTON_JITTER)
+        donated = coins
+        for _ in range(5):
+            sleep_jitter(0.4, 0.08)
+            frame = device.screenshot()
+            if capital_state(frame) != 'CAPITAL_TREASURY' or not treasury_contribute_ready(frame):
+                break
+        if capital_state(frame) != 'CAPITAL_TREASURY' or not treasury_contribute_ready(frame):
+            break
+    if donated:
+        logger.info('已捐献都城币 %d，返回部落都城', donated)
+    else:
+        logger.info('都城宝库贡献按钮不可用，返回部落都城')
+    frame = _return_capital_from_peak(device, frame)
+    if record:
+        record({'state': 'CAPITAL', 'donated': donated}, frame)
+    return frame, donated
 
 
 def _open_raid_map(device, frame):
-    state = capital_state(frame)
-    if state == 'NEXT_RAID':
-        logger.info('都城进度弹窗，点击下次突袭')
-        device.tap(800, 806, jitter=BUTTON_JITTER)
-        frame = _wait(device, ('CAPITAL', 'RAID_MAP'))
+    for _ in range(2):
         state = capital_state(frame)
-    if state == 'CAPITAL':
-        device.tap(1494, 794, jitter=CORNER_JITTER)
-        return _wait(device, 'RAID_MAP')
-    if state != 'RAID_MAP':
-        raise ValueError('未确认突袭地图入口')
-    return frame
+        if state == 'NEXT_RAID':
+            logger.info('都城进度弹窗，点击下次突袭')
+            device.tap(800, 806, jitter=BUTTON_JITTER)
+            frame = _wait(device, ('CAPITAL', 'RAID_MAP'))
+            state = capital_state(frame)
+        if state == 'CAPITAL':
+            device.tap(1494, 794, jitter=CORNER_JITTER)
+            frame = _wait(device, ('RAID_MAP', 'NEXT_RAID'))
+            state = capital_state(frame)
+        if state == 'RAID_MAP':
+            return frame
+    raise ValueError('未确认突袭地图入口')
 
 
 def _return_home(device):
     device.tap(103, 813, jitter=CORNER_JITTER)
-    frame = _wait(device, 'CAPITAL')
-    if '回营' not in read_label(frame[819:863, 58:150]):
-        raise ValueError('未识别到都城回营按钮')
-    device.tap(103, 813, jitter=CORNER_JITTER)
-    _wait(device, 'HOME', timeout=45)
+    for _ in range(3):
+        frame = _wait(device, 'CAPITAL')
+        point = return_home_button(frame)
+        if point is not None:
+            logger.info('识别到都城回营按钮，点击 %s', point)
+            device.tap(*point, jitter=CORNER_JITTER)
+            _wait(device, 'HOME')
+            return
+    raise ValueError('未识别到都城回营按钮')
 
 
-def raid_once(device, *, rng=None, record=None, on_attack=None):
+def raid_once(device, *, rng=None, record=None, on_attack=None,
+              donate_threshold=DEFAULT_DONATE_THRESHOLD):
     rng = rng if rng is not None else random.SystemRandom()
     frame = device.screenshot()
     state = capital_state(frame)
     if state == 'UNKNOWN':
         frame = _recover_home(device, frame)
         if frame is None:
-            frame = _wait(device, START_STATES, timeout=8)
+            frame = _wait(device, START_STATES)
         state = capital_state(frame)
     if record:
         record({'state': state}, frame)
     targets = []
+    donated_total = 0
     while True:
         if state == 'HOME':
-            frame = _enter_capital(device, frame)
+            frame = _enter_capital(device, frame, record=record)
             if frame is None:
                 if not targets:
                     return {'status': 'NO_CHANCES'}
@@ -248,6 +385,25 @@ def raid_once(device, *, rng=None, record=None, on_attack=None):
                 record({'state': 'RAID_RESULT'}, frame)
             device.tap(800, 778, jitter=BUTTON_JITTER)
             frame = _wait(device, MAP_ENTRY_STATES)
+        state = capital_state(frame)
+        if donate_threshold is not None:
+            if state == 'NEXT_RAID':
+                frame = _close_next_raid(device, frame, record=record)
+                state = capital_state(frame)
+            elif state == 'RAID_MAP':
+                chances = raid_chances(frame)
+                if chances == 0:
+                    _return_home(device)
+                    break
+                device.tap(103, 813, jitter=CORNER_JITTER)
+                frame = _wait(device, ('CAPITAL', 'NEXT_RAID'))
+                state = capital_state(frame)
+                if state == 'NEXT_RAID':
+                    frame = _close_next_raid(device, frame, record=record)
+                    state = capital_state(frame)
+            if state == 'CAPITAL':
+                frame, donated = _donate_coins(device, frame, donate_threshold, record=record)
+                donated_total += donated
         frame = _open_raid_map(device, frame)
         chances = raid_chances(frame)
         if chances is None:
@@ -263,18 +419,18 @@ def raid_once(device, *, rng=None, record=None, on_attack=None):
             break
         if len(targets) >= 6:
             raise ValueError('已执行 6 次突袭，停止重复进攻')
-        targets.append(_choose_district(device, frame))
+        targets.append(_choose_district(device, frame, record=record))
         device.tap(944, 797, jitter=BUTTON_JITTER)
-        _wait(device, 'CONFIRM')
+        confirm_frame = _wait(device, 'CONFIRM')
+        if record:
+            record({'state': 'CONFIRM'}, confirm_frame)
         device.tap(1319, 519, jitter=BUTTON_JITTER)
-        frame = _deploy(device, rng)
+        frame = _deploy(device, rng, record=record)
         if on_attack:
             on_attack(len(targets))
         if frame is None:
             logger.info('兵种与法术均已耗尽，重新启动游戏')
             device.restart_game()
-            frame = _wait(device, START_STATES, timeout=90)
-        elif record:
-            record({'state': 'RAID_RESULT'}, frame)
+            frame = _wait(device, START_STATES)
         state = capital_state(frame)
-    return {'status': 'HOME', 'target_percents': targets}
+    return {'status': 'HOME', 'target_percents': targets, 'donated_coins': donated_total}

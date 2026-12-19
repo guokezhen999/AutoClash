@@ -3,6 +3,7 @@ import fcntl
 import json
 import re
 import shutil
+import subprocess
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -17,8 +18,9 @@ from autoclash.device.discovery import (
     disconnect_device,
     list_devices,
 )
+from autoclash.runner.capture import read_manifest
 from autoclash.runner.manager import Manager
-from autoclash.web.schemas import Connect, Migrate, Patch, Resolution, SaveScreenshots, Start
+from autoclash.web.schemas import AccountsReplace, Connect, Migrate, Patch, Resolution, SaveScreenshots, Start
 from autoclash.web.store import Conflict, Store
 
 
@@ -66,7 +68,7 @@ async def local_only(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request, error):
-    return JSONResponse({'detail': '设置无效，请检查任务开关、场数、换人次数、资源门槛或满仓跳过比例'}, 422)
+    return JSONResponse({'detail': '设置无效，请检查任务开关、场数、换人次数、资源门槛、满仓跳过比例或都城捐币阈值'}, 422)
 
 
 @app.exception_handler(Conflict)
@@ -157,25 +159,8 @@ def _capture_stats(folder):
     }
 
 
-def _read_manifest(folder):
-    entries = {}
-    manifest = folder / 'manifest.jsonl'
-    if not manifest.is_file():
-        return entries
-    try:
-        for line in manifest.read_text(encoding='utf-8').splitlines():
-            if not line.strip():
-                continue
-            item = json.loads(line)
-            if 'file' in item:
-                entries[item['file']] = item
-    except (OSError, json.JSONDecodeError):
-        pass
-    return entries
-
-
 def _capture_files(dir_name, folder):
-    manifest = _read_manifest(folder)
+    manifest = {entry['file']: entry for entry in read_manifest(folder)}
     files = []
     for child in sorted(folder.glob('*.png')):
         meta = manifest.get(child.name, {})
@@ -209,6 +194,16 @@ async def _launch(serial, start=None):
         return app.state.manager.start(serial, start)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+
+
+@app.get('/api/statistics')
+async def statistics():
+    return app.state.store.statistics()
+
+
+@app.post('/api/statistics/reset-capital')
+async def reset_weekly_capital():
+    return app.state.store.reset_weekly_capital()
 
 
 @app.get('/api/devices')
@@ -358,6 +353,15 @@ async def patch(serial: str, body: Patch):
     return app.state.store.patch(serial, body)
 
 
+@app.put('/api/devices/{serial}/accounts')
+async def replace_accounts(serial: str, body: AccountsReplace):
+    _idle(serial)
+    try:
+        return app.state.store.replace_accounts(serial, body)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
 @app.post('/api/devices/{serial}/runs', status_code=202)
 async def start(serial: str, body: Start):
     return await _launch(serial, body)
@@ -375,6 +379,27 @@ async def run_log(run_id: str, download: bool = False):
     if download:
         headers['Content-Disposition'] = f'attachment; filename="autoclash_{run_id[:8]}.log"'
     return PlainTextResponse(text, media_type='text/plain; charset=utf-8', headers=headers)
+
+
+def _reveal_in_finder(target: Path, *, reveal: bool = True):
+    cmd = ['open', '-R', str(target)] if reveal else ['open', str(target)]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise HTTPException(500, result.stderr.strip() or '无法在 Finder 中打开目录')
+
+
+@app.post('/api/captures/reveal')
+async def reveal_captures_root():
+    root = _captures_root()
+    await asyncio.to_thread(_reveal_in_finder, root, reveal=False)
+    return {'path': str(root)}
+
+
+@app.post('/api/captures/{dir_name}/reveal')
+async def reveal_capture_dir(dir_name: str):
+    folder = _capture_folder(dir_name)
+    await asyncio.to_thread(_reveal_in_finder, folder, reveal=True)
+    return {'path': str(folder)}
 
 
 @app.get('/api/captures/{dir_name}')

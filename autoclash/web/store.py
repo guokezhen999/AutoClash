@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from autoclash.device.adb_device import validate_resolution
 from autoclash.runner.queue import TASKS, build_queue
+from autoclash.web import statistics
 
 
 class Conflict(Exception):
@@ -68,7 +69,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS runs (
                 run_id TEXT PRIMARY KEY, serial TEXT, kind TEXT, status TEXT, config_version INTEGER,
                 started_at TEXT, ended_at TEXT, reason TEXT, capture_dir TEXT,
-                skip_storage_ratio INTEGER);
+                skip_storage_ratio INTEGER, capital_donate_threshold INTEGER);
             CREATE INDEX IF NOT EXISTS recent_runs ON runs(serial, started_at);
             CREATE TABLE IF NOT EXISTS run_accounts (
                 run_id TEXT, ordinal INTEGER, account_id INTEGER, target_name TEXT, config_snapshot TEXT,
@@ -98,12 +99,15 @@ class Store:
                 self.db.execute('ALTER TABLE runs ADD COLUMN capture_dir TEXT')
             if 'skip_storage_ratio' not in run_columns:
                 self.db.execute('ALTER TABLE runs ADD COLUMN skip_storage_ratio INTEGER')
+            if 'capital_donate_threshold' not in run_columns:
+                self.db.execute('ALTER TABLE runs ADD COLUMN capital_donate_threshold INTEGER')
             if 'resources' not in run_account_columns:
                 self.db.execute('ALTER TABLE run_accounts ADD COLUMN resources TEXT')
             if 'home_attacks' not in run_account_columns:
                 self.db.execute('ALTER TABLE run_accounts ADD COLUMN home_attacks INTEGER DEFAULT 0')
             if 'capital_attacks' not in run_account_columns:
                 self.db.execute('ALTER TABLE run_accounts ADD COLUMN capital_attacks INTEGER DEFAULT 0')
+            statistics.initialize(self.db, self.captures_dir)
         for row in self.db.execute("SELECT run_id FROM runs WHERE status='running'").fetchall():
             self.finish(row['run_id'], 'interrupted', '服务异常退出，未恢复执行')
 
@@ -286,6 +290,92 @@ class Store:
             self.db.execute('UPDATE devices SET config_version=config_version+1 WHERE serial=?', (serial,))
         return {'config_version': patch.config_version + 1}
 
+    def replace_accounts(self, serial, body):
+        device = self.db.execute(
+            'SELECT scan_id,scan_state,config_version FROM devices WHERE serial=?', (serial,)
+        ).fetchone()
+        if not device:
+            raise KeyError('设备不存在')
+        if device['config_version'] != body.config_version:
+            raise Conflict('配置已更新，请刷新页面后再操作')
+        entries = []
+        seen_names = set()
+        seen_ids = set()
+        for item in body.accounts:
+            name = item.name.strip()
+            if not name:
+                raise ValueError('账号名称不能为空')
+            if name in seen_names:
+                raise ValueError(f'账号名称重复：{name}')
+            seen_names.add(name)
+            if item.id is not None:
+                if item.id in seen_ids:
+                    raise ValueError('提交了重复的账号 ID')
+                seen_ids.add(item.id)
+            village = item.village.strip() if item.village is not None else None
+            entries.append((item.id, name, village or None, item.town_hall))
+
+        old_scan_id = device['scan_id']
+        existing_rows = {}
+        if old_scan_id is not None:
+            for row in self.db.execute(
+                'SELECT id,display_name FROM accounts WHERE serial=? AND scan_id=?',
+                (serial, old_scan_id),
+            ):
+                existing_rows[row['id']] = row['display_name']
+        if not seen_ids.issubset(existing_rows.keys()):
+            raise Conflict('所选账号不在当前设备的账号列表中，请刷新页面')
+
+        new_scan_id = old_scan_id or (f'manual:{uuid4().hex}' if entries else None)
+        new_scan_state = 'done' if entries else 'required'
+        with self.db:
+            if old_scan_id is not None:
+                removed = [row_id for row_id in existing_rows if row_id not in seen_ids]
+                if removed:
+                    self.db.executemany(
+                        'DELETE FROM accounts WHERE id=? AND serial=?',
+                        [(row_id, serial) for row_id in removed],
+                    )
+            renamed = [
+                (row_id, name) for row_id, name, _, _ in entries
+                if row_id is not None and existing_rows.get(row_id) != name
+            ]
+            if renamed:
+                # Clear any non-visible rows whose display_name collides with a renamed account.
+                for _, target_name in renamed:
+                    self.db.execute(
+                        'DELETE FROM accounts WHERE serial=? AND display_name=? AND (scan_id IS NULL OR scan_id!=?)',
+                        (serial, target_name, old_scan_id or ''),
+                    )
+                temp_tag = uuid4().hex
+                for row_id, _ in renamed:
+                    self.db.execute(
+                        'UPDATE accounts SET display_name=? WHERE id=? AND serial=?',
+                        (f'__rename_{temp_tag}_{row_id}', row_id, serial),
+                    )
+            for position, (row_id, name, village, town_hall) in enumerate(entries):
+                if row_id is not None:
+                    self.db.execute(
+                        '''UPDATE accounts SET display_name=?,village=?,town_hall=?,scan_id=?,position=?
+                           WHERE id=? AND serial=?''',
+                        (name, village, town_hall, new_scan_id, position, row_id, serial),
+                    )
+                else:
+                    self.db.execute(
+                        '''INSERT INTO accounts(serial,display_name,village,town_hall,scan_id,position)
+                           VALUES (?,?,?,?,?,?)
+                           ON CONFLICT(serial,display_name) DO UPDATE SET
+                           village=excluded.village,town_hall=excluded.town_hall,
+                           scan_id=excluded.scan_id,position=excluded.position''',
+                        (serial, name, village, town_hall, new_scan_id, position),
+                    )
+            self.db.execute(
+                '''UPDATE devices SET scan_id=?,scan_state=?,config_version=config_version+1
+                   WHERE serial=?''',
+                (new_scan_id, new_scan_state, serial),
+            )
+        return self.accounts(serial)
+
     def create(self, serial, start):
         run_id = uuid4().hex
         kind = 'run' if start else 'scan'
@@ -295,6 +385,7 @@ class Store:
         queue = build_queue(data['accounts']) if start else []
         loop_count = start.loop_count if start else 1
         skip_storage_ratio = start.skip_storage_ratio if start else None
+        capital_donate_threshold = start.capital_donate_threshold if start else None
         if start:
             queue = [
                 dict(account, home=dict(account['home'], battles=1))
@@ -309,9 +400,9 @@ class Store:
             capture_path.mkdir(parents=True, exist_ok=True)
         with self.db:
             self.db.execute(
-                '''INSERT INTO runs(run_id,serial,kind,status,config_version,started_at,ended_at,reason,capture_dir,skip_storage_ratio)
-                   VALUES (?,?,?,?,?,?,NULL,NULL,?,?)''',
-                (run_id, serial, kind, 'running', data['config_version'], _now(), capture_dir, skip_storage_ratio),
+                '''INSERT INTO runs(run_id,serial,kind,status,config_version,started_at,ended_at,reason,capture_dir,skip_storage_ratio,capital_donate_threshold)
+                   VALUES (?,?,?,?,?,?,NULL,NULL,?,?,?)''',
+                (run_id, serial, kind, 'running', data['config_version'], _now(), capture_dir, skip_storage_ratio, capital_donate_threshold),
             )
             for account in queue:
                 ordinal = account['ordinal']
@@ -330,6 +421,8 @@ class Store:
                     tags.append(f'共 {loop_count} 轮')
                 if skip_storage_ratio is not None:
                     tags.append(f'资源均 ≥ {skip_storage_ratio}% 跳过家乡进攻')
+                if capital_donate_threshold is not None:
+                    tags.append(f'都城币 > {capital_donate_threshold} 先捐币')
                 suffix = f'（{"，".join(tags)}）' if tags else ''
                 start_message = f'准备执行 {len(queue)} 个账号{suffix}'
             else:
@@ -339,6 +432,7 @@ class Store:
         return dict(run_id=run_id, kind=kind, serial=serial, queue=queue,
                     loop_count=loop_count,
                     skip_storage_ratio=skip_storage_ratio,
+                    capital_donate_threshold=capital_donate_threshold,
                     resolution=list(resolution) if resolution else None,
                     capture_dir=capture_dir,
                     capture_path=str(capture_path) if capture_path else None)
@@ -373,18 +467,27 @@ class Store:
                            FROM run_events WHERE run_id=?''',
                         (run_id, timestamp, ordinal, task, state, message, json.dumps(details), run_id))
         self._append_log_file(run_id, timestamp, ordinal, task, state, message)
+        return timestamp
+
+    def statistics(self):
+        return statistics.summary(self.db, _now())
+
+    def reset_weekly_capital(self):
+        statistics.reset_capital(self.db, _now())
+        return self.statistics()
 
     def record(self, run_id, state, message, ordinal=None, task=None, details=None):
         reason = message if state in ('failed', 'skipped', 'unverified', 'limit', 'partial', 'full') else None
         with self.db:
-            self._event(run_id, state, message, ordinal, task, details)
+            timestamp = self._event(run_id, state, message, ordinal, task, details)
             values = details or {}
+            statistics.record(self.db, run_id, ordinal, timestamp, task is None and state == 'running', values)
             if ordinal and any(key in values for key in ('resources', 'home_attacks', 'capital_attacks')):
                 self.db.execute(
                     '''UPDATE run_accounts SET
                        resources=COALESCE(?, resources),
-                       home_attacks=COALESCE(?, home_attacks),
-                       capital_attacks=COALESCE(?, capital_attacks)
+                       home_attacks=MAX(home_attacks, COALESCE(?, 0)),
+                       capital_attacks=MAX(capital_attacks, COALESCE(?, 0))
                        WHERE run_id=? AND ordinal=?''',
                     (
                         json.dumps(values['resources']) if values.get('resources') is not None else None,

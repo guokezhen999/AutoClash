@@ -43,11 +43,24 @@ class Patch(StrictModel):
     changes: Changes
 
 
+class AccountEntry(StrictModel):
+    id: Optional[Positive] = None
+    name: str = Field(min_length=1, max_length=128)
+    village: Optional[str] = Field(default=None, max_length=128)
+    town_hall: Optional[Annotated[int, Field(ge=1, le=99)]] = None
+
+
+class AccountsReplace(StrictModel):
+    config_version: Count
+    accounts: list[AccountEntry]
+
+
 class Start(StrictModel):
     scan_id: str = Field(min_length=1)
     config_version: Count
     loop_count: Optional[Positive] = 1
     skip_storage_ratio: Optional[Percent] = None
+    capital_donate_threshold: Optional[Positive] = None
 
 
 class Connect(StrictModel):

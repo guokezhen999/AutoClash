@@ -159,7 +159,7 @@ function renderDetail(account, locked) {
     const resHeadText = element('div', null, 'card-head-text');
     resHeadText.append(
         element('h3', '家乡资源门槛'),
-        element('p', '至少填写一项，所有已填项须同时达标才会进攻；留空不限。', 'muted'),
+        element('p', '实际门槛 = 填写的基础值 × 战利品倍数。至少填写一项，已填项须同时达标；留空不限。', 'muted'),
     );
     resHead.append(resHeadText);
 

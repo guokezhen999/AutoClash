@@ -336,9 +336,12 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
             try:
                 card = match_card(current_frame, name, templates[name])
             except ValueError:
+                _check_disconnect(current_frame, deployed=True)
                 if record:
                     record('BATTLE', dict(state='UNMATCHED', unit=name), current_frame)
-                raise
+                logger.info('跳过未匹配卡槽：%s', name)
+                deployed.add(name)
+                continue
             if unit_deployed(current_frame, card):
                 deployed.add(name)
                 continue
@@ -384,8 +387,9 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
     else:
         leftover = _pending_units(frame)
         if leftover:
+            _check_disconnect(frame, deployed=True)
             names = ', '.join(f'{name}×{count}' for name, _, count in leftover)
-            raise ValueError(f'多轮放置后仍有未下完单位：{names}')
+            logger.info('跳过多轮放置后未下完单位，继续后续流程：%s', names)
     if record:
         sleep_jitter(0.6, 0.15, rng=rng)
         frame = device.screenshot()

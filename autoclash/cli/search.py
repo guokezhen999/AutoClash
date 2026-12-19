@@ -13,7 +13,7 @@ from autoclash.workflows.search_opponent import RESOURCES, search_opponent
 
 
 def main():
-    parser = argparse.ArgumentParser(description='所有指定资源达标就进攻，否则继续搜索')
+    parser = argparse.ArgumentParser(description='资源门槛为基础值乘以战利品倍数，所有指定资源达标才进攻')
     parser.add_argument('-s', '--serial', required=True)
     parser.add_argument('--gold', type=int, help='最低金币')
     parser.add_argument('--elixir', type=int, help='最低圣水')
