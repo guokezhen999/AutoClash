@@ -154,13 +154,12 @@ def _home(device, settings, report, *, account_name=None, capture=None,
     return 'done', f'完成 {total} 场家乡进攻', final_details
 
 
-def _perform(device, task, account, report, capture=None, *, skip_storage_ratio=None,
-             capital_donate_threshold=DEFAULT_DONATE_THRESHOLD, stats=None):
+def _perform(device, task, account, report, capture=None, *, stats=None):
     name = account['name']
     if task == 'home':
         return _home(
             device, account['home'], report, account_name=name, capture=capture,
-            skip_storage_ratio=skip_storage_ratio, stats=stats,
+            skip_storage_ratio=account.get('skip_storage_ratio'), stats=stats,
         )
     if task == 'capital':
         record = capture.screen_recorder(account=name, task='capital') if capture else None
@@ -172,7 +171,7 @@ def _perform(device, task, account, report, capture=None, *, skip_storage_ratio=
                 report('running', f'都城已完成第 {count} 次突袭', {'capital_attacks': stats['capital_attacks']})
 
         result = raid_once(device, record=record, on_attack=on_raid,
-                           donate_threshold=capital_donate_threshold)
+                           donate_threshold=account.get('capital_donate_threshold', DEFAULT_DONATE_THRESHOLD))
         if result['status'] == 'NO_CHANCES':
             return 'done', '无剩余突袭次数', result
         if result['status'] != 'HOME':
@@ -300,8 +299,7 @@ def execute_cwl_medals(device, queue, emit, capture=None, *, account_directory=N
     return 'partial' if partial else 'done'
 
 
-def execute(device, queue, emit, capture=None, *, loop_count=1, skip_storage_ratio=None,
-            capital_donate_threshold=DEFAULT_DONATE_THRESHOLD):
+def execute(device, queue, emit, capture=None, *, loop_count=1):
     if loop_count is not None and loop_count < 1:
         raise ValueError('循环次数必须为正整数或无限循环')
     partial = False
@@ -359,9 +357,7 @@ def execute(device, queue, emit, capture=None, *, loop_count=1, skip_storage_rat
                     report('running', f'开始{TASKS[task]}')
                     try:
                         state, message, details = _perform(
-                            device, task, account, report, capture=capture,
-                            skip_storage_ratio=skip_storage_ratio,
-                            capital_donate_threshold=capital_donate_threshold, stats=stats,
+                            device, task, account, report, capture=capture, stats=stats,
                         )
                         report(state, message, details)
                     except Exception as error:

@@ -138,8 +138,9 @@ function viewMeta() {
     const online = isOnline(device);
     const hasAccounts = data.accounts.length > 0;
     const busyUi = loading || action || isDeviceBusyAction() || isAccountsDialogBusy();
-    const locked = !online || device.busy || busyUi || Boolean(fault);
-    const editLocked = locked || !hasAccounts;
+    const unavailable = !online || busyUi || Boolean(fault);
+    const locked = unavailable || device.busy;
+    const editLocked = unavailable || !hasAccounts;
     const emptyMessage = loading
         ? '正在读取账号…'
         : device.busy
@@ -195,12 +196,13 @@ function renderActiveView(force = false) {
     }
     if (!current) return;
     const accounts = current.data.accounts;
-    const {editLocked} = viewMeta();
+    const {editLocked, locked} = viewMeta();
     byId('view-config').hidden = activePage !== 'config';
     byId('view-special').hidden = activePage !== 'special';
     byId('view-run').hidden = activePage !== 'run';
     byId('view-history').hidden = activePage !== 'history';
 
+    const specialLocked = locked || !accounts.length || current.pending > 0;
     const drawerKind = activePage === 'config' ? route.drawer : null;
     if (!drawerKind || !accounts.length) hideDrawer();
 
@@ -209,9 +211,8 @@ function renderActiveView(force = false) {
         activePage,
         drawerKind || '',
         route.accountId ?? '',
-        route.runId ?? '',
         editLocked,
-        activePage === 'special' && current.pending > 0,
+        activePage === 'special' && specialLocked,
         accounts.length,
     ].join(':');
 
@@ -255,14 +256,15 @@ function renderActiveView(force = false) {
         if (accounts.length && !current.specialIds) {
             current.specialIds = new Set(accounts.filter(account => account.selected).map(account => account.id));
         }
-        renderSpecialView(accounts, current.specialIds || new Set(), editLocked || current.pending > 0,
+        renderSpecialView(accounts, current.specialIds || new Set(), specialLocked,
             ids => act('cwl-medals', ids));
     } else if (activePage === 'run') {
         renderRunView(current.action);
     } else if (activePage === 'history') {
         renderHistoryView(current.device, route.runId, {
             onSelectRun: runId => {
-                if (route.runId !== runId) {
+                // 历史页已同步详情，更新地址时无需在下一轮设备刷新中重载。
+                if (route.page === 'history' && route.runId !== runId) {
                     navigate({page: 'history', runId}, true);
                     route = parseHash();
                 }
@@ -296,6 +298,7 @@ function controls() {
     const count = accounts.filter(account => account.selected).length;
     const problem = firstIssue(accounts);
 
+    byId('config-next').hidden = !device.busy;
     byId('scan').disabled = locked || pending > 0;
     byId('open-accounts-editor').disabled = Boolean(device.busy) || busyUi || pending > 0;
     byId('config-table').hidden = !accounts.length;
@@ -450,11 +453,15 @@ async function refresh() {
             await select(devices.find(item => item.state === 'device') || devices[0]);
         } else if (!current.action && !current.pending && !current.loading) {
             const previous = current.device;
-            if (previous.run_id !== device.run_id || previous.busy !== device.busy
-                || (!current.fault && (current.data.config_version !== device.config_version || current.data.scan_state !== device.scan_state))) {
+            const runChanged = previous.run_id !== device.run_id || previous.busy !== device.busy;
+            const configChanged = current.data.config_version !== device.config_version
+                || current.data.scan_state !== device.scan_state;
+            // 仅运行状态变化时保留配置页正在输入的内容和批量编辑草稿。
+            if ((!current.fault && configChanged) || (runChanged && route.page !== 'config')) {
                 await select(device);
             } else {
                 current.device = device;
+                if (runChanged) observe(current);
             }
         }
     } catch (error) {
@@ -512,7 +519,8 @@ async function connect(raw, fromForm = false) {
 
 async function act(kind, accountIds) {
     const view = current;
-    if (!view || view.action || view.pending) return;
+    if (!view || view.action) return;
+    if (kind !== 'stop' && (view.device.busy || view.pending)) return;
     view.action = true;
     view.error = '';
     view.info = '';
@@ -535,8 +543,6 @@ async function act(kind, accountIds) {
                     scan_id: view.data.scan_id,
                     config_version: view.data.config_version,
                     loop_count: params.loop_count,
-                    skip_storage_ratio: params.skip_storage_ratio,
-                    capital_donate_threshold: params.capital_donate_threshold,
                 };
             }
             const result = await api(`${view.path}/${kind}`, 'POST', body);

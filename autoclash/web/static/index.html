@@ -82,6 +82,7 @@
                             <p class="page-sub">
                                 <span id="config-selected">已选 0 / 0</span>
                                 <span id="saved" role="status"></span>
+                                <span id="config-next" class="badge busy" hidden>修改将在下次启动时生效</span>
                             </p>
                         </div>
                         <div class="page-actions">
@@ -122,15 +123,6 @@
                                 <input type="number" id="loop-count" min="1" max="2147483647" step="1" value="1" aria-label="队列循环次数">
                                 <span>轮</span>
                                 <label class="param-check"><input type="checkbox" id="loop-infinite"><span>无限</span></label>
-                            </div>
-                            <div class="param" id="skip-ratio-control" title="金币、圣水、黑油储量比例均达到该百分比时跳过家乡进攻；留空表示不启用">
-                                <span>满仓跳过</span>
-                                <input type="number" id="skip-storage-ratio" min="1" max="100" step="1" placeholder="不限" aria-label="满仓跳过储量百分比">
-                                <span>%</span>
-                            </div>
-                            <div class="param" id="donate-threshold-control" title="每次都城进攻前，右上角都城币超过该值时先去都城宝库捐献；留空表示不捐献">
-                                <span>都城捐币</span>
-                                <input type="number" id="capital-donate-threshold" min="1" max="2147483647" step="1000" placeholder="不捐" aria-label="都城捐币阈值">
                             </div>
                             <label class="param" id="capture-control" title="运行或检测账号期间保存关键画面截图与 run.log">
                                 <input type="checkbox" id="save-screenshots">
@@ -236,63 +228,58 @@
                 <!-- 历史记录 -->
                 <section id="view-history" class="page" aria-labelledby="history-title" hidden>
                     <header class="page-head">
-                        <div class="page-title">
+                        <div class="heading">
                             <h1 id="history-title">历史记录</h1>
-                            <div class="path-row">
-                                <p class="page-sub path-full" id="records-root"></p>
-                                <div id="records-root-actions" class="path-actions" hidden>
-                                    <button type="button" id="records-copy-root" class="mini-btn">复制路径</button>
-                                    <button type="button" id="records-reveal-root" class="mini-btn">在 Finder 显示</button>
-                                </div>
+                            <span id="records-summary" class="muted"></span>
+                        </div>
+                        <details class="history-menu">
+                            <summary aria-label="历史记录操作" title="历史记录操作">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+                            </summary>
+                            <div>
+                                <button type="button" id="records-refresh">刷新记录</button>
+                                <button type="button" id="records-clear-all" class="danger-ghost" disabled>清空此设备全部截图</button>
                             </div>
-                        </div>
-                        <div class="page-actions">
-                            <button type="button" id="records-refresh">刷新</button>
-                            <button type="button" id="records-clear-all" class="danger-ghost">清空全部截图</button>
-                        </div>
+                        </details>
                     </header>
 
                     <div id="records-empty" class="panel placeholder" hidden></div>
 
-                    <div id="records-body" class="history-layout" hidden>
-                        <section class="panel records-list-panel">
-                            <div class="list-head">
-                                <div class="segmented segmented-sm" role="group" aria-label="筛选运行记录">
-                                    <button type="button" id="records-filter-all" class="seg-btn" aria-pressed="true">全部</button>
-                                    <button type="button" id="records-filter-captures" class="seg-btn" aria-pressed="false">含截图</button>
-                                </div>
-                                <span id="records-summary" class="muted"></span>
+                    <div id="records-body" class="panel history-layout" hidden>
+                        <section class="records-list-panel">
+                            <div class="segmented" role="group" aria-label="筛选运行记录">
+                                <button type="button" id="records-filter-all" class="seg-btn" aria-pressed="true">全部 <span id="records-count"></span></button>
+                                <button type="button" id="records-filter-captures" class="seg-btn" aria-pressed="false">含截图 <span id="records-capture-count"></span></button>
                             </div>
                             <div id="records-list" class="records-list" role="listbox" aria-label="运行记录列表"></div>
                         </section>
 
-                        <section class="panel records-detail-panel">
-                            <div id="records-detail-empty" class="placeholder">请选择左侧一条运行记录。</div>
+                        <section class="records-detail-panel">
+                            <div id="records-detail-empty" class="placeholder" hidden>当前设备暂无截图</div>
                             <div id="records-detail" hidden>
                                 <div class="detail-head">
-                                    <div class="detail-title">
-                                        <div class="heading">
-                                            <h2 id="rec-title"></h2>
-                                            <span id="rec-badge" class="badge"></span>
-                                        </div>
-                                        <p id="rec-meta" class="muted"></p>
-                                        <div id="rec-dir-row" class="path-row" hidden>
-                                            <p id="rec-dir-path" class="muted rec-path path-full"></p>
-                                            <div class="path-actions">
-                                                <button type="button" id="rec-copy-dir" class="mini-btn">复制路径</button>
-                                                <button type="button" id="rec-reveal-dir" class="mini-btn">在 Finder 显示</button>
-                                            </div>
-                                        </div>
+                                    <div class="heading">
+                                        <h2 id="rec-title"></h2>
+                                        <span id="rec-badge" class="badge"></span>
+                                        <code id="rec-id"></code>
                                     </div>
-                                    <div class="detail-actions">
-                                        <button type="button" id="rec-download-log" class="mini-btn">下载 .log</button>
-                                        <button type="button" id="rec-delete-dir" class="mini-btn danger-ghost" hidden>删除截图目录</button>
-                                    </div>
+                                    <p id="rec-meta" class="muted"></p>
                                 </div>
-                                <div class="tabs" role="tablist" aria-label="记录详情">
-                                    <button type="button" id="rec-tab-overview" class="tab" role="tab">概览</button>
-                                    <button type="button" id="rec-tab-images" class="tab" role="tab">截图</button>
-                                    <button type="button" id="rec-tab-log" class="tab" role="tab">日志</button>
+                                <div class="detail-bar">
+                                    <div class="tabs" role="tablist" aria-label="记录详情">
+                                        <button type="button" id="rec-tab-overview" class="tab" role="tab">概览</button>
+                                        <button type="button" id="rec-tab-images" class="tab" role="tab">截图 <span id="rec-image-count"></span></button>
+                                        <button type="button" id="rec-tab-log" class="tab" role="tab">日志</button>
+                                    </div>
+                                    <div id="rec-image-actions" role="group" aria-label="截图操作" hidden>
+                                        <button type="button" id="rec-reveal-dir" class="plain">在 Finder 中显示</button>
+                                        <button type="button" id="rec-copy-dir" class="plain">复制截图路径</button>
+                                        <button type="button" id="rec-delete-dir" class="plain">清空本次截图</button>
+                                    </div>
+                                    <div id="rec-log-actions" hidden>
+                                        <button type="button" id="rec-copy-log" class="plain">复制日志</button>
+                                        <button type="button" id="rec-download-log" class="plain">下载 .log</button>
+                                    </div>
                                 </div>
 
                                 <div id="rec-overview-pane">
@@ -312,10 +299,7 @@
                                 </div>
 
                                 <div id="rec-log-pane" hidden>
-                                    <div class="pane-line pane-tools">
-                                        <button type="button" id="rec-copy-log" class="mini-btn">复制日志</button>
-                                    </div>
-                                    <pre id="rec-log-text" class="text-log text-log-tall"></pre>
+                                    <pre id="rec-log-text" class="text-log"></pre>
                                 </div>
                             </div>
                         </section>
@@ -398,6 +382,7 @@
             <section>
                 <h3>运行任务</h3>
                 <ul id="details-tasks" class="details-tasks"></ul>
+                <dl id="details-thresholds" class="details-values"></dl>
             </section>
             <section>
                 <h3>家乡进攻策略</h3>

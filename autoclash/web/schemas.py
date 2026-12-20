@@ -31,6 +31,8 @@ class Changes(StrictModel):
     sell: bool = False
     buy: bool = False
     capital: bool = False
+    skip_storage_ratio: Optional[Percent] = None
+    capital_donate_threshold: Optional[Positive] = None
     home: Home = Field(default_factory=Home)
 
     @model_validator(mode='after')
@@ -69,8 +71,6 @@ class CwlMedalsStart(AccountSelection):
 
 class Start(AccountSelection):
     loop_count: Optional[Positive] = 1
-    skip_storage_ratio: Optional[Percent] = None
-    capital_donate_threshold: Optional[Positive] = None
 
 
 class Connect(StrictModel):

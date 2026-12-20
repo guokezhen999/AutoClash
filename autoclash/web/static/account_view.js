@@ -1,7 +1,7 @@
 import {byId, checkbox, element} from './api.js';
 import {accountName, accountSubtitle} from './account_names.js';
 import {setDrawerHeader, showDrawer} from './drawer.js';
-import {HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_HINTS, WALL_HINT, accountIssue, getField, makeChange} from './state.js';
+import {ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_HINTS, WALL_HINT, accountIssue, getField, makeChange} from './state.js';
 
 let latestAccounts = [];
 let latestAccountId = null;
@@ -22,6 +22,40 @@ function initAccountView() {
             latestContext?.onSelectAccount(latestAccounts[idx + 1].id);
         }
     };
+}
+
+function makeNumberGrid(keys, values, locked, save) {
+    const grid = element('div', null, 'field-grid');
+    for (const key of keys) {
+        const meta = NUMBERS[key];
+        const lockedByRestart = key === 'battles' && values.restart_after_deploy;
+        const box = element('div', null, 'field-box');
+        const label = element('label', meta.label, 'field-label');
+        const input = element('input');
+        input.type = 'number';
+        input.min = meta.min;
+        input.max = meta.max ?? MAX_INT;
+        input.step = 1;
+        input.required = meta.required;
+        input.placeholder = meta.placeholder ?? '';
+        input.disabled = locked || lockedByRestart;
+        input.value = values[key] ?? '';
+        input.onchange = () => {
+            if (!input.reportValidity()) {
+                input.value = values[key] ?? '';
+                return;
+            }
+            save({[key]: input.value === '' ? null : input.valueAsNumber});
+        };
+        label.append(input);
+        const hint = lockedByRestart
+            ? '已开启「进攻后重进」，运行时强制只进攻 1 场'
+            : meta.hint;
+        box.append(label);
+        if (hint) box.append(element('small', hint, 'muted'));
+        grid.append(box);
+    }
+    return grid;
 }
 
 function renderDetail(account, locked) {
@@ -58,10 +92,10 @@ function renderDetail(account, locked) {
     const selBanner = element('label', null, `selected-banner${account.selected ? ' is-on' : ''}`);
     const selInfo = element('div');
     selInfo.append(
-        element('span', '参与本轮运行', 'switch-row-label'),
+        element('span', '参与下次运行', 'switch-row-label'),
         element('span', '开启后点击「启动任务」将依次执行已勾选任务', 'switch-row-sub'),
     );
-    const selInput = checkbox(`参与本轮运行 ${name}`, account.selected, value => {
+    const selInput = checkbox(`参与下次运行 ${name}`, account.selected, value => {
         saveAccount({selected: value});
     });
     selInput.disabled = locked;
@@ -84,7 +118,7 @@ function renderDetail(account, locked) {
         grid.append(card);
     }
 
-    taskCard.append(taskHead, selBanner, grid);
+    taskCard.append(taskHead, selBanner, grid, makeNumberGrid(ACCOUNT_THRESHOLDS, account, locked, saveAccount));
 
     // Card 2: Home attack strategy
     const homeEnabled = account.home.enabled;
@@ -97,37 +131,10 @@ function renderDetail(account, locked) {
     );
     strategyHead.append(strategyHeadText);
 
-    const strategyGrid = element('div', null, 'field-grid');
-    const restartOn = Boolean(account.home.restart_after_deploy);
-    for (const key of ['battles', 'max_skips', 'wall_threshold', 'wall_spend_percent']) {
-        const meta = NUMBERS[key];
-        const lockedByRestart = key === 'battles' && restartOn;
-        const box = element('div', null, 'field-box');
-        const label = element('label', meta.label, 'field-label');
-        const input = element('input');
-        input.type = 'number';
-        input.min = meta.min;
-        input.max = meta.max ?? MAX_INT;
-        input.step = 1;
-        input.required = meta.required;
-        input.placeholder = meta.placeholder ?? '';
-        input.disabled = locked || lockedByRestart;
-        input.value = account.home[key] ?? '';
-        input.onchange = () => {
-            if (!input.reportValidity()) {
-                input.value = account.home[key] ?? '';
-                return;
-            }
-            saveAccount({home: {[key]: input.value === '' ? null : input.valueAsNumber}});
-        };
-        label.append(input);
-        const hint = lockedByRestart
-            ? '已开启「进攻后重进」，运行时强制只进攻 1 场'
-            : meta.hint;
-        box.append(label);
-        if (hint) box.append(element('small', hint, 'muted'));
-        strategyGrid.append(box);
-    }
+    const strategyGrid = makeNumberGrid(
+        ['battles', 'max_skips', 'wall_threshold', 'wall_spend_percent'],
+        account.home, locked, home => saveAccount({home}),
+    );
 
     const switches = element('div', null, 'switch-stack');
     for (const {key, label, sub} of HOME_SWITCH_DEFS) {

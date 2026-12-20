@@ -28,7 +28,16 @@ export const RUN_STATES = {
     interrupted: '已中断',
     cancelled: '已取消',
 };
+export const ACCOUNT_THRESHOLDS = ['skip_storage_ratio', 'capital_donate_threshold'];
 export const NUMBERS = {
+    skip_storage_ratio: {
+        label: '满仓跳过 (%)', min: 1, max: 100, required: false, placeholder: '关闭',
+        hint: '金币、圣水和黑油均达到该比例时，跳过剩余家乡进攻。',
+    },
+    capital_donate_threshold: {
+        label: '都城捐币阈值', min: 1, required: false, placeholder: '不捐',
+        hint: '都城币超过该值时，先捐币再进攻。留空不捐。',
+    },
     battles: {label: '目标场数', min: 1, required: true, hint: '本轮至少完成的有效进攻场数'},
     max_skips: {label: '每场最大换人', min: 0, required: true, hint: '为 0 时只看首个对手；未达标则结束该账号本轮家乡进攻'},
     wall_threshold: {label: '城墙升级阈值 (%)', min: 1, max: 100, required: false, placeholder: '留空关闭'},

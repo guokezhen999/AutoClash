@@ -1,10 +1,7 @@
 import {api, byId} from './api.js';
 import {MAX_INT} from './state.js';
 
-const DEFAULT_DONATE_THRESHOLD = '25000';
 const loopConfigBySerial = new Map();
-const skipRatioBySerial = new Map();
-const donateThresholdBySerial = new Map();
 let ctx = null;
 let togglingScreenshots = false;
 
@@ -13,72 +10,6 @@ function getLoopConfig(serial) {
         loopConfigBySerial.set(serial, {count: '1', infinite: false});
     }
     return loopConfigBySerial.get(serial);
-}
-
-function getSkipRatio(serial) {
-    if (!skipRatioBySerial.has(serial)) {
-        let saved = '';
-        try {
-            saved = window.localStorage.getItem(`autoclash:skipRatio:${serial}`) || '';
-        } catch {
-            saved = '';
-        }
-        skipRatioBySerial.set(serial, saved);
-    }
-    return skipRatioBySerial.get(serial);
-}
-
-function setSkipRatio(serial, value) {
-    skipRatioBySerial.set(serial, value);
-    try {
-        if (value) window.localStorage.setItem(`autoclash:skipRatio:${serial}`, value);
-        else window.localStorage.removeItem(`autoclash:skipRatio:${serial}`);
-    } catch {
-        // Ignore storage quota / privacy mode errors
-    }
-}
-
-function parseSkipRatio(raw) {
-    const text = String(raw ?? '').trim();
-    if (!text) return {ok: true, value: null};
-    const parsed = Number(text);
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
-        return {ok: false, error: '满仓跳过比例需为 1 ~ 100 的整数，或留空表示不启用'};
-    }
-    return {ok: true, value: parsed};
-}
-
-function getDonateThreshold(serial) {
-    if (!donateThresholdBySerial.has(serial)) {
-        let saved = DEFAULT_DONATE_THRESHOLD;
-        try {
-            const stored = window.localStorage.getItem(`autoclash:donateThreshold:${serial}`);
-            if (stored !== null) saved = stored;
-        } catch {
-            saved = DEFAULT_DONATE_THRESHOLD;
-        }
-        donateThresholdBySerial.set(serial, saved);
-    }
-    return donateThresholdBySerial.get(serial);
-}
-
-function setDonateThreshold(serial, value) {
-    donateThresholdBySerial.set(serial, value);
-    try {
-        window.localStorage.setItem(`autoclash:donateThreshold:${serial}`, value);
-    } catch {
-        // Ignore storage quota / privacy mode errors
-    }
-}
-
-function parseDonateThreshold(raw) {
-    const text = String(raw ?? '').trim();
-    if (!text) return {ok: true, value: null};
-    const parsed = Number(text);
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_INT) {
-        return {ok: false, error: `都城捐币阈值需为 1 ~ ${MAX_INT} 的整数，或留空表示不启用`};
-    }
-    return {ok: true, value: parsed};
 }
 
 function parseLoopCount(cfg) {
@@ -94,21 +25,12 @@ function parseLoopCount(cfg) {
 export function launchParams(serial) {
     const loop = parseLoopCount(getLoopConfig(serial));
     if (!loop.ok) return {ok: false, error: loop.error};
-    const skip = parseSkipRatio(getSkipRatio(serial));
-    if (!skip.ok) return {ok: false, error: skip.error};
-    const donate = parseDonateThreshold(getDonateThreshold(serial));
-    if (!donate.ok) return {ok: false, error: donate.error};
-    return {
-        ok: true,
-        loop_count: loop.value,
-        skip_storage_ratio: skip.value,
-        capital_donate_threshold: donate.value,
-    };
+    return {ok: true, loop_count: loop.value};
 }
 
 async function toggleScreenshots(enabled) {
     const view = ctx.current();
-    if (!view || togglingScreenshots || view.device.busy || view.action) return;
+    if (!view || togglingScreenshots || view.action) return;
     togglingScreenshots = true;
     ctx.bump();
     view.error = '';
@@ -118,7 +40,7 @@ async function toggleScreenshots(enabled) {
         const result = await api(`${view.path}/screenshots`, 'PATCH', {save_screenshots: enabled});
         view.device.save_screenshots = result.save_screenshots;
         ctx.syncListedDevice(view.device.serial, {save_screenshots: result.save_screenshots});
-        view.info = result.save_screenshots ? '已开启「保留截图」，下次运行将保存截图与文本日志' : '已关闭「保留截图」';
+        view.info = view.device.busy ? '' : result.save_screenshots ? '已开启「保留截图」，下次运行将保存截图与文本日志' : '已关闭「保留截图」';
     } catch (error) {
         if (ctx.current() === view) view.error = error.message;
     } finally {
@@ -156,63 +78,13 @@ export function initLaunchBar(context) {
     };
     byId('loop-infinite').onchange = event => {
         const view = ctx.current();
-        if (!view || view.device.busy || view.action) return;
+        if (!view || view.action) return;
         const cfg = getLoopConfig(view.device.serial);
         cfg.infinite = Boolean(event.target.checked);
         view.error = '';
-        view.info = cfg.infinite
+        view.info = view.device.busy ? '' : cfg.infinite
             ? '已开启「无限循环」，启动后将持续循环执行已选账号队列直至手动停止'
             : `已关闭「无限循环」，将执行 ${cfg.count || 1} 轮账号队列`;
-        ctx.refreshUi();
-    };
-
-    byId('skip-storage-ratio').oninput = event => {
-        const view = ctx.current();
-        if (!view) return;
-        const raw = event.target.value;
-        setSkipRatio(view.device.serial, raw);
-        byId('skip-ratio-control').classList.toggle('is-on', parseSkipRatio(raw).value != null);
-    };
-    byId('skip-storage-ratio').onchange = event => {
-        const view = ctx.current();
-        if (!view) return;
-        const raw = event.target.value.trim();
-        const parsed = parseSkipRatio(raw);
-        if (!parsed.ok) {
-            setSkipRatio(view.device.serial, raw);
-            view.error = parsed.error;
-        } else {
-            setSkipRatio(view.device.serial, parsed.value == null ? '' : String(parsed.value));
-            view.error = '';
-            view.info = parsed.value == null
-                ? '已关闭「满仓跳过」，家乡任务将正常进攻'
-                : `已开启「满仓跳过」：金币、圣水、黑油储量均 ≥ ${parsed.value}% 时跳过家乡进攻`;
-        }
-        ctx.refreshUi();
-    };
-
-    byId('capital-donate-threshold').oninput = event => {
-        const view = ctx.current();
-        if (!view) return;
-        const raw = event.target.value;
-        setDonateThreshold(view.device.serial, raw);
-        byId('donate-threshold-control').classList.toggle('is-on', parseDonateThreshold(raw).value != null);
-    };
-    byId('capital-donate-threshold').onchange = event => {
-        const view = ctx.current();
-        if (!view) return;
-        const raw = event.target.value.trim();
-        const parsed = parseDonateThreshold(raw);
-        if (!parsed.ok) {
-            setDonateThreshold(view.device.serial, raw);
-            view.error = parsed.error;
-        } else {
-            setDonateThreshold(view.device.serial, parsed.value == null ? '' : String(parsed.value));
-            view.error = '';
-            view.info = parsed.value == null
-                ? '已关闭「都城捐币」，都城任务将直接进攻'
-                : `已开启「都城捐币」：都城币 > ${parsed.value} 时进攻前先去都城宝库捐献`;
-        }
         ctx.refreshUi();
     };
 
@@ -234,11 +106,10 @@ export function syncLaunchLive(live) {
 export function syncLaunchBar({device, locked, busyUi, hasAccounts, pending, count, problem, action, live}) {
     const busy = Boolean(device.busy);
     byId('launch-bar').classList.toggle('is-busy', busy);
-    byId('launch-params').hidden = busy;
     byId('launch-busy').hidden = !busy;
     syncLaunchLive(live);
 
-    const paramLocked = busy || busyUi;
+    const paramLocked = busyUi;
     const saveShot = byId('save-screenshots');
     saveShot.checked = Boolean(device.save_screenshots);
     saveShot.disabled = paramLocked || togglingScreenshots;
@@ -252,20 +123,8 @@ export function syncLaunchBar({device, locked, busyUi, hasAccounts, pending, cou
     byId('loop-infinite').disabled = paramLocked;
     byId('loop-control').classList.toggle('is-on', loopCfg.infinite || Number(loopCfg.count) > 1);
 
-    const skipRaw = getSkipRatio(device.serial);
-    const skipInput = byId('skip-storage-ratio');
-    if (document.activeElement !== skipInput) skipInput.value = skipRaw;
-    skipInput.disabled = paramLocked;
-    byId('skip-ratio-control').classList.toggle('is-on', parseSkipRatio(skipRaw).value != null);
-
-    const donateRaw = getDonateThreshold(device.serial);
-    const donateInput = byId('capital-donate-threshold');
-    if (document.activeElement !== donateInput) donateInput.value = donateRaw;
-    donateInput.disabled = paramLocked;
-    byId('donate-threshold-control').classList.toggle('is-on', parseDonateThreshold(donateRaw).value != null);
-
     byId('start').hidden = busy;
-    byId('start').disabled = locked || !hasAccounts || pending > 0 || !count || Boolean(problem);
+    byId('start').disabled = locked || togglingScreenshots || !hasAccounts || pending > 0 || !count || Boolean(problem);
     byId('stop').hidden = !busy;
     byId('stop').disabled = action;
 

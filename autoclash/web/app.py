@@ -104,7 +104,7 @@ async def _devices():
 
 def _idle(serial):
     if serial in app.state.manager.active:
-        raise Conflict('设备正在运行，不能重复启动或修改配置')
+        raise Conflict('设备正在运行，请等待当前任务结束后再执行此操作')
 
 
 def _safe_name(name):
@@ -278,7 +278,6 @@ async def set_resolution(serial: str, body: Resolution):
 
 @app.patch('/api/devices/{serial}/screenshots')
 async def set_screenshots(serial: str, body: SaveScreenshots):
-    _idle(serial)
     return app.state.store.set_save_screenshots(serial, body.save_screenshots)
 
 
@@ -351,7 +350,7 @@ async def accounts(serial: str):
 
 @app.patch('/api/devices/{serial}/accounts')
 async def patch(serial: str, body: Patch):
-    _idle(serial)
+    # Store.create 已固定本次任务队列及配置快照，这里只更新后续启动使用的账号设置。
     return app.state.store.patch(serial, body)
 
 

@@ -46,7 +46,9 @@ def _format_log_line(timestamp, account_name, task, state, message):
 def _account(row):
     return dict(id=row['id'], name=row['display_name'], village=row['village'], town_hall=row['town_hall'],
                 selected=bool(row['selected']), sell=bool(row['sell']), buy=bool(row['buy']),
-                capital=bool(row['capital']), home=dict(enabled=bool(row['home_enabled']),
+                capital=bool(row['capital']), skip_storage_ratio=row['skip_storage_ratio'],
+                capital_donate_threshold=row['capital_donate_threshold'],
+                home=dict(enabled=bool(row['home_enabled']),
                 battles=row['battles'], max_skips=row['max_skips'], gold=row['gold'], elixir=row['elixir'],
                 dark_elixir=row['dark_elixir'], event_rewards=bool(row['event_rewards']),
                 wall_threshold=row['wall_threshold'], wall_spend_percent=row['wall_spend_percent'],
@@ -69,6 +71,7 @@ class Store:
                 id INTEGER PRIMARY KEY, serial TEXT, display_name TEXT, village TEXT, town_hall INTEGER,
                 scan_id TEXT, position INTEGER, selected INTEGER DEFAULT 0, sell INTEGER DEFAULT 0,
                 buy INTEGER DEFAULT 0, capital INTEGER DEFAULT 0, home_enabled INTEGER DEFAULT 0,
+                skip_storage_ratio INTEGER, capital_donate_threshold INTEGER DEFAULT 25000,
                 battles INTEGER DEFAULT 1, max_skips INTEGER DEFAULT 0, gold INTEGER, elixir INTEGER,
                 dark_elixir INTEGER, event_rewards INTEGER DEFAULT 0,
                 wall_threshold INTEGER, wall_spend_percent INTEGER NOT NULL DEFAULT 20,
@@ -115,6 +118,15 @@ class Store:
                 self.db.execute('ALTER TABLE runs ADD COLUMN skip_storage_ratio INTEGER')
             if 'capital_donate_threshold' not in run_columns:
                 self.db.execute('ALTER TABLE runs ADD COLUMN capital_donate_threshold INTEGER')
+            # 旧版按设备保存运行阈值。沿用最近一次普通任务的设置，NULL 表示已关闭。
+            for field, default in (('skip_storage_ratio', 'NULL'), ('capital_donate_threshold', '25000')):
+                if field in account_columns:
+                    continue
+                self.db.execute(f'ALTER TABLE accounts ADD COLUMN {field} INTEGER DEFAULT {default}')
+                self.db.execute(f'''UPDATE accounts SET {field}=(
+                    SELECT {field} FROM runs WHERE serial=accounts.serial AND kind='run'
+                    ORDER BY started_at DESC LIMIT 1)
+                    WHERE EXISTS (SELECT 1 FROM runs WHERE serial=accounts.serial AND kind='run')''')
             if 'resources' not in run_account_columns:
                 self.db.execute('ALTER TABLE run_accounts ADD COLUMN resources TEXT')
             if 'home_attacks' not in run_account_columns:
@@ -256,8 +268,9 @@ class Store:
                 self.db.execute('''INSERT INTO accounts(
                         serial,display_name,village,town_hall,scan_id,position,selected,sell,buy,capital,
                         home_enabled,battles,max_skips,gold,elixir,dark_elixir,event_rewards,
-                        request_reinforcements,restart_after_deploy,wall_threshold,wall_spend_percent)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        request_reinforcements,restart_after_deploy,wall_threshold,wall_spend_percent,
+                        skip_storage_ratio,capital_donate_threshold)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(serial,display_name) DO UPDATE SET
                         selected=excluded.selected,sell=excluded.sell,buy=excluded.buy,capital=excluded.capital,
                         home_enabled=excluded.home_enabled,battles=excluded.battles,max_skips=excluded.max_skips,
@@ -265,12 +278,15 @@ class Store:
                         event_rewards=excluded.event_rewards,
                         request_reinforcements=excluded.request_reinforcements,
                         wall_threshold=excluded.wall_threshold,wall_spend_percent=excluded.wall_spend_percent,
+                        skip_storage_ratio=excluded.skip_storage_ratio,
+                        capital_donate_threshold=excluded.capital_donate_threshold,
                         restart_after_deploy=excluded.restart_after_deploy''', (
                     target_serial, row['display_name'], row['village'], row['town_hall'], scan_id, row['position'],
                     row['selected'], row['sell'], row['buy'], row['capital'], row['home_enabled'], row['battles'],
                     row['max_skips'], row['gold'], row['elixir'], row['dark_elixir'], row['event_rewards'],
                     row['request_reinforcements'], row['restart_after_deploy'],
-                    row['wall_threshold'], row['wall_spend_percent']))
+                    row['wall_threshold'], row['wall_spend_percent'],
+                    row['skip_storage_ratio'], row['capital_donate_threshold']))
             return dict(source_serial=source_serial, target_serial=target_serial, total=len(rows), matched=matched,
                         needs_scan=False)
 
@@ -401,7 +417,6 @@ class Store:
         kind = 'scan'
         queue = []
         loop_count = 1
-        skip_storage_ratio = capital_donate_threshold = None
         if isinstance(start, CwlMedalsStart):
             kind = 'cwl_medals'
             ids = set(start.account_ids)
@@ -414,8 +429,6 @@ class Store:
         elif start:
             kind = 'run'
             loop_count = start.loop_count
-            skip_storage_ratio = start.skip_storage_ratio
-            capital_donate_threshold = start.capital_donate_threshold
             queue = [
                 dict(account, home=dict(account['home'], battles=1))
                 if account['home'].get('restart_after_deploy') else account
@@ -429,9 +442,9 @@ class Store:
             capture_path.mkdir(parents=True, exist_ok=True)
         with self.db:
             self.db.execute(
-                '''INSERT INTO runs(run_id,serial,kind,status,config_version,started_at,ended_at,reason,capture_dir,skip_storage_ratio,capital_donate_threshold)
-                   VALUES (?,?,?,?,?,?,NULL,NULL,?,?,?)''',
-                (run_id, serial, kind, 'running', data['config_version'], _now(), capture_dir, skip_storage_ratio, capital_donate_threshold),
+                '''INSERT INTO runs(run_id,serial,kind,status,config_version,started_at,capture_dir)
+                   VALUES (?,?,?,?,?,?,?)''',
+                (run_id, serial, kind, 'running', data['config_version'], _now(), capture_dir),
             )
             for account in queue:
                 ordinal = account['ordinal']
@@ -450,10 +463,6 @@ class Store:
                     tags.append('无限循环')
                 elif loop_count > 1:
                     tags.append(f'共 {loop_count} 轮')
-                if skip_storage_ratio is not None:
-                    tags.append(f'资源均 ≥ {skip_storage_ratio}% 跳过家乡进攻')
-                if capital_donate_threshold is not None:
-                    tags.append(f'都城币 > {capital_donate_threshold} 先捐币')
                 suffix = f'（{"，".join(tags)}）' if tags else ''
                 start_message = f'准备执行 {len(queue)} 个账号{suffix}'
             else:
@@ -465,8 +474,6 @@ class Store:
                      if kind == 'cwl_medals' else None)
         return dict(run_id=run_id, kind=kind, serial=serial, queue=queue, account_directory=directory,
                     loop_count=loop_count,
-                    skip_storage_ratio=skip_storage_ratio,
-                    capital_donate_threshold=capital_donate_threshold,
                     resolution=list(resolution) if resolution else None,
                     capture_dir=capture_dir,
                     capture_path=str(capture_path) if capture_path else None)
@@ -576,7 +583,10 @@ class Store:
         run['accounts'] = []
         for row in rows:
             item = dict(row, tasks=[])
-            item['village'] = json.loads(item.pop('config_snapshot') or '{}').get('village')
+            snapshot = json.loads(item.pop('config_snapshot') or '{}')
+            item['village'] = snapshot.get('village')
+            for field in ('skip_storage_ratio', 'capital_donate_threshold'):
+                item[field] = snapshot.get(field, run[field])
             item['resources'] = json.loads(item['resources']) if item['resources'] else None
             item['home_attacks'] = item['home_attacks'] or 0
             item['capital_attacks'] = item['capital_attacks'] or 0

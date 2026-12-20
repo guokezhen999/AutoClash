@@ -103,7 +103,7 @@ function buildAttacksCell(item) {
     return cell;
 }
 
-function buildRow(item, kind, threshold) {
+function buildRow(item, kind) {
     const row = element('tr');
     row.dataset.ordinal = String(item.ordinal);
     if (item.status === 'running') row.classList.add('is-running');
@@ -128,11 +128,15 @@ function buildRow(item, kind, threshold) {
 
     const byTask = new Map((item.tasks || []).map(task => [task.task, task]));
     for (const key of TASK_KEYS) {
-        row.append(buildTaskCell(byTask.get(key)));
+        const cell = buildTaskCell(byTask.get(key));
+        if (key === 'capital' && byTask.has(key)) {
+            cell.title = item.capital_donate_threshold == null ? '不捐币' : `都城币超过 ${item.capital_donate_threshold} 时捐献`;
+        }
+        row.append(cell);
     }
 
     const resCell = element('td', null, 'col-rt-res');
-    resCell.append(buildResourceBars(item.resources, threshold));
+    resCell.append(buildResourceBars(item.resources, item.skip_storage_ratio));
     row.append(resCell);
 
     row.append(buildAttacksCell(item));
@@ -163,9 +167,8 @@ export function renderRunTable(headEl, tbodyEl, run) {
     }
     headEl.append(headerRow);
 
-    const threshold = run.skip_storage_ratio;
     for (const item of run.accounts) {
-        tbodyEl.append(buildRow(item, run.kind, threshold));
+        tbodyEl.append(buildRow(item, run.kind));
     }
 }
 
@@ -173,7 +176,7 @@ export function updateRunRow(tbodyEl, item, run) {
     if (!tbodyEl || !item || !run) return;
     const existing = tbodyEl.querySelector(`tr[data-ordinal="${item.ordinal}"]`);
     if (!existing) return;
-    existing.replaceWith(buildRow(item, run.kind, run.skip_storage_ratio));
+    existing.replaceWith(buildRow(item, run.kind));
 }
 
 export function renderTotalsChips(container, totals, run) {

@@ -45,7 +45,7 @@ function openDetails(account) {
     byId('details-name').textContent = accountName(account);
     byId('details-sub').textContent = accountSubtitle(account);
     const status = byId('details-selected');
-    status.textContent = selected ? '参与本轮运行' : '未参与本轮运行';
+    status.textContent = selected ? '参与下次运行' : '未参与下次运行';
     status.classList.toggle('online', selected);
 
     const issue = accountIssue(account);
@@ -60,9 +60,15 @@ function openDetails(account) {
         tasks.append(task);
     }
 
+    byId('details-thresholds').replaceChildren(
+        detailValue('满仓跳过', account.skip_storage_ratio == null ? '关闭' : `${account.skip_storage_ratio}%`),
+        detailValue('都城捐币', account.capital_donate_threshold == null
+            ? '不捐' : `超过 ${account.capital_donate_threshold.toLocaleString('zh-CN')}`),
+    );
+
     const hints = [];
     if (!home.enabled) hints.push('家乡任务已关闭，以下为预设配置。');
-    if (home.enabled && home.restart_after_deploy) hints.push('已开启「进攻后重进」，本轮只进攻 1 场。');
+    if (home.enabled && home.restart_after_deploy) hints.push('已开启「进攻后重进」，每轮只进攻 1 场。');
     byId('details-hint').textContent = hints.join('');
     byId('details-hint').hidden = !hints.length;
     byId('details-strategy').replaceChildren(

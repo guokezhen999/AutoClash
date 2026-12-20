@@ -1,14 +1,14 @@
 import {byId, checkbox, element} from './api.js';
 import {accountLabel, accountName} from './account_names.js';
 import {setDrawerHeader, showDrawer} from './drawer.js';
-import {HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_SHORT, WALL_HINT, getField} from './state.js';
+import {ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_SHORT, WALL_HINT, getField} from './state.js';
 
 const SWITCH_DEFS = [
     {key: 'sell', label: '出售', sub: '魔法物品出售'},
     {key: 'buy', label: '购买', sub: '魔法物品购买'},
     {key: 'capital', label: '都城', sub: '都城突袭进攻'},
     {key: 'home', label: '家乡', sub: '家乡资源搜索进攻'},
-    {key: 'selected', label: '参与本轮运行', sub: '批量更新账号运行勾选'},
+    {key: 'selected', label: '参与下次运行', sub: '批量更新账号运行勾选'},
 ];
 
 let draft = null;
@@ -25,7 +25,10 @@ export function prefillBatchFromAccount(account) {
 function loadDraft(account) {
     draft = {
         switches: Object.fromEntries([...SWITCH_DEFS, ...HOME_SWITCH_DEFS].map(({key}) => [key, getField(account, key)])),
-        numbers: Object.fromEntries(Object.keys(NUMBERS).map(key => [key, String(account.home[key] ?? '')])),
+        numbers: Object.fromEntries(Object.keys(NUMBERS).map(key => {
+            const source = ACCOUNT_THRESHOLDS.includes(key) ? account : account.home;
+            return [key, String(source[key] ?? '')];
+        })),
     };
     setDrawerHeader('批量编辑', `配置来源 · ${accountName(account)}`);
 }
@@ -33,11 +36,13 @@ function loadDraft(account) {
 function buildPayload() {
     const {selected, sell, buy, capital, home: enabled} = draft.switches;
     const home = {enabled};
+    const changes = {selected, sell, buy, capital, home};
     for (const {key} of HOME_SWITCH_DEFS) home[key] = draft.switches[key];
     for (const [key, meta] of Object.entries(NUMBERS)) {
+        const target = ACCOUNT_THRESHOLDS.includes(key) ? changes : home;
         const value = draft.numbers[key];
         if (value === '' && !meta.required) {
-            home[key] = null;
+            target[key] = null;
             continue;
         }
         const parsed = Number(value);
@@ -45,9 +50,9 @@ function buildPayload() {
         if (value === '' || !Number.isInteger(parsed) || parsed < meta.min || parsed > max) {
             return {error: `${meta.label}需为 ${meta.min} ~ ${max} 的整数`};
         }
-        home[key] = parsed;
+        target[key] = parsed;
     }
-    return {changes: {selected, sell, buy, capital, home}};
+    return {changes};
 }
 
 function updatePreview() {
@@ -65,7 +70,7 @@ function updatePreview() {
     const {error} = buildPayload();
     const preview = byId('batch-preview');
     const applyBtn = byId('batch-apply');
-    preview.textContent = error || (count ? '将覆盖运行勾选、任务开关和进攻配置。' : '请先勾选目标账号。');
+    preview.textContent = error || (count ? '将覆盖运行勾选、任务开关、满仓跳过、都城捐币和进攻配置。' : '请先勾选目标账号。');
     applyBtn.textContent = count ? `应用到 ${count} 个账号` : '应用到已选账号';
     applyBtn.disabled = locked || !count || Boolean(error);
 }
@@ -159,6 +164,7 @@ function makeNumberGrid(keys, locked) {
         };
         label.append(input);
         box.append(label);
+        if (meta.hint) box.append(element('small', meta.hint, 'muted'));
         grid.append(box);
     }
     return grid;
@@ -194,7 +200,7 @@ function renderFormSections(locked) {
     taskHead.append(taskHeadText, taskActions);
 
     const switchList = makeSwitchList(SWITCH_DEFS, locked);
-    taskCard.append(taskHead, switchList);
+    taskCard.append(taskHead, switchList, makeNumberGrid(ACCOUNT_THRESHOLDS, locked));
 
     // Card 2: Home attack strategy
     const strategyCard = element('section', null, 'form-card');

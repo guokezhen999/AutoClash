@@ -15,15 +15,18 @@ let detailTab = 'overview'; // 'overview' | 'images' | 'log'
 let selectedRunId = null;
 let currentFiles = [];
 let currentDirName = null;
-let currentCapturesRoot = '';
 let currentLogText = '';
 let lightboxIndex = -1;
 let listToken = 0;
 let detailToken = 0;
 
+function hasImages(run) {
+    return run.capture_exists && run.image_count > 0;
+}
+
 function visibleRuns() {
     return filterMode === 'captures'
-        ? latestRuns.filter(run => run.capture_exists)
+        ? latestRuns.filter(hasImages)
         : latestRuns;
 }
 
@@ -65,51 +68,66 @@ function renderList() {
     const list = byId('records-list');
     list.replaceChildren();
 
-    const captureRuns = latestRuns.filter(item => item.capture_exists);
-    const totalImages = captureRuns.reduce((sum, item) => sum + (item.image_count || 0), 0);
-    const totalSize = captureRuns.reduce((sum, item) => sum + (item.size_bytes || 0), 0);
-    byId('records-summary').textContent = captureRuns.length
-        ? `${totalImages} 张 · ${formatBytes(totalSize)}`
-        : `${latestRuns.length} 条`;
-    byId('records-clear-all').disabled = Boolean(latestDevice?.busy) || !captureRuns.length;
-
+    const captureRuns = latestRuns.filter(hasImages);
+    const totalImages = captureRuns.reduce((sum, item) => sum + item.image_count, 0);
+    const totalSize = latestRuns.reduce((sum, item) => sum + (item.size_bytes || 0), 0);
+    byId('records-summary').textContent = totalImages ? `${totalImages} 张截图 · ${formatBytes(totalSize)}` : '';
+    byId('records-clear-all').disabled = Boolean(latestDevice?.busy) || !latestRuns.some(run => run.capture_exists);
+    byId('records-count').textContent = latestRuns.length;
+    byId('records-capture-count').textContent = captureRuns.length;
     byId('records-filter-all').setAttribute('aria-pressed', String(filterMode === 'all'));
     byId('records-filter-captures').setAttribute('aria-pressed', String(filterMode === 'captures'));
 
-    const items = visibleRuns();
-    if (!items.length) {
-        list.append(element(
-            'div',
-            filterMode === 'captures'
-                ? '暂无已保存的截图，在运行配置底部勾选「保留截图」后运行即可保存。'
-                : '当前设备暂无运行记录。',
-            'records-list-empty',
-        ));
-        return;
-    }
-
-    for (const run of items) {
+    const year = new Date().getFullYear();
+    let lastDate = '';
+    for (const run of visibleRuns()) {
+        const start = new Date(run.started_at);
+        const date = start.toLocaleDateString('zh-CN', {
+            year: start.getFullYear() === year ? undefined : 'numeric',
+            month: 'long', day: 'numeric', weekday: 'short',
+        });
+        if (date !== lastDate) {
+            const heading = element('div', date, 'record-date');
+            heading.setAttribute('role', 'presentation');
+            list.append(heading);
+            lastDate = date;
+        }
         const btn = element('button', null, 'rail-item');
         btn.type = 'button';
         btn.setAttribute('role', 'option');
         btn.setAttribute('aria-selected', String(run.run_id === selectedRunId));
-        btn.onclick = () => selectRun(run.run_id, true);
+        btn.setAttribute('aria-label', [
+            formatDateTime(run.started_at), runKindLabel(run.kind),
+            RUN_STATES[run.status] || run.status, `${run.image_count} 张截图`,
+        ].join(' '));
+        btn.onclick = () => selectRun(run);
 
         const top = element('div', null, 'rail-item-top');
         top.append(element('span', runKindLabel(run.kind), 'rail-name'));
-        const st = element('span', RUN_STATES[run.status] || run.status, 'mini-tag');
+        const st = element('span', RUN_STATES[run.status] || run.status, 'record-status');
         st.dataset.state = run.status;
         top.append(st);
 
-        const subParts = [formatDateTime(run.started_at)];
-        if (run.capture_exists) subParts.push(`${run.image_count} 张截图`);
-        else subParts.push('无截图');
-        btn.append(top, element('span', subParts.join(' · '), 'record-item-time'));
+        const meta = element('div', null, 'record-item-time');
+        meta.append(element('span', start.toLocaleTimeString('zh-CN', {hour12: false})));
+        if (hasImages(run)) meta.append(element('span', `${run.image_count} 张截图`));
+        btn.append(top, meta);
         list.append(btn);
+    }
+    const active = list.querySelector('[aria-selected=true]');
+    if (active) {
+        const offset = active.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        if (offset < 0) list.scrollTop += offset;
+        else if (offset + active.offsetHeight > list.clientHeight) {
+            list.scrollTop += offset + active.offsetHeight - list.clientHeight;
+        }
     }
 }
 
 function syncDetailTabs() {
+    const actions = byId('rec-image-actions');
+    actions.hidden = detailTab !== 'images' || !selectedRun()?.capture_exists;
+    byId('rec-log-actions').hidden = detailTab !== 'log';
     const tabs = [
         ['overview', 'rec-tab-overview', 'rec-overview-pane'],
         ['images', 'rec-tab-images', 'rec-images-pane'],
@@ -155,10 +173,10 @@ function renderFiles(run, files) {
     const grid = byId('rec-images-grid');
     const empty = byId('rec-images-empty');
     grid.replaceChildren();
-    byId('rec-tab-images').textContent = `截图 (${files.length})`;
+    byId('rec-image-count').textContent = files.length;
 
     if (!run.capture_exists) {
-        empty.textContent = '本次运行未开启「保留截图」或截图目录已被删除。';
+        empty.textContent = '本次运行没有保留截图。';
         empty.hidden = false;
         return;
     }
@@ -186,7 +204,10 @@ function renderFiles(run, files) {
         const nameRow = element('div', null, 'capture-card-top');
         const nameEl = element('span', file.name, 'capture-name');
         nameEl.title = file.name;
-        const delBtn = element('button', '删除', 'capture-del-btn');
+        const delBtn = element('button', null, 'capture-del-btn');
+        delBtn.title = '删除截图';
+        delBtn.setAttribute('aria-label', `删除截图 ${file.name}`);
+        delBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>';
         delBtn.type = 'button';
         delBtn.disabled = Boolean(run.active);
         delBtn.onclick = async event => {
@@ -220,33 +241,28 @@ async function loadDetail(run) {
     byId('records-detail-empty').hidden = true;
     byId('records-detail').hidden = false;
 
-    byId('rec-title').textContent = `${runKindLabel(run.kind)} · ${run.run_id.slice(0, 8)}`;
+    byId('rec-title').textContent = runKindLabel(run.kind);
+    byId('rec-id').textContent = `#${run.run_id.slice(0, 8)}`;
+    byId('rec-id').title = run.run_id;
     const badge = byId('rec-badge');
     badge.textContent = RUN_STATES[run.status] || run.status;
     badge.className = `badge ${stateTone(run.status)}`.trim();
 
-    const metaParts = [formatDateTime(run.started_at)];
-    if (run.ended_at) metaParts.push(`结束 ${formatDateTime(run.ended_at)}`);
+    let period = formatDateTime(run.started_at);
+    if (run.ended_at) {
+        const end = new Date(run.ended_at);
+        const sameDay = end.toDateString() === new Date(run.started_at).toDateString();
+        period += ' – ' + (sameDay ? end.toLocaleTimeString('zh-CN', {hour12: false}) : formatDateTime(run.ended_at));
+    }
+    const metaParts = [period];
     if (run.account_count) metaParts.push(`${run.account_count} 个账号`);
-    if (run.capture_exists) metaParts.push(`${run.image_count} 张截图 (${formatBytes(run.size_bytes)})`);
     if (run.reason) metaParts.push(run.reason);
     byId('rec-meta').textContent = metaParts.join(' · ');
 
-    const dirRowEl = byId('rec-dir-row');
-    const dirPathEl = byId('rec-dir-path');
-    if (run.capture_exists && run.capture_path) {
-        dirPathEl.textContent = run.capture_path;
-        dirPathEl.title = run.capture_path;
-        dirRowEl.hidden = false;
-    } else {
-        dirRowEl.hidden = true;
-    }
-
-    const delDirBtn = byId('rec-delete-dir');
-    delDirBtn.hidden = !run.capture_exists;
-    delDirBtn.disabled = Boolean(run.active);
-
-    byId('rec-tab-images').textContent = `截图 (${run.image_count || 0})`;
+    byId('rec-copy-dir').hidden = !run.capture_path;
+    byId('rec-copy-dir').title = run.capture_path || '';
+    byId('rec-delete-dir').disabled = Boolean(run.active);
+    byId('rec-image-count').textContent = run.image_count || 0;
     syncDetailTabs();
 
     byId('rec-overview-summary').hidden = true;
@@ -284,19 +300,44 @@ async function loadDetail(run) {
     }
 }
 
-async function selectRun(runId, updateRoute = false) {
-    selectedRunId = runId;
-    const run = selectedRun();
+async function selectRun(run, {keepTab = false, updateRoute = true} = {}) {
+    const nextId = run?.run_id ?? null;
+    const changed = selectedRunId !== nextId;
+    selectedRunId = nextId;
+    renderList();
+    if (updateRoute) latestContext?.onSelectRun?.(selectedRunId);
     if (!run) {
+        detailToken++;
+        closeLightbox();
+        currentFiles = [];
+        currentLogText = '';
+        currentDirName = null;
         byId('records-detail-empty').hidden = false;
         byId('records-detail').hidden = true;
-        renderList();
         return;
     }
-    detailTab = run.kind !== 'scan' ? 'overview' : (run.capture_exists ? 'images' : 'log');
-    renderList();
-    if (updateRoute) latestContext?.onSelectRun?.(run.run_id);
+    if (changed && !keepTab) {
+        if (filterMode === 'captures') detailTab = 'images';
+        else if (run.kind === 'scan') detailTab = hasImages(run) ? 'images' : 'log';
+        else detailTab = 'overview';
+    }
     await loadDetail(run);
+}
+
+function setFilter(mode) {
+    if (filterMode === mode) return;
+    filterMode = mode;
+    const items = visibleRuns();
+    const run = items.find(item => item.run_id === selectedRunId) || items[0];
+    if (run && run.run_id === selectedRunId) {
+        renderList();
+        if (mode === 'captures') {
+            detailTab = 'images';
+            syncDetailTabs();
+        }
+        return;
+    }
+    selectRun(run);
 }
 
 async function deleteFile(dirName, filename) {
@@ -305,11 +346,10 @@ async function deleteFile(dirName, filename) {
         await api(`/captures/${encodeURIComponent(dirName)}/files/${encodeURIComponent(filename)}`, 'DELETE');
         const wasOpen = !byId('lightbox').hidden;
         const prevIndex = lightboxIndex;
-        await reloadHistory(selectedRunId);
-        if (wasOpen) {
-            if (currentFiles.length) showLightbox(Math.min(prevIndex, currentFiles.length - 1));
-            else closeLightbox();
-        }
+        await reloadHistory();
+        if (!wasOpen) return;
+        if (currentDirName !== dirName || !currentFiles.length) closeLightbox();
+        else showLightbox(Math.min(prevIndex, currentFiles.length - 1));
     } catch (error) {
         latestContext?.onError?.(error.message);
     }
@@ -318,14 +358,14 @@ async function deleteFile(dirName, filename) {
 async function deleteCurrentDir() {
     const run = selectedRun();
     if (!run || !run.capture_exists || run.active) return;
-    if (!window.confirm(`确定删除截图目录 ${run.capture_dir}（含 ${run.image_count} 张截图）吗？运行记录和文本日志仍会保留。`)) {
+    if (!window.confirm(`确定清空本次运行的 ${run.image_count} 张截图吗？运行记录和文本日志仍会保留。`)) {
         return;
     }
     try {
         await api(`/captures/${encodeURIComponent(run.capture_dir)}`, 'DELETE');
         closeLightbox();
-        latestContext?.onInfo?.(`已删除截图目录 ${run.capture_dir}`);
-        await reloadHistory(run.run_id);
+        latestContext?.onInfo?.(`已清空本次运行的 ${run.image_count} 张截图`);
+        await reloadHistory();
     } catch (error) {
         latestContext?.onError?.(error.message);
     }
@@ -333,14 +373,13 @@ async function deleteCurrentDir() {
 
 async function clearAllCaptures() {
     if (!latestDevice || latestDevice.busy) return;
-    const count = latestRuns.filter(item => item.capture_exists).length;
-    if (!count) return;
-    if (!window.confirm(`确定清空设备 ${latestDevice.serial} 的全部 ${count} 个截图目录吗？`)) return;
+    if (!latestRuns.some(item => item.capture_exists)) return;
+    if (!window.confirm(`确定清空设备 ${latestDevice.serial} 的全部截图吗？运行记录和文本日志仍会保留。`)) return;
     try {
         const result = await api(`${devicePath(latestDevice.serial)}/captures`, 'DELETE');
         closeLightbox();
         latestContext?.onInfo?.(`已清空 ${result.deleted_count} 个截图目录`);
-        await reloadHistory(selectedRunId);
+        await reloadHistory();
     } catch (error) {
         latestContext?.onError?.(error.message);
     }
@@ -354,48 +393,36 @@ export async function reloadHistory(requestedRunId = null) {
     try {
         const data = await api(`${devicePath(latestDevice.serial)}/runs?limit=80`);
         if (token !== listToken) return;
+        const previousIndex = visibleRuns().findIndex(item => item.run_id === selectedRunId);
+        const previousId = requestedRunId || selectedRunId;
         latestRuns = data.runs || [];
-        const rootEl = byId('records-root');
-        currentCapturesRoot = data.captures_root || '';
-        rootEl.textContent = currentCapturesRoot
-            ? `截图目录：${currentCapturesRoot}`
-            : '查看设备的历史运行、截图与日志。';
-        rootEl.title = currentCapturesRoot;
-        byId('records-root-actions').hidden = !currentCapturesRoot;
-
+        empty.hidden = Boolean(latestRuns.length);
+        body.hidden = !latestRuns.length;
         if (!latestRuns.length) {
             empty.textContent = '当前设备暂无运行记录。启动任务或检测账号后将在此保留记录。';
-            empty.hidden = false;
-            body.hidden = true;
-            byId('records-clear-all').disabled = true;
+            await selectRun(null, {updateRoute: Boolean(previousId)});
             return;
         }
-        empty.hidden = true;
-        body.hidden = false;
 
+        // 只有显式打开另一条记录时才允许跨筛选，清理和刷新始终在当前列表内选取。
+        const direct = requestedRunId && requestedRunId !== selectedRunId
+            ? latestRuns.find(run => run.run_id === requestedRunId) : null;
+        if (direct && !hasImages(direct)) filterMode = 'all';
         const items = visibleRuns();
-        const preferred = requestedRunId || selectedRunId;
-        const resolved = items.find(item => item.run_id === preferred)
-            || latestRuns.find(item => item.run_id === preferred)
-            || items[0]
-            || latestRuns[0];
-        if (resolved && filterMode === 'captures' && !resolved.capture_exists) {
-            filterMode = 'all';
-        }
-        selectedRunId = resolved ? resolved.run_id : null;
-        renderList();
-        if (resolved) {
-            detailTab = resolved.kind !== 'scan' ? 'overview' : (resolved.capture_exists ? 'images' : 'log');
-            await loadDetail(resolved);
-        } else {
-            byId('records-detail-empty').hidden = false;
-            byId('records-detail').hidden = true;
-        }
+        const preferred = direct || items.find(item => item.run_id === selectedRunId);
+        const index = Math.max(0, Math.min(previousIndex, items.length - 1));
+        const resolved = preferred || items[index];
+        await selectRun(resolved, {
+            keepTab: !preferred && previousIndex >= 0,
+            updateRoute: Boolean(previousId) && previousId !== resolved?.run_id,
+        });
     } catch (error) {
         if (token !== listToken) return;
         empty.textContent = `加载记录失败：${error.message}`;
         empty.hidden = false;
         body.hidden = true;
+        byId('records-summary').textContent = '';
+        byId('records-clear-all').disabled = true;
     }
 }
 
@@ -403,20 +430,8 @@ function initHistoryView() {
     if (initialized) return;
     initialized = true;
 
-    byId('records-refresh').onclick = () => reloadHistory(selectedRunId);
+    byId('records-refresh').onclick = () => reloadHistory();
     byId('records-clear-all').onclick = clearAllCaptures;
-    byId('records-copy-root').onclick = () => {
-        if (!currentCapturesRoot) return;
-        copyText(byId('records-copy-root'), () => currentCapturesRoot);
-    };
-    byId('records-reveal-root').onclick = async () => {
-        if (!currentCapturesRoot) return;
-        try {
-            await api('/captures/reveal', 'POST');
-        } catch (error) {
-            latestContext?.onError?.(error.message);
-        }
-    };
     byId('rec-copy-dir').onclick = () => {
         const run = selectedRun();
         if (!run?.capture_path) return;
@@ -432,14 +447,24 @@ function initHistoryView() {
         }
     };
 
-    byId('records-filter-all').onclick = () => {
-        filterMode = 'all';
-        renderList();
-    };
-    byId('records-filter-captures').onclick = () => {
-        filterMode = 'captures';
-        renderList();
-    };
+    byId('records-filter-all').onclick = () => setFilter('all');
+    byId('records-filter-captures').onclick = () => setFilter('captures');
+
+    const menus = byId('view-history').querySelectorAll('.history-menu');
+    document.addEventListener('click', event => {
+        for (const menu of menus) {
+            if (menu.open && !menu.querySelector('summary').contains(event.target)) menu.open = false;
+        }
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        for (const menu of menus) {
+            if (menu.open) {
+                menu.open = false;
+                menu.querySelector('summary').focus();
+            }
+        }
+    });
 
     byId('rec-tab-overview').onclick = () => {
         detailTab = 'overview';
