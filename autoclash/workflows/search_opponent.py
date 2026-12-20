@@ -20,6 +20,8 @@ from autoclash.workflows.reconnect import reconnect
 logger = logging.getLogger(__name__)
 RESOURCES = ('gold', 'elixir', 'dark_elixir')
 MAX_ABORT_RETRIES = 3
+NEXT_RETRY_DELAY = 3.0
+MAX_LOOT_READS = 3
 ATTACK_JITTER = (18, 14)
 BUTTON_JITTER = (24, 12)
 END_JITTER = (18, 10)
@@ -115,6 +117,8 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
     )
     while True:
         skipped = candidate = None
+        last_skip_at = 0.0
+        loot_reads = 0
         restart = False
         for phase, expected, target, target_jitter, timeout in steps:
             if candidate is not None and phase != 'PREVIEW':
@@ -156,25 +160,41 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                     return dict(status='TIMEOUT', phase=phase)
                 if state == 'SEARCHING':
                     skipped = None
+                    loot_reads = 0
                 if state != 'OPPONENT_PREVIEW':
                     candidate = None
                 if state == expected:
                     if target is None:
                         loot = observation.get('loot') or {}
-                        if loot == skipped or any(loot.get(key) is None for key in minimums):
-                            if loot == skipped and detect_disconnect(frame) is not None:
-                                interrupt_record = (lambda s, img: record(phase, s, img)) if record else None
-                                if handle_interrupt(device, frame, record=interrupt_record, counters=interrupt_counters) is not None:
-                                    restart = True
-                                    break
+                        unchanged = loot == skipped
+                        missing = [key for key in minimums if loot.get(key) is None]
+                        if (unchanged or missing) and detect_disconnect(frame) is not None:
+                            interrupt_record = (lambda s, img: record(phase, s, img)) if record else None
+                            if handle_interrupt(device, frame, record=interrupt_record, counters=interrupt_counters) is not None:
+                                restart = True
+                                break
                             candidate = None
                             sleep_jitter(0.45, 0.12)
                             continue
-                        if candidate is None or any(candidate['loot'].get(key) != loot[key] for key in minimums):
+                        if unchanged and time.monotonic() - last_skip_at < NEXT_RETRY_DELAY:
+                            candidate = None
+                            sleep_jitter(0.45, 0.12)
+                            continue
+                        loot_reads += 1
+                        stable = candidate is not None and all(
+                            candidate['loot'].get(key) == loot.get(key) for key in minimums
+                        )
+                        if unchanged:
+                            logger.info('点击后资源未变化，重试换人')
+                        elif missing:
+                            logger.info('未读到所需资源 %s，跳过当前对手', ', '.join(missing))
+                        elif not stable and loot_reads < MAX_LOOT_READS:
                             candidate = observation
                             sleep_jitter(0.45, 0.12)
                             continue
-                        if all(loot[key] >= value for key, value in observation['minimums'].items()):
+                        elif not stable:
+                            logger.info('连续 %d 次资源读数不稳定，跳过当前对手', loot_reads)
+                        elif all(loot[key] >= value for key, value in observation['minimums'].items()):
                             try:
                                 deploy_once(
                                     device, frame, templates, record=record,
@@ -192,6 +212,8 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                         return dict(status='LIMIT', phase='PREVIEW', loot=loot, skip_count=skip_count)
                                     logger.info('未检测到可部署区域，存在搜索按钮，继续搜索下一个')
                                     device.tap(*after['next_button'], jitter=BUTTON_JITTER)
+                                    last_skip_at = time.monotonic()
+                                    loot_reads = 0
                                     skip_count += 1
                                     if on_skip:
                                         on_skip(skip_count)
@@ -239,6 +261,8 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             exit_preview(device)
                             return dict(status='LIMIT', phase='PREVIEW', loot=loot, skip_count=skip_count)
                         device.tap(*observation['next_button'], jitter=BUTTON_JITTER)
+                        last_skip_at = time.monotonic()
+                        loot_reads = 0
                         skip_count += 1
                         if on_skip:
                             on_skip(skip_count)
