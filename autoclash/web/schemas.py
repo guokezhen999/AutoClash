@@ -90,3 +90,4 @@ class Resolution(StrictModel):
 
 class SaveScreenshots(StrictModel):
     save_screenshots: bool
+    errors_only: bool = False

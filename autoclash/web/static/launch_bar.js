@@ -28,7 +28,7 @@ export function launchParams(serial) {
     return {ok: true, loop_count: loop.value};
 }
 
-async function toggleScreenshots(enabled) {
+async function setScreenshotMode(mode) {
     const view = ctx.current();
     if (!view || togglingScreenshots || view.action) return;
     togglingScreenshots = true;
@@ -37,10 +37,13 @@ async function toggleScreenshots(enabled) {
     view.info = '';
     ctx.refreshUi();
     try {
-        const result = await api(`${view.path}/screenshots`, 'PATCH', {save_screenshots: enabled});
-        view.device.save_screenshots = result.save_screenshots;
-        ctx.syncListedDevice(view.device.serial, {save_screenshots: result.save_screenshots});
-        view.info = view.device.busy ? '' : result.save_screenshots ? '已开启「保留截图」，下次运行将保存截图与文本日志' : '已关闭「保留截图」';
+        const result = await api(`${view.path}/screenshots`, 'PATCH', {
+            save_screenshots: mode !== 'off', errors_only: mode === 'errors',
+        });
+        Object.assign(view.device, result);
+        ctx.syncListedDevice(view.device.serial, result);
+        if (result.errors_only) view.info = '已开启调试模式，下次运行仅在报错时保存截图';
+        else view.info = result.save_screenshots ? '下次运行将保留关键画面与文本日志' : '下次运行将不保存截图';
     } catch (error) {
         if (ctx.current() === view) view.error = error.message;
     } finally {
@@ -53,7 +56,7 @@ async function toggleScreenshots(enabled) {
 export function initLaunchBar(context) {
     ctx = context;
 
-    byId('save-screenshots').onchange = event => toggleScreenshots(event.target.checked);
+    byId('save-screenshots').onchange = event => setScreenshotMode(event.target.value);
 
     byId('loop-count').oninput = event => {
         const view = ctx.current();
@@ -111,9 +114,9 @@ export function syncLaunchBar({device, locked, busyUi, hasAccounts, pending, cou
 
     const paramLocked = busyUi;
     const saveShot = byId('save-screenshots');
-    saveShot.checked = Boolean(device.save_screenshots);
+    saveShot.value = device.errors_only ? 'errors' : device.save_screenshots ? 'all' : 'off';
     saveShot.disabled = paramLocked || togglingScreenshots;
-    byId('capture-control').classList.toggle('is-on', saveShot.checked);
+    saveShot.classList.toggle('is-on', Boolean(device.save_screenshots));
 
     const loopCfg = getLoopConfig(device.serial);
     const loopCount = byId('loop-count');

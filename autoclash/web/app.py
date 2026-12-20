@@ -278,7 +278,7 @@ async def set_resolution(serial: str, body: Resolution):
 
 @app.patch('/api/devices/{serial}/screenshots')
 async def set_screenshots(serial: str, body: SaveScreenshots):
-    return app.state.store.set_save_screenshots(serial, body.save_screenshots)
+    return app.state.store.set_save_screenshots(serial, body.save_screenshots, errors_only=body.errors_only)
 
 
 @app.get('/api/devices/{serial}/runs')

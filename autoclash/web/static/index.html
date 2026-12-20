@@ -123,10 +123,11 @@
                                 <span>轮</span>
                                 <label class="param-check"><input type="checkbox" id="loop-infinite"><span>无限</span></label>
                             </div>
-                            <label class="param" id="capture-control" title="运行或检测账号期间保存关键画面截图与 run.log">
-                                <input type="checkbox" id="save-screenshots">
-                                <span>保留截图</span>
-                            </label>
+                            <select class="param" id="save-screenshots" aria-label="截图保存方式" title="按设备保存设置，下次运行或检测账号时生效">
+                                <option value="off">不保存截图</option>
+                                <option value="errors">调试模式（仅报错截图）</option>
+                                <option value="all">保留关键画面</option>
+                            </select>
                         </div>
                         <div id="launch-busy" class="launch-busy" hidden>
                             <i></i><span id="launch-busy-text">任务运行中</span>

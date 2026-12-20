@@ -19,21 +19,24 @@ def _wait_shop(device, record, *, entering):
             break
     if record:
         record(screen, frame)
-    return screen
+    return screen, frame
 
 
-def check_cwl_medals(device, *, record=None):
+def check_cwl_medals(device, *, record=None, on_error=None):
     """Start at a verified home screen."""
     logger.info('打开家乡商店')
     device.tap(*SHOP_BUTTON, jitter=(8, 8))
     try:
-        screen = _wait_shop(device, record, entering=True)
+        screen, frame = _wait_shop(device, record, entering=True)
         if screen['state'] == 'SHOP' and screen['target']:
             logger.info('打开荣誉商店')
             device.tap(*screen['target'], jitter=(8, 8))
-            screen = _wait_shop(device, record, entering=False)
+            screen, frame = _wait_shop(device, record, entering=False)
         if screen.get('cwl_medals') is None:
-            raise ValueError('未能识别联赛奖章余额' if screen['state'] == 'HONOR_SHOP' else '未能打开荣誉商店')
+            message = '未能识别联赛奖章余额' if screen['state'] == 'HONOR_SHOP' else '未能打开荣誉商店'
+            if on_error:
+                on_error(message, frame)
+            raise ValueError(message)
         device.tap(*screen['close'], jitter=(8, 8))
         sleep_jitter(0.2, 0.04)
         return screen['cwl_medals']

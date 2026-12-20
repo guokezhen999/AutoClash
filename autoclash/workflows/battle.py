@@ -30,6 +30,7 @@ from autoclash.workflows.reconnect import reconnect
 
 
 logger = logging.getLogger(__name__)
+BATTLE_TIMEOUT = 210
 STALL_SECONDS = 20
 MAX_AREA_TAPS = 5
 DEPLOYABLE_SPELLS = frozenset({'克隆法术', '狂暴法术', '图腾法术'})
@@ -57,12 +58,17 @@ def _check_disconnect(frame, *, deployed=False):
 
 def _collect_rewards(device, frame, record):
     selected = set()
+    waiting = False
     deadline = time.monotonic() + 12
-    while time.monotonic() < deadline:
+    while True:
         layout = reward_layout(frame)
         if not layout:
             return frame
-        if layout not in selected:
+        if time.monotonic() >= deadline:
+            if waiting:
+                raise ValueError('等待活动奖励弹窗自动关闭超时')
+            raise ValueError('选择活动奖励后弹窗未关闭')
+        if not waiting and layout not in selected:
             choice = event_currency(frame, layout)
             if choice:
                 currency, point = choice
@@ -71,13 +77,16 @@ def _collect_rewards(device, frame, record):
                 selected.add(layout)
                 if record:
                     record('BATTLE', dict(state=layout, currency=currency, point=point), frame)
-        sleep_jitter(0.4, 0.1)
+            else:
+                logger.info('未识别到活动货币，等待奖励弹窗自动关闭')
+                waiting = True
+                deadline = time.monotonic() + BATTLE_TIMEOUT
+        sleep_jitter(1.0 if waiting else 0.4, 0.1)
         frame = device.screenshot()
-    raise ValueError('活动奖励未识别或选择后弹窗未关闭')
 
 
 def _wait_for_return(device, record, frame=None, *, event_rewards=False):
-    deadline = time.monotonic() + 210
+    deadline = time.monotonic() + BATTLE_TIMEOUT
     previous = None
     unchanged_since = None
     samples = 0

@@ -101,7 +101,7 @@ def _read_page(device, frame, page, target, cache, record):
         stable = cv2.absdiff(before, after).mean() < 0.5
 
 
-def _run(device, target=None, record=None):
+def _run(device, target=None, record=None, *, on_error=None):
     accounts = {}
     cache = {}
     selected = False
@@ -131,12 +131,18 @@ def _run(device, target=None, record=None):
                 duration_jitter=SWIPE_DURATION_JITTER,
             )
         if incomplete or not screen['end']:
+            if target is not None and on_error:
+                on_error('切号未提交：PARTIAL', frame)
             return {'state': 'PARTIAL', 'accounts': list(accounts.values())}
         if target is not None:
+            if on_error:
+                on_error('切号未提交：NOT_FOUND', frame)
             return {'state': 'NOT_FOUND', 'name': target}
         return {'state': 'DONE', 'accounts': list(accounts.values())}
-    except Exception:
+    except Exception as error:
         failed = True
+        if on_error:
+            on_error(error)
         raise
     finally:
         if not selected:
@@ -157,7 +163,7 @@ def _open_settings(device, frame, screen, record):
     raise ValueError(f'未能打开设置界面，最后识别结果：{screen}')
 
 
-def detect_current_account(device, accounts, record=None):
+def detect_current_account(device, accounts, record=None, *, on_error=None):
     """Identify the currently logged-in account from HOME or SETTINGS without scrolling."""
     frame, screen = _wait(device, STATES, record)
     if screen['state'] == 'HOME':
@@ -169,8 +175,10 @@ def detect_current_account(device, accounts, record=None):
         frame = _open_settings(device, frame, screen, record)
         _, banner_village = current_banner_info(frame)
         return match_account_by_village(accounts, banner_village)
-    except Exception:
+    except Exception as error:
         failed = True
+        if on_error:
+            on_error(error)
         raise
     finally:
         try:
@@ -180,18 +188,18 @@ def detect_current_account(device, accounts, record=None):
                 raise
 
 
-def detect_accounts(device, record=None):
-    return _run(device, record=record)
+def detect_accounts(device, record=None, *, on_error=None):
+    return _run(device, record=record, on_error=on_error)
 
 
-def switch_account(device, name, record=None, *, wait_for_home=False):
+def switch_account(device, name, record=None, *, wait_for_home=False, on_error=None):
     name = name.strip()
     if not name:
         raise ValueError('请指定 Supercell ID 名称')
     for attempt in range(1, SWITCH_ATTEMPTS + 1):
         submitted = False
         try:
-            result = _run(device, name, record)
+            result = _run(device, name, record, on_error=on_error if attempt == SWITCH_ATTEMPTS else None)
             submitted = result['state'] == 'SUBMITTED'
             if submitted:
                 if wait_for_home:

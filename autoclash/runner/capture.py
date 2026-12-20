@@ -42,14 +42,15 @@ def _json_safe(value):
 class CaptureRecorder:
     """Save workflow screenshots and manifest entries to a run capture directory."""
 
-    def __init__(self, directory):
+    def __init__(self, directory, *, errors_only=False):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
+        self.errors_only = errors_only
         self.index = 0
         self._last_key = None
 
     def save(self, frame, *, account=None, task=None, phase=None, state='FRAME', details=None):
-        if frame is None:
+        if frame is None or (self.errors_only and state != 'ERROR'):
             return None
         state_name = str(state or 'FRAME')
         dedup_key = (account, task, phase, state_name)
@@ -83,6 +84,9 @@ class CaptureRecorder:
         return filename
 
     def screen_recorder(self, *, account=None, task=None):
+        if self.errors_only:
+            return None
+
         def record(screen, frame):
             state = screen.get('state', 'SCREEN') if isinstance(screen, dict) else 'SCREEN'
             details = {k: v for k, v in screen.items() if k != 'accounts'} if isinstance(screen, dict) else None
@@ -93,6 +97,9 @@ class CaptureRecorder:
         return record
 
     def opponent_recorder(self, *, account=None, task='home'):
+        if self.errors_only:
+            return None
+
         def record(phase, observation, frame):
             state = observation.get('state', phase) if isinstance(observation, dict) else phase
             self.save(frame, account=account, task=task, phase=phase, state=state, details=observation)

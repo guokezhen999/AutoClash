@@ -27,7 +27,9 @@ def main():
 
     serial = job['serial']
     resolution = tuple(job['resolution']) if job.get('resolution') else None
-    capture = CaptureRecorder(job['capture_path']) if job.get('capture_path') else None
+    capture = None
+    if job.get('capture_path'):
+        capture = CaptureRecorder(job['capture_path'], errors_only=job.get('errors_only', False))
     device = AdbDevice(serial, raw_screenshots=serial.startswith('127.0.0.1:'),
                        resolution=resolution, logical_size=BASE_SIZE)
     if job['kind'] == 'scan':

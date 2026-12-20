@@ -12,6 +12,12 @@ from autoclash.web.schemas import CwlMedalsStart
 
 
 RUN_LABELS = {'run': '任务运行', 'scan': '账号检测', 'cwl_medals': '查看联赛奖章'}
+# devices.save_screenshots 旧值 0 / 1 分别表示关闭和保留关键画面。
+_ERRORS_ONLY = 2
+
+
+def _screenshot_settings(value):
+    return dict(save_screenshots=bool(value), errors_only=value == _ERRORS_ONLY)
 
 
 class Conflict(Exception):
@@ -154,7 +160,7 @@ class Store:
                     FROM devices ORDER BY serial'''):
                 serial = row['serial']
                 state = detected.get(serial, {}).get('state', 'disconnected')
-                device = dict(row, state=state, save_screenshots=bool(row['save_screenshots']))
+                device = dict(row, state=state, **_screenshot_settings(row['save_screenshots']))
                 devices.append(device)
             return devices
 
@@ -196,23 +202,23 @@ class Store:
             )
         return {'serial': serial, 'resolution_width': pair[0], 'resolution_height': pair[1]}
 
-    def get_save_screenshots(self, serial):
+    def _screenshot_mode(self, serial):
         row = self.db.execute(
             'SELECT save_screenshots FROM devices WHERE serial=?', (serial,)
         ).fetchone()
         if not row:
             raise KeyError('设备不存在')
-        return bool(row['save_screenshots'])
+        return row['save_screenshots']
 
-    def set_save_screenshots(self, serial, enabled):
+    def set_save_screenshots(self, serial, enabled, *, errors_only=False):
         if not self.has_device(serial):
             raise KeyError('设备不存在')
-        value = 1 if enabled else 0
+        value = _ERRORS_ONLY if enabled and errors_only else int(enabled)
         with self.db:
             self.db.execute(
                 'UPDATE devices SET save_screenshots=? WHERE serial=?', (value, serial)
             )
-        return {'serial': serial, 'save_screenshots': bool(value)}
+        return dict(serial=serial, **_screenshot_settings(value))
 
     def delete_device(self, serial):
         capture_dirs = []
@@ -441,7 +447,8 @@ class Store:
             ]
         capture_dir = None
         capture_path = None
-        if self.captures_dir and self.get_save_screenshots(serial):
+        screenshot_mode = self._screenshot_mode(serial)
+        if self.captures_dir and screenshot_mode:
             capture_dir = f"{datetime.now():%Y%m%d_%H%M%S}_{kind}_{run_id[:8]}"
             capture_path = self.captures_dir / capture_dir
             capture_path.mkdir(parents=True, exist_ok=True)
@@ -480,7 +487,7 @@ class Store:
         return dict(run_id=run_id, kind=kind, serial=serial, queue=queue, account_directory=directory,
                     loop_count=loop_count,
                     resolution=list(resolution) if resolution else None,
-                    capture_dir=capture_dir,
+                    capture_dir=capture_dir, errors_only=screenshot_mode == _ERRORS_ONLY,
                     capture_path=str(capture_path) if capture_path else None)
 
     def _append_log_file(self, run_id, timestamp, ordinal, task, state, message):

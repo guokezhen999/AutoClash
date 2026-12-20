@@ -21,18 +21,28 @@ def _templates():
     return load_templates()
 
 
-def _capture_error(device, capture, *, account=None, task=None, message=None):
-    if not capture:
-        return
-    try:
-        frame = device.screenshot()
-    except Exception:
-        return
-    capture.save(frame, account=account, task=task, state='ERROR',
-                 details={'reason': message} if message else None)
+def _error_recorder(device, capture, *, account=None, task=None):
+    """Capture once per failure, even if the workflow reports it before cleanup."""
+    saved = False
+
+    def record(message, frame=None):
+        nonlocal saved
+        if not capture or saved:
+            return
+        try:
+            if frame is None:
+                frame = device.screenshot()
+            saved = bool(capture.save(frame, account=account, task=task, state='ERROR',
+                                      details={'reason': str(message)[:500]}))
+        except Exception:
+            # A failed screenshot must not mask the task failure or prevent recovery.
+            logging.getLogger(__name__).warning('无法保存错误截图', exc_info=True)
+
+    return record
 
 
 def scan_accounts(device, report, capture=None):
+    on_error = _error_recorder(device, capture, task='scan')
     screen_record = capture.screen_recorder(task='scan') if capture else None
 
     def record(screen, frame):
@@ -46,14 +56,14 @@ def scan_accounts(device, report, capture=None):
     handler = WorkflowLog(report)
     logger.addHandler(handler)
     try:
-        result = detect_accounts(device, record=record)
+        result = detect_accounts(device, record=record, on_error=on_error)
+        if result['state'] not in ('DONE', 'PARTIAL'):
+            raise ValueError('未能检测账号')
     except Exception as error:
-        _capture_error(device, capture, task='scan', message=str(error)[:200])
+        on_error(error)
         raise
     finally:
         logger.removeHandler(handler)
-    if result['state'] not in ('DONE', 'PARTIAL'):
-        raise ValueError('未能检测账号')
     return result
 
 
@@ -155,7 +165,7 @@ def _home(device, settings, report, *, account_name=None, capture=None,
     return 'done', f'完成 {total} 场家乡进攻', final_details
 
 
-def _perform(device, task, account, report, capture=None, *, stats=None):
+def _perform(device, task, account, report, capture=None, *, stats=None, on_error=None):
     name = account['name']
     if task == 'home':
         return _home(
@@ -183,7 +193,7 @@ def _perform(device, task, account, report, capture=None, *, stats=None):
             result = dict(result, capital_attacks=stats['capital_attacks'])
         return 'done', f'已回营 · 突袭 {raids} 次', result
     record = capture.screen_recorder(account=name, task=task) if capture else None
-    result = {'sell': sell_magic_item, 'buy': buy_verified}[task](device, record=record)
+    result = {'sell': sell_magic_item, 'buy': buy_verified}[task](device, record=record, on_error=on_error)
     summary = '、'.join(f'{ITEMS[key]} × {value}' for key, value in result['submitted'].items())
     if result['state'] == 'UNVERIFIED':
         return 'unverified', f"奖章支出未核实：预计 {result['expected']}，实测 {result['spent']}", result
@@ -231,6 +241,7 @@ def _account_outcome(outcomes):
 
 
 def _prepare_queue(device, queue, emit, capture, account_directory=None):
+    on_error = _error_recorder(device, capture, task='account')
     detect_record = capture.screen_recorder(task='account') if capture else None
     detect_logger = logging.getLogger('autoclash.workflows')
     detect_logger.setLevel(logging.INFO)
@@ -238,7 +249,11 @@ def _prepare_queue(device, queue, emit, capture, account_directory=None):
     detect_logger.addHandler(detect_handler)
     try:
         emit('log', '正在识别当前登录账号')
-        current_name = detect_current_account(device, account_directory or queue, record=detect_record)
+        current_name = detect_current_account(device, account_directory or queue, record=detect_record,
+                                              on_error=on_error)
+    except Exception as error:
+        on_error(error)
+        raise
     finally:
         detect_logger.removeHandler(detect_handler)
     ordered, start_in_place = _order_queue(queue, current_name)
@@ -250,12 +265,12 @@ def _prepare_queue(device, queue, emit, capture, account_directory=None):
     return ordered, current_name if start_in_place else None
 
 
-def _enter_account(device, name, already_here, report, capture):
+def _enter_account(device, name, already_here, report, capture, on_error):
     record = capture.screen_recorder(account=name, task='switch') if capture else None
     if already_here:
         frame = wait_home(device, record=record)
     else:
-        switched = switch_account(device, name, record=record, wait_for_home=True)
+        switched = switch_account(device, name, record=record, wait_for_home=True, on_error=on_error)
         if switched['state'] != 'SUBMITTED':
             raise ValueError(f"切号未提交：{switched['state']}")
         frame = switched['frame']
@@ -277,20 +292,22 @@ def execute_cwl_medals(device, queue, emit, capture=None, *, account_directory=N
         logger = logging.getLogger('autoclash.workflows')
         handler = WorkflowLog(report)
         logger.addHandler(handler)
+        on_error = _error_recorder(device, capture, account=name, task='switch')
         try:
-            _enter_account(device, name, active_name == name, report, capture)
+            _enter_account(device, name, active_name == name, report, capture, on_error)
             active_name = name
             task = 'cwl_medals'
             report('running', '查看联赛奖章')
             record = capture.screen_recorder(account=name, task=task) if capture else None
-            balance = check_cwl_medals(device, record=record)
+            on_error = _error_recorder(device, capture, account=name, task=task)
+            balance = check_cwl_medals(device, record=record, on_error=on_error)
             report('done', f'联赛奖章 {balance}/2500', {'cwl_medals': balance})
             emit('done', '已返回家乡', ordinal=ordinal)
         except Exception as error:
             partial = True
             active_name = None
             message = str(error)[:500] or '执行异常'
-            _capture_error(device, capture, account=name, task=task or 'switch', message=message)
+            on_error(message)
             if task:
                 report('failed', message)
             emit('failed' if task else 'skipped', message, ordinal=ordinal)
@@ -333,8 +350,9 @@ def execute(device, queue, emit, capture=None, *, loop_count=1):
             handler = WorkflowLog(report)
             logger.addHandler(handler)
             try:
+                on_error = _error_recorder(device, capture, account=name, task='switch')
                 try:
-                    home_frame = _enter_account(device, name, already_here, report, capture)
+                    home_frame = _enter_account(device, name, already_here, report, capture, on_error)
                     active_name = name
                     stats = account_stats[ordinal]
                     resources = _read_home_snapshot(device, home_frame)
@@ -344,7 +362,7 @@ def execute(device, queue, emit, capture=None, *, loop_count=1):
                 except Exception as error:
                     active_name = None
                     message = str(error)[:500] or '执行异常'
-                    _capture_error(device, capture, account=name, task='switch', message=message)
+                    on_error(message)
                     partial = True
                     emit('skipped', f'跳过该账号：{message}', ordinal=ordinal)
                     recover_record = capture.screen_recorder(account=name, task='switch') if capture else None
@@ -358,16 +376,16 @@ def execute(device, queue, emit, capture=None, *, loop_count=1):
                 for current_task in account['tasks']:
                     task = current_task
                     report('running', f'开始{TASKS[task]}')
+                    on_error = _error_recorder(device, capture, account=name, task=task)
                     try:
                         state, message, details = _perform(
-                            device, task, account, report, capture=capture, stats=stats,
+                            device, task, account, report, capture=capture, stats=stats, on_error=on_error,
                         )
-                        report(state, message, details)
                     except Exception as error:
-                        state = 'failed'
-                        message = str(error)[:500] or '执行异常'
-                        _capture_error(device, capture, account=name, task=current_task, message=message)
-                        report('failed', message)
+                        state, message, details = 'failed', str(error)[:500] or '执行异常', None
+                    if state in ('failed', 'unverified'):
+                        on_error(message)
+                    report(state, message, details)
                     outcomes.append((current_task, state, message))
                     task = None
                     if state not in ('done', 'limit', 'full'):

@@ -125,7 +125,7 @@ def _buy(device, view, name, card, record):
     return view, None
 
 
-def buy_magic_item(device, record=None):
+def buy_magic_item(device, record=None, *, on_error=None):
     submitted = {}
     skipped = []
     view = _open_shop(device, record)
@@ -135,9 +135,13 @@ def buy_magic_item(device, record=None):
             view, count = _buy(device, view, name, card, record)
             if count is None:
                 logger.warning('未能确认%s，跳过', ITEMS[name])
+                if on_error:
+                    on_error(f'未能确认{ITEMS[name]}', view[0])
                 skipped.append(name)
             submitted[name] = count or 0
-    except (ValueError, RuntimeError, OSError, cv2.error):
+    except (ValueError, RuntimeError, OSError, cv2.error) as error:
+        if on_error:
+            on_error(error)
         _, screen = _wait(device, ('SHOP', 'CONFIRM', 'HOME'), record)
         if screen['state'] == 'CONFIRM':
             _tap(device, screen['close'], jitter=CLOSE_JITTER)
@@ -153,17 +157,21 @@ def buy_magic_item(device, record=None):
     return {'state': 'DONE', 'submitted': submitted}
 
 
-def buy_verified(device, record=None):
+def buy_verified(device, record=None, *, on_error=None):
     balances = []
+    last_shop = None
 
     def observe(screen, frame):
+        nonlocal last_shop
         if screen['state'] == 'SHOP':
+            if on_error:
+                last_shop = frame
             balances.append(medal_balance(frame))
             screen = dict(screen, balance=balances[-1])
         if record:
             record(screen, frame)
 
-    result = buy_magic_item(device, observe)
+    result = buy_magic_item(device, observe, on_error=on_error)
     expected = sum(PRICES[name] * count for name, count in result['submitted'].items())
     spent = None
     if balances and None not in (balances[0], balances[-1]):
@@ -171,5 +179,7 @@ def buy_verified(device, record=None):
     balance = next((value for value in reversed(balances) if value is not None), None)
     result.update(expected=expected, spent=spent, raid_medals=balance)
     if spent != expected:
+        if on_error:
+            on_error(f'奖章支出未核实：预计 {expected}，实测 {spent}', last_shop)
         result['state'] = 'UNVERIFIED'
     return result

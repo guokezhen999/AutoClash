@@ -123,7 +123,7 @@ def _sell_stack(device, view, name, detail, record):
     return count
 
 
-def sell_magic_item(device, record=None):
+def sell_magic_item(device, record=None, *, on_error=None):
     view = _open_inventory(device, record)
     submitted = {}
     skipped = []
@@ -136,7 +136,7 @@ def sell_magic_item(device, record=None):
                 submitted[name] = 0
                 break
             _tap(device, item['target'])
-            _, detail = _wait(device, ('DETAIL',), record=record)
+            frame, detail = _wait(device, ('DETAIL',), record=record)
             if detail['item'] == name and detail['target']:
                 submitted[name] = _sell_stack(device, view, name, detail, record)
                 view = _wait(device, ('INVENTORY',), record=record)
@@ -145,6 +145,8 @@ def sell_magic_item(device, record=None):
             logger.warning('%s 详情为%s，关闭详情（%d/%d）', label, actual, attempt, DETAIL_ATTEMPTS)
             if not detail.get('close'):
                 raise ValueError('未识别到详情关闭按钮，停止操作')
+            if attempt == DETAIL_ATTEMPTS and on_error:
+                on_error(f'{label} 详情连续不符', frame)
             _tap(device, detail['close'], jitter=CLOSE_JITTER)
             view = _wait(device, ('INVENTORY',), record=record)
         else:
