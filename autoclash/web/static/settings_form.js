@@ -1,0 +1,97 @@
+import {checkbox, element} from './api.js';
+import {ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, getField} from './state.js';
+
+export function settingsValues(account) {
+    const switches = {};
+    for (const key of ['selected', ...Object.keys(TASKS), ...HOME_SWITCH_DEFS.map(def => def.key)]) {
+        switches[key] = getField(account, key);
+    }
+    const numbers = {};
+    for (const key of Object.keys(NUMBERS)) {
+        const source = ACCOUNT_THRESHOLDS.includes(key) ? account : account.home;
+        numbers[key] = String(source[key] ?? '');
+    }
+    return {switches, numbers};
+}
+
+export function renderSettings(container, {switches, numbers}, locked, {onSwitch, onNumber, batch = false}) {
+    function section(title, ...controls) {
+        const block = element('section', null, 'settings-section');
+        const heading = element('div', null, 'settings-heading');
+        heading.append(element('h3', title), ...controls);
+        block.append(heading);
+        return block;
+    }
+
+    function toggle(key, label) {
+        const row = element('label');
+        const input = checkbox(label, switches[key], value => {
+            if (key === 'restart_after_deploy') syncBattles(value);
+            onSwitch(key, value);
+        });
+        input.disabled = locked;
+        row.append(input, label);
+        return row;
+    }
+
+    function numberField(key) {
+        const meta = NUMBERS[key];
+        const label = element('label', meta.label, 'field-label');
+        const input = element('input');
+        input.name = key;
+        input.type = 'number';
+        input.min = meta.min;
+        input.max = meta.max ?? MAX_INT;
+        input.step = 1;
+        input.required = meta.required;
+        if (!meta.required) input.placeholder = meta.placeholder ?? '不限';
+        input.disabled = locked;
+        input.value = numbers[key];
+        if (batch) {
+            input.oninput = () => onNumber(key, input.value);
+        } else {
+            input.onchange = () => {
+                if (!input.reportValidity()) {
+                    input.value = numbers[key];
+                    return;
+                }
+                onNumber(key, input.value === '' ? null : input.valueAsNumber);
+            };
+        }
+        label.append(input);
+        return label;
+    }
+
+    function fields(keys) {
+        const grid = element('div', null, 'field-grid');
+        grid.append(...keys.map(numberField));
+        return grid;
+    }
+
+    const tasks = section('任务开关', toggle('selected', '参与下次运行'));
+    const taskList = element('div', null, 'task-options');
+    for (const [key, title] of Object.entries(TASKS)) taskList.append(toggle(key, title));
+    tasks.append(taskList);
+
+    const capital = section('都城设置');
+    capital.append(numberField('capital_donate_threshold'));
+
+    const home = section('家乡进攻设置');
+    const options = element('div', null, 'home-options');
+    for (const {key, label} of HOME_SWITCH_DEFS) options.append(toggle(key, label));
+    home.append(
+        fields(['battles', 'max_skips', 'skip_storage_ratio']),
+        fields(RESOURCES),
+        fields(['wall_threshold', 'wall_spend_percent']),
+        options,
+    );
+
+    const battles = home.querySelector('[name=battles]');
+    function syncBattles(restart) {
+        if (batch && restart && !battles.validity.valid) onNumber('battles', '1');
+        battles.disabled = locked || restart;
+        battles.value = restart ? 1 : numbers.battles;
+    }
+    syncBattles(switches.restart_after_deploy);
+    container.replaceChildren(tasks, capital, home);
+}

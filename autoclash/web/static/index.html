@@ -113,7 +113,6 @@
                                 <tbody id="rows"></tbody>
                             </table>
                         </div>
-                        <p class="table-foot">执行顺序：出售 → 购买 → 都城 → 家乡。出售与购买使用三种配置魔法物品；家乡搜索会消耗金币。</p>
                     </div>
 
                     <div id="launch-bar" class="launch-bar">
@@ -382,18 +381,17 @@
             <section>
                 <h3>运行任务</h3>
                 <ul id="details-tasks" class="details-tasks"></ul>
-                <dl id="details-thresholds" class="details-values"></dl>
             </section>
             <section>
-                <h3>家乡进攻策略</h3>
-                <p id="details-hint" class="muted" hidden></p>
+                <h3>都城设置</h3>
+                <dl id="details-capital" class="details-switches"></dl>
+            </section>
+            <section>
+                <h3>家乡进攻设置</h3>
                 <dl id="details-strategy" class="details-values"></dl>
-                <dl id="details-switches" class="details-switches"></dl>
-            </section>
-            <section>
-                <h3>资源门槛</h3>
                 <dl id="details-resources" class="details-values"></dl>
-                <p class="muted">搜敌时，基础门槛乘以战利品倍数，已设置的资源需同时达标。</p>
+                <dl id="details-walls" class="details-values"></dl>
+                <dl id="details-switches" class="details-switches"></dl>
             </section>
         </div>
         <footer class="drawer-foot">
@@ -422,34 +420,24 @@
                 </button>
             </header>
             <div class="drawer-body">
-                <div id="account-detail" class="form-stack" hidden></div>
+                <div id="account-detail" hidden></div>
 
-                <form id="batch-form" class="form-stack" hidden>
-                    <section class="form-card">
-                        <div class="card-head">
-                            <div class="card-head-text">
-                                <h3>目标账号</h3>
-                                <p class="muted">只会修改勾选的账号。</p>
-                            </div>
-                            <span id="batch-target-count" class="selection-badge">已选 0 / 0</span>
-                        </div>
-                        <div class="target-toolbar">
-                            <button type="button" id="batch-sel-all" class="mini-btn">全选</button>
-                            <button type="button" id="batch-sel-invert" class="mini-btn">反选</button>
-                            <button type="button" id="batch-sel-none" class="mini-btn ghost">清空</button>
-                            <button type="button" id="batch-sel-sync" class="mini-btn ghost">同步运行勾选</button>
+                <form id="batch-form" hidden>
+                    <section class="settings-section">
+                        <div class="settings-heading">
+                            <h3>目标账号</h3>
+                            <span id="batch-target-count" class="muted"></span>
+                            <button type="button" id="batch-sel-all" class="plain">全选</button>
+                            <button type="button" id="batch-sel-invert" class="plain">反选</button>
                         </div>
                         <div id="batch-targets" class="target-list"></div>
                     </section>
-                    <div id="batch-sections" class="form-stack"></div>
+                    <div id="batch-sections"></div>
                 </form>
             </div>
             <footer id="batch-footer" class="drawer-foot" hidden>
-                <p id="batch-preview" class="muted" role="status"></p>
-                <div class="drawer-foot-actions">
-                    <button type="button" id="batch-reset">重置为首个账号</button>
-                    <button type="submit" form="batch-form" id="batch-apply" class="primary">应用到已选账号</button>
-                </div>
+                <p id="batch-preview" role="status"></p>
+                <button type="submit" form="batch-form" id="batch-apply" class="primary">应用到已选账号</button>
             </footer>
         </aside>
     </div>

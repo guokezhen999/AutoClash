@@ -1,7 +1,8 @@
-import {byId, checkbox, element} from './api.js';
+import {byId, element} from './api.js';
 import {accountName, accountSubtitle} from './account_names.js';
 import {setDrawerHeader, showDrawer} from './drawer.js';
-import {ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_HINTS, WALL_HINT, accountIssue, getField, makeChange} from './state.js';
+import {renderSettings, settingsValues} from './settings_form.js';
+import {ACCOUNT_THRESHOLDS, accountIssue, makeChange} from './state.js';
 
 let latestAccounts = [];
 let latestAccountId = null;
@@ -24,198 +25,21 @@ function initAccountView() {
     };
 }
 
-function makeNumberGrid(keys, values, locked, save) {
-    const grid = element('div', null, 'field-grid');
-    for (const key of keys) {
-        const meta = NUMBERS[key];
-        const lockedByRestart = key === 'battles' && values.restart_after_deploy;
-        const box = element('div', null, 'field-box');
-        const label = element('label', meta.label, 'field-label');
-        const input = element('input');
-        input.type = 'number';
-        input.min = meta.min;
-        input.max = meta.max ?? MAX_INT;
-        input.step = 1;
-        input.required = meta.required;
-        input.placeholder = meta.placeholder ?? '';
-        input.disabled = locked || lockedByRestart;
-        input.value = values[key] ?? '';
-        input.onchange = () => {
-            if (!input.reportValidity()) {
-                input.value = values[key] ?? '';
-                return;
-            }
-            save({[key]: input.value === '' ? null : input.valueAsNumber});
-        };
-        label.append(input);
-        const hint = lockedByRestart
-            ? '已开启「进攻后重进」，运行时强制只进攻 1 场'
-            : meta.hint;
-        box.append(label);
-        if (hint) box.append(element('small', hint, 'muted'));
-        grid.append(box);
-    }
-    return grid;
-}
-
 function renderDetail(account, locked) {
-    const name = accountName(account);
     const detail = byId('account-detail');
-    detail.replaceChildren();
-
-    const saveAccount = changes => {
-        latestContext.onSaveBatch([{targets: [account], changes}], true);
-    };
-
-    // Card 1: Running state & task toggles
-    const taskCard = element('section', null, 'form-card');
-    const taskHead = element('div', null, 'card-head');
-    const taskHeadText = element('div', null, 'card-head-text');
-    taskHeadText.append(
-        element('h3', '运行状态与任务开关'),
-        element('p', '修改后即时自动保存，顺序：出售 → 购买 → 都城 → 家乡。', 'muted'),
-    );
-
-    const allTasksOn = Object.keys(TASKS).every(key => getField(account, key));
-    const taskActions = element('div', null, 'card-actions');
-    const btnAll = element('button', allTasksOn ? '取消全选' : '全选任务', 'mini-btn');
-    btnAll.type = 'button';
-    btnAll.disabled = locked;
-    btnAll.setAttribute('aria-pressed', String(allTasksOn));
-    btnAll.onclick = () => {
-        const next = !allTasksOn;
-        saveAccount({sell: next, buy: next, capital: next, home: {enabled: next}});
-    };
-    taskActions.append(btnAll);
-    taskHead.append(taskHeadText, taskActions);
-
-    const selBanner = element('label', null, `selected-banner${account.selected ? ' is-on' : ''}`);
-    const selInfo = element('div');
-    selInfo.append(
-        element('span', '参与下次运行', 'switch-row-label'),
-        element('span', '开启后点击「启动任务」将依次执行已勾选任务', 'switch-row-sub'),
-    );
-    const selInput = checkbox(`参与下次运行 ${name}`, account.selected, value => {
-        saveAccount({selected: value});
+    const save = changes => latestContext.onSaveBatch([{targets: [account], changes}], true);
+    renderSettings(detail, settingsValues(account), locked, {
+        onSwitch: (key, value) => save(makeChange(key, value)),
+        onNumber: (key, value) => {
+            const change = {[key]: value};
+            save(ACCOUNT_THRESHOLDS.includes(key) ? change : {home: change});
+        },
     });
-    selInput.disabled = locked;
-    selBanner.append(selInfo, selInput);
 
-    const grid = element('div', null, 'task-cards-grid');
-    for (const [key, title] of Object.entries(TASKS)) {
-        const isOn = getField(account, key);
-        const card = element('label', null, `task-card${isOn ? ' is-on' : ''}`);
-        const text = element('span');
-        text.append(
-            element('span', title, 'task-card-title'),
-            element('span', TASK_HINTS[key], 'task-card-desc'),
-        );
-        const input = checkbox(`${name} ${title}`, isOn, value => {
-            saveAccount(key === 'home' ? {home: {enabled: value}} : {[key]: value});
-        });
-        input.disabled = locked;
-        card.append(text, input);
-        grid.append(card);
-    }
-
-    taskCard.append(taskHead, selBanner, grid, makeNumberGrid(ACCOUNT_THRESHOLDS, account, locked, saveAccount));
-
-    // Card 2: Home attack strategy
-    const homeEnabled = account.home.enabled;
-    const strategyCard = element('section', null, `form-card${homeEnabled ? '' : ' home-card-muted'}`);
-    const strategyHead = element('div', null, 'card-head');
-    const strategyHeadText = element('div', null, 'card-head-text');
-    strategyHeadText.append(
-        element('h3', '家乡进攻策略'),
-        element('p', homeEnabled ? '当前账号已开启家乡进攻，以下参数将在运行时生效。' : '家乡进攻当前未开启，仍可预先配置参数。', 'muted'),
-    );
-    strategyHead.append(strategyHeadText);
-
-    const strategyGrid = makeNumberGrid(
-        ['battles', 'max_skips', 'wall_threshold', 'wall_spend_percent'],
-        account.home, locked, home => saveAccount({home}),
-    );
-
-    const switches = element('div', null, 'switch-stack');
-    for (const {key, label, sub} of HOME_SWITCH_DEFS) {
-        const row = element('label', null, 'switch-row');
-        const text = element('span');
-        text.append(
-            element('span', label, 'switch-row-label'),
-            element('span', sub, 'switch-row-sub'),
-        );
-        const input = checkbox(`${name} ${label}`, getField(account, key), value => {
-            saveAccount(makeChange(key, value));
-        });
-        input.disabled = locked;
-        row.append(text, input);
-        switches.append(row);
-    }
-
-    strategyCard.append(strategyHead, strategyGrid, element('p', WALL_HINT, 'muted'), switches);
-
-    // Card 3: Resource thresholds
-    const resCard = element('section', null, `form-card${homeEnabled ? '' : ' home-card-muted'}`);
-    const resHead = element('div', null, 'card-head');
-    const resHeadText = element('div', null, 'card-head-text');
-    resHeadText.append(
-        element('h3', '家乡资源门槛'),
-        element('p', '实际门槛 = 填写的基础值 × 战利品倍数。至少填写一项，已填项须同时达标；留空不限。', 'muted'),
-    );
-    resHead.append(resHeadText);
-
-    const resGrid = element('div', null, 'field-grid field-grid-3');
-    for (const key of RESOURCES) {
-        const meta = NUMBERS[key];
-        const box = element('div', null, 'field-box');
-        const label = element('label', meta.label, 'field-label');
-        const row = element('div', null, 'field-input-row');
-        const input = element('input');
-        input.type = 'number';
-        input.min = meta.min;
-        input.max = MAX_INT;
-        input.step = 1;
-        input.placeholder = '不限';
-        input.disabled = locked;
-        input.value = account.home[key] ?? '';
-        input.onchange = () => {
-            if (!input.reportValidity()) {
-                input.value = account.home[key] ?? '';
-                return;
-            }
-            const nextVal = input.value === '' ? null : input.valueAsNumber;
-            saveAccount({home: {[key]: nextVal}});
-        };
-        const clearBtn = element('button', '×', 'field-clear-btn');
-        clearBtn.type = 'button';
-        clearBtn.title = `清空${meta.label}`;
-        clearBtn.setAttribute('aria-label', `清空${meta.label}`);
-        clearBtn.disabled = locked || account.home[key] == null;
-        clearBtn.onclick = () => saveAccount({home: {[key]: null}});
-        row.append(input, clearBtn);
-        label.append(row);
-        box.append(label);
-        resGrid.append(box);
-    }
-
-    resCard.append(resHead, resGrid);
-    if (homeEnabled && RESOURCES.every(key => account.home[key] == null)) {
-        resCard.append(element('div', '⚠ 已开启家乡进攻，但尚未设置任何资源门槛，请在上方至少填写一项。', 'inline-alert'));
-    }
-
-    // Card 4: Shortcut to copy to batch config
-    const syncCard = element('section', null, 'form-card account-copy-card');
-    const syncText = element('div');
-    syncText.append(
-        element('strong', '同步到其他账号'),
-        element('p', '将此账号配置预填到批量编辑抽屉中。', 'muted'),
-    );
-    const copyBtn = element('button', '复制到批量编辑 →', 'accent-outline');
-    copyBtn.type = 'button';
-    copyBtn.onclick = () => latestContext.onCopyToBatch(account);
-    syncCard.append(syncText, copyBtn);
-
-    detail.append(taskCard, strategyCard, resCard, syncCard);
+    const copy = element('button', '复制到批量编辑', 'plain copy-settings');
+    copy.type = 'button';
+    copy.onclick = () => latestContext.onCopyToBatch(account);
+    detail.append(copy);
 }
 
 export function renderAccountDrawer(accounts, requestedId, context) {
@@ -233,11 +57,7 @@ export function renderAccountDrawer(accounts, requestedId, context) {
     const idx = accounts.findIndex(item => item.id === account.id);
 
     const problem = accountIssue(account);
-    const badge = problem
-        ? {text: '待完善', tone: 'warn'}
-        : account.selected
-            ? {text: '已选运行', tone: 'online'}
-            : {text: '未参与', tone: ''};
+    const badge = problem ? {text: '待完善', tone: 'warn'} : null;
 
     showDrawer('account');
     setDrawerHeader(accountName(account), accountSubtitle(account), badge);

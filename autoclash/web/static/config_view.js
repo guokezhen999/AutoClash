@@ -60,22 +60,18 @@ function openDetails(account) {
         tasks.append(task);
     }
 
-    byId('details-thresholds').replaceChildren(
-        detailValue('满仓跳过', account.skip_storage_ratio == null ? '关闭' : `${account.skip_storage_ratio}%`),
-        detailValue('都城捐币', account.capital_donate_threshold == null
-            ? '不捐' : `超过 ${account.capital_donate_threshold.toLocaleString('zh-CN')}`),
+    byId('details-capital').replaceChildren(
+        detailValue(NUMBERS.capital_donate_threshold.label, account.capital_donate_threshold == null
+            ? '不捐献' : account.capital_donate_threshold.toLocaleString('zh-CN')),
     );
-
-    const hints = [];
-    if (!home.enabled) hints.push('家乡任务已关闭，以下为预设配置。');
-    if (home.enabled && home.restart_after_deploy) hints.push('已开启「进攻后重进」，每轮只进攻 1 场。');
-    byId('details-hint').textContent = hints.join('');
-    byId('details-hint').hidden = !hints.length;
     byId('details-strategy').replaceChildren(
-        detailValue(NUMBERS.battles.label, `${home.battles} 场`),
+        detailValue(NUMBERS.battles.label, `${home.restart_after_deploy ? 1 : home.battles} 场`),
         detailValue(NUMBERS.max_skips.label, `${home.max_skips} 次`),
+        detailValue('满仓跳过', account.skip_storage_ratio == null ? '关闭' : `${account.skip_storage_ratio}%`),
+    );
+    byId('details-walls').replaceChildren(
         detailValue('城墙升级阈值', home.wall_threshold == null ? '关闭' : `${home.wall_threshold}%`),
-        detailValue('升级城墙资源消耗', `${home.wall_spend_percent}%`),
+        detailValue('城墙资源消耗上限', `${home.wall_spend_percent}%`),
     );
     byId('details-switches').replaceChildren(...HOME_SWITCH_DEFS.map(({key, label}) =>
         detailValue(label, home[key] ? '开启' : '关闭', home[key] ? 'is-on' : '')

@@ -1,13 +1,6 @@
 import {accountName} from './account_names.js';
 
 export const TASKS = {sell: '出售', buy: '购买', capital: '都城', home: '家乡'};
-export const TASK_SHORT = {sell: '售', buy: '买', capital: '都', home: '家'};
-export const TASK_HINTS = {
-    sell: '出售三种配置魔法物品，先卖后买',
-    buy: '购买三种配置魔法物品',
-    capital: '消耗当前账号剩余都城突袭次数',
-    home: '按下方进攻参数与资源门槛搜索并进攻',
-};
 export const TASK_LABELS = {
     ...TASKS,
     cwl_medals: '联赛奖章',
@@ -30,29 +23,22 @@ export const RUN_STATES = {
 };
 export const ACCOUNT_THRESHOLDS = ['skip_storage_ratio', 'capital_donate_threshold'];
 export const NUMBERS = {
-    skip_storage_ratio: {
-        label: '满仓跳过 (%)', min: 1, max: 100, required: false, placeholder: '关闭',
-        hint: '金币、圣水和黑油均达到该比例时，跳过剩余家乡进攻。',
-    },
-    capital_donate_threshold: {
-        label: '都城捐币阈值', min: 1, required: false, placeholder: '不捐',
-        hint: '都城币超过该值时，先捐币再进攻。留空不捐。',
-    },
-    battles: {label: '目标场数', min: 1, required: true, hint: '本轮至少完成的有效进攻场数'},
-    max_skips: {label: '每场最大换人', min: 0, required: true, hint: '为 0 时只看首个对手；未达标则结束该账号本轮家乡进攻'},
-    wall_threshold: {label: '城墙升级阈值 (%)', min: 1, max: 100, required: false, placeholder: '留空关闭'},
-    wall_spend_percent: {label: '升级城墙资源消耗 (%)', min: 1, max: 100, required: true},
+    skip_storage_ratio: {label: '满仓跳过 (%)', min: 1, max: 100, required: false, placeholder: '关闭'},
+    capital_donate_threshold: {label: '都城币捐献阈值', min: 1, required: false, placeholder: '不捐献'},
+    battles: {label: '目标场数', min: 1, required: true},
+    max_skips: {label: '每场最大换人', min: 0, required: true},
+    wall_threshold: {label: '城墙升级阈值 (%)', min: 1, max: 100, required: false, placeholder: '关闭'},
+    wall_spend_percent: {label: '城墙资源消耗上限 (%)', min: 1, max: 100, required: true},
     gold: {label: '最低金币', min: 0, required: false},
     elixir: {label: '最低圣水', min: 0, required: false},
     dark_elixir: {label: '最低黑油', min: 0, required: false},
 };
 export const RESOURCES = ['gold', 'elixir', 'dark_elixir'];
-export const WALL_HINT = '每场进攻前，金币或圣水储量超过阈值时，优先用储量占比高的资源升级最便宜的城墙。消耗上限按金币与圣水总量计算。';
 export const HOME_SWITCH_DEFS = [
-    {key: 'event_rewards', label: '自动领取活动奖励', sub: '家乡进攻结束后检查领取'},
-    {key: 'donate_reinforcements', label: '自动捐献', sub: '回营后先用圣水或黑油捐献，可单独开启'},
-    {key: 'request_reinforcements', label: '自动请求增援', sub: '每场回营后请求一次，倒计时中跳过请求'},
-    {key: 'restart_after_deploy', label: '进攻后重进', sub: '下完兵、法术与技能后重启（开启时仅 1 场）'},
+    {key: 'event_rewards', label: '自动领取活动奖励'},
+    {key: 'donate_reinforcements', label: '自动捐献'},
+    {key: 'request_reinforcements', label: '自动请求增援'},
+    {key: 'restart_after_deploy', label: '进攻后重进'},
 ];
 export const MAX_INT = 2147483647;
 

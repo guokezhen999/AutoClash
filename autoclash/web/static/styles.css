@@ -321,15 +321,6 @@ button svg, .empty svg {
     border-color: var(--accent);
     background: var(--accent-soft);
 }
-.mini-btn.ghost {
-    background: transparent;
-    border-color: transparent;
-    color: var(--muted);
-}
-.mini-btn.ghost:hover:not(:disabled) {
-    background: var(--surface-hover);
-    color: var(--ink);
-}
 .mini-btn.danger-ghost {
     color: var(--red);
     border-color: var(--red-border);
@@ -1126,9 +1117,9 @@ time {
 .drawer-panel {
     position: relative;
     z-index: 1;
-    width: min(540px, 94vw);
+    width: min(540px, 100vw);
     height: 100%;
-    background: var(--bg);
+    background: var(--surface);
     box-shadow: var(--shadow-lg);
     display: flex;
     flex-direction: column;
@@ -1147,7 +1138,7 @@ time {
 .drawer-body {
     flex: 1;
     overflow-y: auto;
-    padding: 16px 18px 24px;
+    padding: 0 22px 16px;
 }
 .drawer-foot {
     padding: 12px 18px;
@@ -1160,111 +1151,67 @@ time {
     flex-wrap: wrap;
 }
 .drawer-foot p { flex: 1; min-width: 180px; font-size: 12.5px; color: var(--ink-soft) }
-.drawer-foot-actions { display: flex; gap: 8px }
 
-/* Forms inside Drawer */
-.form-stack { display: grid; gap: 14px }
-.form-card {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 14px 16px;
+/* Shared account and batch settings */
+.settings-section {
+    display: grid;
+    gap: 12px;
+    padding: 17px 0;
+    border-bottom: 1px solid var(--line);
 }
-.card-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    margin-bottom: 12px;
-}
-.card-head-text p { margin-top: 2px; font-size: 12px }
-.card-actions { display: flex; gap: 4px; flex-wrap: wrap }
-.selection-badge {
-    font-size: 12px;
-    font-weight: 600;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: #e9eff5;
-    color: var(--ink-soft);
-}
-
-.selected-banner {
+.settings-section:last-child { border-bottom: 0 }
+.settings-heading {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: var(--surface-subtle);
-    border: 1px solid var(--line);
-    margin-bottom: 12px;
-}
-.selected-banner.is-on {
-    background: var(--accent-soft);
-    border-color: var(--accent-border);
-}
-
-.task-cards-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
 }
-.task-card {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    border: 1.5px solid var(--line);
-    background: var(--surface);
-}
-.task-card:hover { border-color: var(--accent-border) }
-.task-card.is-on {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-}
-.task-card-title { font-weight: 650; font-size: 13.5px; color: var(--ink); display: block }
-.task-card.is-on .task-card-title { color: var(--accent) }
-.task-card-desc { font-size: 11.5px; color: var(--muted); display: block; margin-top: 2px; line-height: 1.4 }
-
-.switch-stack { display: grid; gap: 8px; margin-top: 12px }
-.switch-stack:first-child, .card-head + .switch-stack { margin-top: 0 }
-.switch-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 9px 11px;
-    border-radius: 8px;
-    border: 1px solid var(--line);
-    background: var(--surface-subtle);
-}
-.switch-row-label { font-weight: 600; font-size: 13px; color: var(--ink); display: block }
-.switch-row-sub { font-size: 11.5px; color: var(--muted); display: block }
-
-.field-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-}
-.field-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) }
-.field-box { display: flex; flex-direction: column; gap: 5px; min-width: 0 }
-.field-label {
-    display: flex;
+.settings-heading label { margin-left: auto }
+.settings-section h3 { font-size: 15px }
+.settings-section label { font-size: 13.5px; color: var(--ink-soft) }
+.task-options, .home-options, .field-grid { display: grid; gap: 12px }
+.task-options { grid-template-columns: repeat(4, 1fr) }
+.home-options { grid-template-columns: repeat(2, 1fr); margin-top: 4px }
+.field-grid { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr) }
+.settings-section .field-label {
     flex-direction: column;
     align-items: stretch;
     gap: 5px;
     font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ink-soft);
+    font-weight: 550;
 }
-.field-label input[type=number] { width: 100%; min-width: 0; padding: 6px 8px; color: var(--ink) }
-.field-input-row { display: flex; gap: 4px; align-items: center }
-.field-input-row input[type=number] { flex: 1; min-width: 0 }
-.field-clear-btn { padding: 6px 8px; font-size: 13px; color: var(--muted); flex: none }
-.home-card-muted { opacity: 0.78 }
+.field-label input[type=number] {
+    width: 100%;
+    min-width: 0;
+    padding: 6px 9px;
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+}
+.settings-section > .field-label {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13.5px;
+    font-weight: 400;
+}
+.settings-section > .field-label input { width: calc((100% - 12px) / 2) }
+.copy-settings { color: var(--accent); margin: 12px 0 0 auto }
+#batch-target-count { margin-right: auto; font-size: 13px; font-variant-numeric: tabular-nums }
+.settings-heading .plain { color: var(--accent); padding: 2px 4px }
+.target-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
+    max-height: 136px;
+    overflow-y: auto;
+}
+.target-item { min-height: 34px; padding: 3px 0 }
+.target-item:hover, .target-item:has(:checked) { color: var(--accent) }
+.target-name { overflow-wrap: anywhere }
+#batch-footer { justify-content: flex-end }
+#batch-preview:empty { display: none }
+#batch-preview { color: var(--red) }
 .inline-alert {
     margin-top: 10px;
     padding: 9px 12px;
@@ -1274,55 +1221,6 @@ time {
     color: var(--amber);
     font-size: 12.5px;
 }
-.account-copy-card {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-}
-.account-copy-card p { font-size: 12px; margin-top: 2px }
-
-/* Batch Target Picker inside Drawer */
-.target-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 8px;
-}
-.target-list {
-    max-height: 200px;
-    overflow-y: auto;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 6px;
-    display: grid;
-    gap: 3px;
-    background: var(--surface-subtle);
-}
-.target-item {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 6px 8px;
-    border-radius: 6px;
-    border: 1px solid transparent;
-}
-.target-item:hover { background: var(--surface) }
-.target-item.checked {
-    background: var(--accent-soft);
-    border-color: var(--accent-border);
-}
-.target-info { flex: 1; min-width: 0 }
-.target-name-line {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-.target-name { overflow-wrap: anywhere; font-weight: 600; font-size: 13px; color: var(--ink) }
-.target-meta { display: flex; flex-wrap: wrap; gap: 3px }
 
 /* Segmented Controls */
 .segmented {
@@ -1350,7 +1248,6 @@ time {
     color: var(--accent);
     box-shadow: 0 1px 2px rgba(22, 36, 54, 0.08);
 }
-.seg-btn.seg-off[aria-pressed=true] { color: var(--red) }
 
 /* Shared dialogs */
 .dialog {
@@ -1492,7 +1389,6 @@ body:has(.config-details[open]) { overflow: hidden }
 }
 .details-account strong { font-size: 18px; line-height: 1.4 }
 .config-details .inline-alert { margin: 0 }
-.config-details section .muted { font-size: 12px; margin-top: 6px }
 .details-tasks, .details-values {
     display: grid;
     grid-auto-flow: column;
@@ -1677,7 +1573,6 @@ body:has(.config-details[open]) { overflow: hidden }
     .device-card { min-width: 190px; flex: none }
     .sidebar-foot, .discovery-msg:empty { display: none }
     .main { padding: 16px 12px 28px }
-    .task-cards-grid, .field-grid, .field-grid-3 { grid-template-columns: 1fr }
     .launch-hint { margin-left: 0; width: 100% }
     .stats-overview { grid-template-columns: repeat(2, minmax(0, 1fr)) }
     .stats-overview > div:nth-child(odd) { border-left: none }
@@ -1701,6 +1596,14 @@ body:has(.config-details[open]) { overflow: hidden }
     .main-nav { order: 1; width: 100%; height: 40px; justify-content: space-between }
 }
 @media (max-width: 580px) {
+    .drawer-body { padding: 0 14px 12px }
+    .drawer-head { padding: 12px 14px }
+    .drawer-titles .heading { flex-wrap: wrap; gap: 4px }
+    .field-grid, .task-options, .home-options { gap: 10px 8px }
+    .field-label input[type=number] { padding: 6px }
+    .settings-section .field-label { font-size: 12px }
+    .settings-section label { font-size: 13px }
+    .drawer-nav .mini-btn { padding: 4px 6px }
     .detail-head { padding: 14px 12px 4px }
     .detail-bar { padding: 0 8px 0 12px }
     .tabs { gap: 14px }
