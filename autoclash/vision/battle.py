@@ -206,9 +206,39 @@ def diagonal_support(edge, slope):
     return cv2.filter2D(edge, -1, diagonal if slope > 0 else diagonal[::-1])
 
 
-def _boundary(field, inside, outside):
-    redness = field[:, :, 2].astype(np.float32) - field[:, :, 1]
-    ridge = (redness > 20) & (redness - cv2.blur(redness, (7, 7)) > 25)
+def _hud_mask(height, width):
+    mask = np.zeros((height, width), dtype=bool)
+    scale_x, scale_y = width / 1600.0, height / 900.0
+    for left, top, right, bottom in _HUD_BOXES:
+        mask[round(top * scale_y):round(bottom * scale_y),
+             round(left * scale_x):round(right * scale_x)] = True
+    mask[:8, :] = True
+    mask[-8:, :] = True
+    mask[:, :8] = True
+    mask[:, -8:] = True
+    return mask
+
+
+def _shift(array, dx, dy):
+    height, width = array.shape[:2]
+    shifted = np.zeros_like(array)
+    y1, y2 = max(0, -dy), min(height, height - dy)
+    x1, x2 = max(0, -dx), min(width, width - dx)
+    shifted[y1:y2, x1:x2] = array[y1 + dy:y2 + dy, x1 + dx:x2 + dx]
+    return shifted
+
+
+def _red_ridge(field, lab, hud):
+    blue, green, red = (field[:, :, channel].astype(np.float32) for channel in range(3))
+    a_channel = lab[:, :, 1]
+    red_sig = red - 0.5 * (green + blue)
+    red_local = red_sig - cv2.blur(red_sig, (9, 9))
+    a_local = a_channel - cv2.blur(a_channel, (9, 9))
+    r_local = red - cv2.blur(red, (9, 9))
+    return (~hud) & (red_local > 16) & (a_local > 4) & (r_local > 8) & (red > 80)
+
+
+def _boundary(ridge, inside, outside):
     inner_fraction = cv2.blur(inside.astype(np.float32), (11, 11))
     outer_fraction = cv2.blur(outside.astype(np.float32), (11, 11))
     edge = (ridge & (inner_fraction > 0.15) & (outer_fraction > 0.15)).astype(np.uint8)
@@ -220,13 +250,74 @@ def _boundary(field, inside, outside):
 def _ground_masks(frame):
     height, width = frame.shape[:2]
     field = cv2.resize(frame, (960, round(height * 960 / width)), interpolation=cv2.INTER_AREA)
-    hue, saturation, value = cv2.split(cv2.cvtColor(field, cv2.COLOR_BGR2HSV))
-    inner_hue, light = _inner_grass(hue, saturation, value)
-    ground = (saturation > 40) & (value > light * 0.65) & (value < light * 1.35)
-    inside = ground & (hue >= inner_hue - 4) & (hue <= inner_hue + 3)
-    outside = ground & (hue > inner_hue + 3) & (hue <= 60)
-    edge = _boundary(field, inside, outside)
-    if not edge.any():
+    hud = _hud_mask(*field.shape[:2])
+    lab = cv2.cvtColor(field, cv2.COLOR_BGR2LAB).astype(np.float32)
+    light, a_channel, b_channel = lab[:, :, 0], lab[:, :, 1], lab[:, :, 2]
+
+    ridge = _red_ridge(field, lab, hud)
+    ridge_u8 = ridge.astype(np.uint8)
+    support_pos = diagonal_support(ridge_u8, 1)
+    support_neg = diagonal_support(ridge_u8, -1)
+    edge_pos = ridge & (support_pos >= 14) & (support_pos > support_neg + 2)
+    edge_neg = ridge & (support_neg >= 14) & (support_neg > support_pos + 2)
+
+    lab_smooth = cv2.blur(lab, (3, 3))
+    l_var = cv2.blur(light * light, (3, 3)) - cv2.blur(light, (3, 3)) ** 2
+    smooth = l_var < 120
+
+    out_samples, in_samples = [], []
+    for edge_dir, (dx, dy) in ((edge_pos, (-3, 4)), (edge_neg, (-3, -4))):
+        both = edge_dir & _shift(smooth, dx, dy) & _shift(smooth, -dx, -dy)
+        if not both.any():
+            continue
+        side1 = _shift(lab_smooth, dx, dy)[both]
+        side2 = _shift(lab_smooth, -dx, -dy)[both]
+        da = side1[:, 1] - side2[:, 1]
+        valid = (
+            (np.abs(da) >= 2.5)
+            & (np.abs(da) <= 26.0)
+            & (np.abs(side1[:, 0] - side2[:, 0]) < 25.0)
+            & (np.abs(side1[:, 2] - side2[:, 2]) < 18.0)
+        )
+        if not valid.any():
+            continue
+        side1, side2, da = side1[valid], side2[valid], da[valid]
+        in_samples.append(np.where(da[:, None] > 0, side1, side2))
+        out_samples.append(np.where(da[:, None] > 0, side2, side1))
+
+    if not out_samples:
+        raise MissingDeploymentArea('未检测到明显的禁放区着色')
+
+    s_out = np.concatenate(out_samples, axis=0)
+    s_in = np.concatenate(in_samples, axis=0)
+    bin_a = np.clip((s_out[:, 1] // 8).astype(np.int32), 0, 31)
+    bin_b = np.clip((s_out[:, 2] // 8).astype(np.int32), 0, 31)
+    grid = np.zeros((32, 32), dtype=np.int32)
+    np.add.at(grid, (bin_a, bin_b), 1)
+    grid_smooth = cv2.blur(grid.astype(np.float32), (3, 3))
+    best_a, best_b = np.unravel_index(int(grid_smooth.argmax()), grid_smooth.shape)
+    center_a, center_b = best_a * 8 + 4, best_b * 8 + 4
+    in_cluster = (np.abs(s_out[:, 1] - center_a) <= 12) & (np.abs(s_out[:, 2] - center_b) <= 12)
+    cluster_count = int(in_cluster.sum())
+    if cluster_count < 240 or cluster_count / len(s_out) < 0.55:
+        raise MissingDeploymentArea('未检测到明显的禁放区着色')
+
+    med_out = np.median(s_out[in_cluster], axis=0)
+    med_in = np.median(s_in[in_cluster], axis=0)
+    da_med = float(med_in[1] - med_out[1])
+    if da_med < 4.0:
+        raise MissingDeploymentArea('未检测到明显的禁放区着色')
+
+    l_mid, a_mid, b_mid = 0.5 * (med_out + med_in)
+    ground = (~hud) & (np.abs(light - l_mid) < 42.0) & (np.abs(b_channel - b_mid) < 22.0)
+    a_span = max(10.0, da_med * 1.4)
+    outside = ground & (a_channel < a_mid) & (a_channel >= med_out[1] - a_span)
+    inside = ground & (a_channel >= a_mid) & (a_channel <= med_in[1] + a_span)
+    if float((outside & smooth).mean()) < 0.010 or float((inside & smooth).mean()) < 0.040:
+        raise MissingDeploymentArea('未检测到明显的禁放区着色')
+
+    edge = _boundary(ridge, inside, outside)
+    if int(edge.sum()) < 250:
         raise MissingDeploymentArea('未找到分隔两种地面的部署边界')
     distance = cv2.distanceTransform(1 - edge, cv2.DIST_L2, 5)
     return inside, outside, distance

@@ -13,9 +13,16 @@ from autoclash.vision.template import load_template, match_template
 TEMPLATE_DIR = Path(__file__).resolve().parents[2] / 'res/template/reinforcement'
 
 
-def _icon(frame, name, roi):
+def _match_icon(frame, name, roi, *, mode='color', check_faded=False):
     template = load_template(TEMPLATE_DIR / f'{name}.png')
-    hit = match_template(frame, template, roi=roi, threshold=0.82, max_diff=30)
+    return match_template(
+        frame, template, roi=roi, threshold=0.82, mode=mode,
+        max_diff=30, check_faded=check_faded,
+    )
+
+
+def _icon(frame, name, roi):
+    hit = _match_icon(frame, name, roi)
     return hit.center if hit else None
 
 
@@ -28,9 +35,11 @@ def detect_reinforcement(frame):
         # The gem shortcut replaces the castle during cooldown. Never tap it.
         if _icon(frame, 'gem', (495, 801, 606, 860)):
             return {'state': 'COOLDOWN', 'close': close}
-        castle = _icon(frame, 'castle', (481, 793, 610, 898))
+        castle = _match_icon(frame, 'castle', (481, 793, 610, 898), mode='auto', check_faded=True)
         if castle:
-            return {'state': 'CASTLE_READY', 'target': castle, 'close': close}
+            if castle.gray:
+                return {'state': 'CASTLE_DISABLED', 'close': close}
+            return {'state': 'CASTLE_READY', 'target': castle.center, 'close': close}
         timer = read_text(frame[857:886, 512:599])
         if '分' in timer or '秒' in timer:
             return {'state': 'COOLDOWN', 'close': close}

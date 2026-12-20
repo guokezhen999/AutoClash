@@ -16,6 +16,7 @@ MAX_TAPS = 20
 MAX_RATING_TAPS = 3
 MAX_CLAIM_TAPS = 3
 MAX_CONTINUE_TAPS = 3
+CLAIM_TRANSITION_WAIT = 3.5
 RATING_JITTER = (14, 6)
 BUTTON_JITTER = (24, 12)
 CHEST_TAP_JITTER = (50, 40)
@@ -82,6 +83,11 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
             sleep_jitter(0.6, 0.15)
             current = device.screenshot()
             screen = detect_chest(current)
+            transition_deadline = min(deadline, time.monotonic() + CLAIM_TRANSITION_WAIT)
+            while screen['state'] == 'UNKNOWN' and time.monotonic() < transition_deadline:
+                sleep_jitter(0.45, 0.12)
+                current = device.screenshot()
+                screen = detect_chest(current)
             continue
 
         if state == 'CHEST_SINGLE_TAP':
