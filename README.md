@@ -100,9 +100,35 @@ venv/bin/python -m autoclash.cli.web
 
 ---
 
+## 商城奖励
+
+打开控制台顶部的 [商城奖励](http://127.0.0.1:8000/store)。这个页面独立于 ADB 设备和游戏任务，使用 macOS 默认 Chrome 个人资料的登录状态。
+
+1. 点击「检测商城账号」。若弹出 Playwright 授权窗口，**不要选中任何标签页或标签组**，看到 “Nothing selected” 后点击 **Allow**。
+2. 按昵称或邮箱搜索，勾选需要领取的账号，点击「领取所选奖励」。表头全选只影响当前筛选结果，清空选择会取消所有勾选。需要手动授权时，每批领取只授权一次。
+3. 在「领取记录」中按账号查看时间、结果和物品。每次看到商城显示「已兑换」就会保存对应物品，刷新核对后标记为「已领取」。遇到「待复核」或「已中断」请先检查商城，已提交的操作无法撤销。
+
+每批任务在一个独立 Chrome 窗口里依次切换账号。只领取「奖励之路」明确标为「可领取」的物品。Chrome 各窗口共用商城会话，运行期间请勿同时切换商城账号或运行商城 CLI。刷新或关闭控制台页面不影响后台任务。邮箱、昵称和网页领取记录保存在本机 `launcher.sqlite3`，不会导入以前的 CLI 记录。
+
+首次配置时，在当前 Chrome 中安装 [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)，并在项目根目录安装独立的商城环境。已有 `.venv` 时跳过创建步骤。
+
+```bash
+uv venv --python 3.13 .venv
+uv pip install --python .venv/bin/python -r requirements-store.txt
+```
+
+Web 服务仍使用 `venv/bin/python -m autoclash.cli.web` 启动。默认手动授权。如果启动服务的终端已设置 `PLAYWRIGHT_MCP_EXTENSION_TOKEN`，商城进程会使用该令牌连接，网页不接收或保存令牌。
+
+也可以单独运行商城命令。把示例中的邮箱换成实际邮箱，去掉 `--preview` 后会实际领取。
+
+```bash
+.venv/bin/python -m autoclash.cli.store_accounts --manual --show-email
+.venv/bin/python -m autoclash.cli.store_reward 'name@example.com' --manual --preview
+```
+
 ## 命令行工具（CLI）
 
-所有命令均在仓库根目录使用 `venv/bin/python` 运行。多数识别与执行命令同时支持：
+以下 ADB 命令均在仓库根目录使用 `venv/bin/python` 运行。多数识别与执行命令同时支持：
 - `--image <路径>`：离线识别单张 PNG 或目录，不连接设备
 - `-s <设备序列号>`：操作指定 ADB 设备（运行前建议先 `adb devices -l` 核对）
 - `--resolution <宽x高>`：指定设备分辨率（如 `1600x900`、`2560x1440`，默认自动适配）

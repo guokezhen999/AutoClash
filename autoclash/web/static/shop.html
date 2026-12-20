@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>商城奖励 · AutoClash</title>
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/shop.css">
+    <script type="module" src="/shop.js"></script>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><path d="M7 22 15 7h2l8 15h-5l-4-8-4 8z"/><circle cx="16" cy="22" r="2"/></svg>
+            AutoClash
+        </div>
+        <nav class="main-nav" aria-label="主导航">
+            <a class="nav-link" href="/#/config">运行配置</a>
+            <a class="nav-link" href="/#/special">特殊功能</a>
+            <a class="nav-link" href="/#/run">当前运行</a>
+            <a class="nav-link" href="/#/history">历史记录</a>
+            <a class="nav-link" href="/#/statistics">账号统计</a>
+            <a class="nav-link" href="/store" aria-current="page">商城奖励</a>
+        </nav>
+        <span class="local"><i></i>仅本机访问</span>
+    </header>
+    <main class="shop">
+        <header class="page-head">
+            <div class="page-title">
+                <h1>商城奖励</h1>
+                <p class="page-sub">在独立 Chrome 窗口中，按账号依次领取「奖励之路」的可领取物品。</p>
+            </div>
+            <div class="page-actions">
+                <button id="scan" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>检测商城账号</button>
+                <button id="claim" class="primary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v11h16V10M2 6h20v4H2zM12 6v15M12 6C6 6 5 2 8 2c2 0 3 2 4 4Zm0 0c6 0 7-4 4-4-2 0-3 2-4 4Z"/></svg><span id="claim-label">领取所选奖励</span></button>
+            </div>
+        </header>
+        <div id="auth" class="auth" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></svg>
+            <span>Chrome 弹出授权窗口时，<strong>不要勾选任何标签页或标签组</strong>，看到 “Nothing selected” 后直接点 <strong>Allow</strong>。</span>
+        </div>
+        <p id="error" role="alert" hidden></p>
+        <div id="progress" role="status" hidden><i></i><span></span></div>
+        <section class="panel" aria-labelledby="accounts-title">
+            <header class="section-head">
+                <h2 id="accounts-title">商城账号 <small id="count">0</small></h2>
+                <span id="scan-time" class="sub"></span>
+                <input id="search" type="text" placeholder="搜索昵称或邮箱" aria-label="搜索昵称或邮箱" autocomplete="off">
+            </header>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th class="pick"><input type="checkbox" id="all" aria-label="全选筛选结果" disabled></th>
+                        <th>Supercell ID</th><th>最近状态</th><th>本次已兑换</th><th>最近执行时间</th></tr></thead>
+                    <tbody id="accounts"></tbody>
+                </table>
+            </div>
+            <div id="account-empty" class="empty-area">
+                <svg viewBox="0 0 64 54" aria-hidden="true"><rect x="6" y="4" width="52" height="41" rx="6"/><path d="M6 15h52M13 10h1m5 0h1m5 0h1M16 38a9 9 0 0 1 17 0m6-13h11m-11 7h7"/><circle cx="24.5" cy="25" r="4.6"/></svg>
+                <strong id="empty-title">还没有商城账号</strong>
+                <p id="empty-tip">点击「检测商城账号」，读取 Chrome 已保存的 Supercell ID。</p>
+            </div>
+            <footer class="section-foot"><span id="selected">已选 0 个账号</span><button id="clear" disabled>清空选择</button></footer>
+        </section>
+        <section class="panel" aria-labelledby="history-title">
+            <header class="section-head"><h2 id="history-title">领取记录 <small id="total">0</small></h2>
+                <select id="filter" aria-label="按账号筛选领取记录"><option value="">全部账号</option></select>
+            </header>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>时间</th><th>Supercell ID</th><th>领取结果</th><th>已兑换物品</th></tr></thead>
+                    <tbody id="history"></tbody>
+                </table>
+            </div>
+            <p id="history-empty" class="empty-area">暂无领取记录</p>
+            <footer id="pages" class="section-foot" hidden>
+                <button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button>
+            </footer>
+        </section>
+    </main>
+</body>
+</html>

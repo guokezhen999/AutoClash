@@ -7,7 +7,7 @@ import subprocess
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -21,8 +21,9 @@ from autoclash.device.discovery import (
 from autoclash.runner.capture import read_manifest
 from autoclash.runner.manager import Manager
 from autoclash.web.schemas import (
-    AccountsReplace, Connect, CwlMedalsStart, Migrate, Patch, Resolution, SaveScreenshots, Start,
+    AccountsReplace, Connect, CwlMedalsStart, Migrate, Patch, Resolution, SaveScreenshots, ShopClaim, Start,
 )
+from autoclash.web.shop import Shop
 from autoclash.web.store import Conflict, Store
 
 
@@ -43,10 +44,12 @@ async def lifespan(app):
             raise RuntimeError('网页启动台已在运行') from error
         app.state.store = Store(DATA_DIR / 'launcher.sqlite3', captures_dir=CAPTURES_DIR)
         app.state.manager = Manager(app.state.store)
+        app.state.shop = Shop(app.state.store.db)
         app.state.discovery = asyncio.Lock()
         try:
             yield
         finally:
+            await app.state.shop.close()
             await app.state.manager.close()
             app.state.store.db.close()
 
@@ -70,6 +73,8 @@ async def local_only(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request, error):
+    if request.url.path.startswith('/api/shop/'):
+        return JSONResponse({'detail': '请检查商城账号选择或记录页码。'}, 422)
     return JSONResponse({'detail': '设置无效，请检查任务开关、场数、换人次数、资源门槛、满仓跳过比例或都城捐币阈值'}, 422)
 
 
@@ -196,6 +201,32 @@ async def _launch(serial, start=None):
         return app.state.manager.start(serial, start)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+
+
+@app.get('/store')
+async def store_page():
+    return FileResponse(STATIC / 'shop.html')
+
+
+@app.get('/api/shop/state')
+async def shop_state():
+    return app.state.shop.state()
+
+
+@app.post('/api/shop/scan', status_code=202)
+async def shop_scan():
+    return app.state.shop.start()
+
+
+@app.post('/api/shop/claim', status_code=202)
+async def shop_claim(body: ShopClaim):
+    return app.state.shop.start(body.account_ids)
+
+
+@app.get('/api/shop/history')
+async def shop_history(account_id: int = Query(None, gt=0, le=2**63-1),
+                       page: int = Query(1, ge=1, le=2**31-1)):
+    return app.state.shop.history(account_id, page)
 
 
 @app.get('/api/statistics')

@@ -49,6 +49,10 @@ class Patch(StrictModel):
     changes: Changes
 
 
+class ShopClaim(StrictModel):
+    account_ids: list[Positive] = Field(min_length=1)
+
+
 class AccountEntry(StrictModel):
     id: Optional[Positive] = None
     name: str = Field(min_length=1, max_length=128)

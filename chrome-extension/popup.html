@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>AutoClash · 商城连接测试</title>
+<style>
+    body { width: 312px; margin: 0; padding: 20px; font: 14px/1.55 -apple-system, "PingFang SC", sans-serif; color: #162436 }
+    header { display: flex; align-items: center; justify-content: space-between; font-weight: 650; color: #0d7a6f }
+    small, footer { font-size: 12px; color: #64758a; font-weight: 400 }
+    h1 { font-size: 20px; margin: 14px 0 6px }
+    p { color: #3c4f65; margin: 0 0 16px }
+    section { background: #f3f6f9; border-radius: 9px; padding: 12px; margin-bottom: 16px }
+    section[data-state="ok"] { background: #e6f5f2; color: #09635a }
+    section[data-state="error"] { background: #fef6e7; color: #a85a10 }
+    div { overflow-wrap: anywhere; font-size: 13px }
+    button { width: 100%; background: #0d7a6f; color: white; border: 0; border-radius: 8px; padding: 10px; font: inherit; font-weight: 600; cursor: pointer }
+    button:hover { background: #09635a }
+    button:disabled { opacity: .65; cursor: wait }
+    footer { margin-top: 10px; text-align: center }
+</style>
+<header>AutoClash <small>store.supercell.com</small></header>
+<h1>商城连接测试</h1>
+<p>用当前 Chrome 个人资料在后台打开商城，读取页面后自动关闭测试页。</p>
+<section aria-live="polite">
+    <strong id="status">正在检查状态…</strong>
+    <div id="title"></div>
+    <div id="detail"></div>
+    <small id="meta"></small>
+</section>
+<button disabled>测试后台控制</button>
+<footer>只读测试 · 不切换账号 · 不领取奖励</footer>
+<script src="popup.js"></script>
+</html>
