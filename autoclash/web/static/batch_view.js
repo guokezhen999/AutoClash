@@ -1,7 +1,7 @@
 import {byId, checkbox, element} from './api.js';
 import {accountLabel, accountName} from './account_names.js';
 import {setDrawerHeader, showDrawer} from './drawer.js';
-import {HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_SHORT, getField} from './state.js';
+import {HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_SHORT, WALL_HINT, getField} from './state.js';
 
 const SWITCH_DEFS = [
     {key: 'sell', label: '出售', sub: '魔法物品出售'},
@@ -41,8 +41,9 @@ function buildPayload() {
             continue;
         }
         const parsed = Number(value);
-        if (value === '' || !Number.isInteger(parsed) || parsed < meta.min || parsed > MAX_INT) {
-            return {error: `${meta.label}需为 ${meta.min} ~ ${MAX_INT} 的整数`};
+        const max = meta.max ?? MAX_INT;
+        if (value === '' || !Number.isInteger(parsed) || parsed < meta.min || parsed > max) {
+            return {error: `${meta.label}需为 ${meta.min} ~ ${max} 的整数`};
         }
         home[key] = parsed;
     }
@@ -146,10 +147,10 @@ function makeNumberGrid(keys, locked) {
         const input = element('input');
         input.type = 'number';
         input.min = meta.min;
-        input.max = MAX_INT;
+        input.max = meta.max ?? MAX_INT;
         input.step = 1;
         input.required = meta.required;
-        if (!meta.required) input.placeholder = '不限';
+        if (!meta.required) input.placeholder = meta.placeholder ?? '不限';
         input.disabled = locked;
         input.value = draft.numbers[key];
         input.oninput = () => {
@@ -205,9 +206,9 @@ function renderFormSections(locked) {
     );
     strategyHead.append(strategyHeadText);
 
-    const strategyGrid = makeNumberGrid(['battles', 'max_skips'], locked);
+    const strategyGrid = makeNumberGrid(['battles', 'max_skips', 'wall_threshold', 'wall_spend_percent'], locked);
     const homeSwitches = makeSwitchList(HOME_SWITCH_DEFS, locked);
-    strategyCard.append(strategyHead, strategyGrid, homeSwitches);
+    strategyCard.append(strategyHead, strategyGrid, element('p', WALL_HINT, 'muted'), homeSwitches);
 
     // Card 3: Home resource thresholds
     const resCard = element('section', null, 'form-card');

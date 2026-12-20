@@ -113,10 +113,16 @@ def _read_bar(frame, spec):
         ratio = round(min(100.0, max(0.0, (x_right - edge_x) / (x_right - x_left) * 100.0)), 1)
 
     crop = frame[text_y1:text_y2, x1:x2 - 2]
+    # OCR can silently drop a digit in grouped amounts. Check the white glyphs
+    # before using the result as a spending budget.
+    mask = cv2.inRange(crop, (215, 215, 215), (255, 255, 255))
+    components = cv2.connectedComponentsWithStats(mask)[2][1:]
+    digits = sum(1 for x, y, w, h, area in components if h >= 12 and w >= 4)
     amount = read_int(crop, mode='auto', min_value=0)
-    if amount is None:
-        mask = cv2.inRange(crop, (215, 215, 215), (255, 255, 255))
+    if amount is None or len(str(amount)) != digits:
         amount = read_int(255 - mask, mode='raw', min_value=0)
+        if amount is not None and len(str(amount)) != digits:
+            amount = None
     return {'amount': amount, 'ratio': ratio}
 
 

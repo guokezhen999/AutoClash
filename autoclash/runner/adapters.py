@@ -13,6 +13,7 @@ from autoclash.workflows.cwl_medal import check_cwl_medals
 from autoclash.workflows.launcher import recover_home, wait_home
 from autoclash.workflows.search_opponent import search_opponent
 from autoclash.workflows.sell_magic_item import sell_magic_item
+from autoclash.workflows.upgrade_wall import upgrade_walls
 
 
 @lru_cache(maxsize=1)
@@ -96,27 +97,34 @@ def _home(device, settings, report, *, account_name=None, capture=None,
     progress = dict(completed_battles=0, skip_count=0)
     record = capture.opponent_recorder(account=account_name, task='home') if capture else None
 
-    if stats is not None and stats.get('resources') is None:
-        fresh = _read_home_snapshot(device)
+    threshold = settings.get('wall_threshold')
+    if stats is None and threshold is not None:
+        stats = dict(home_attacks=0, resources=None)
+    wall_record = capture.screen_recorder(account=account_name, task='home') if threshold and capture else None
+
+    def refresh_resources(frame=None):
+        fresh = _read_home_snapshot(device, frame)
+        stats['resources'] = fresh
         if fresh is not None:
-            stats['resources'] = fresh
             report('log', f'当前资源：{_format_resources(fresh)}', {'resources': fresh})
 
-    if skip_storage_ratio is not None and stats is not None:
-        if resources_exceed_ratio(stats.get('resources'), skip_storage_ratio):
-            summary = _format_resources(stats['resources'])
-            message = f'资源储量均 ≥ {skip_storage_ratio}%，跳过家乡进攻（{summary}）'
-            return 'full', message, {
-                **progress,
-                'resources': stats['resources'],
-                'home_attacks': stats['home_attacks'],
-            }
+    if stats is not None and stats.get('resources') is None:
+        refresh_resources()
 
     def skipped(count):
         progress['skip_count'] = count
         report('running', f'换人 {count}/{maximum}', progress)
 
     for number in range(1, total + 1):
+        if threshold is not None:
+            frame = upgrade_walls(device, stats.get('resources'), threshold,
+                                  settings['wall_spend_percent'], record=wall_record)
+            if frame is not None:
+                refresh_resources(frame)
+        if stats is not None and resources_exceed_ratio(stats.get('resources'), skip_storage_ratio):
+            summary = _format_resources(stats['resources'])
+            message = f'资源储量均 ≥ {skip_storage_ratio}%，跳过剩余家乡进攻（{summary}）'
+            return 'full', message, {**progress, 'resources': stats['resources'], 'home_attacks': stats['home_attacks']}
         progress['skip_count'] = 0
         report('running', f'家乡第 {number}/{total} 场 · 搜索对手', progress)
         result = search_opponent(device, minimums, _templates(), record=record, max_skips=maximum,
@@ -133,15 +141,11 @@ def _home(device, settings, report, *, account_name=None, capture=None,
             stats['home_attacks'] += 1
             details['home_attacks'] = stats['home_attacks']
             fresh = _read_home_snapshot(device)
+            stats['resources'] = fresh
             if fresh is not None:
-                stats['resources'] = fresh
                 details['resources'] = fresh
         res_text = f" · {_format_resources(details.get('resources'))}" if details.get('resources') else ''
         report('running', f'已回营 · 完成 {number}/{total} 场{res_text}', details)
-        if (number < total and skip_storage_ratio is not None and stats is not None
-                and resources_exceed_ratio(stats.get('resources'), skip_storage_ratio)):
-            message = f'资源储量均 ≥ {skip_storage_ratio}%，完成 {number}/{total} 场后跳过剩余进攻'
-            return 'full', message, details
     final_details = dict(progress)
     if stats is not None:
         final_details['home_attacks'] = stats['home_attacks']

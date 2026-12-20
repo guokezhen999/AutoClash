@@ -41,3 +41,4 @@ config.ini          # If it contains sensitive API keys/credentials
 !/res/template/chest/*.png
 !/res/template/reinforcement/*.png
 !/res/template/cwl_medal/*.png
+!/res/template/upgrade_wall/*.png

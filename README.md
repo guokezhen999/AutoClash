@@ -87,6 +87,8 @@ venv/bin/python -m autoclash.cli.web
    - 点击「检测账号」按列表读取当前设备上的 Supercell ID 显示名、村庄名与大本营等级；配置自动持久化，重新检测后按设备序列号和显示名精确恢复。
    - 点击「启动任务」后，会先识别当前已登录账号：若该账号在本次队列中，则直接原地开始以减少一次切号；各设备独立子进程并行运行，同一设备内按 **出售 → 购买 → 都城 → 家乡** 顺序执行。
    - 在账号设置或批量编辑的「家乡进攻策略」中可切换「自动请求增援」。默认开启，每场进攻回营后请求一次，遇到倒计时直接关闭部落聊天。关闭后回营时不打开聊天。
+   - **升级城墙** 在「家乡进攻策略」填写城墙升级阈值，留空关闭。每场搜敌前，金币或圣水任一储量占比超过阈值，就从建造列表选择白字价格最低的城墙，优先花储量占比高的资源。升级结束后点左侧空地退出建造，再判断是否满仓跳过。
+   - 「升级城墙资源消耗」默认为 20%，预算为（当前金币 + 当前圣水）× 消耗比例，不计黑油。两种资源共用预算，每块只用一种资源支付，最多升级所选价位的剩余数量。比如两项合计 2,500 万、消耗比例 20%、单价 200 万，预算 500 万，最多升级 2 块。
    - 勾选「进攻后重进」时，家乡战斗在兵种、法术与英雄技能释放完毕后会直接重启游戏回营，且该模式下每个账号本次仅进攻 1 场。
    - 家乡进攻至少设置一项资源基础值。搜敌门槛 = 基础值 × 当前对手的战利品倍数（未识别到倍数时按 1 倍），所有已填项均需达标。例如金币设为 50 万，4 倍时要求至少 200 万金币。
    - 每场独立计算换人次数（首个对手不计为换人），达到上限后尝试安全退出预览并结束该账号剩余场次。
@@ -140,6 +142,10 @@ venv/bin/python -m autoclash.cli.home --image cache/home_live.png
 venv/bin/python -m autoclash.cli.opponent --image cache/search_menu.png
 venv/bin/python -m autoclash.cli.battle --image cache/battle_reference.png
 venv/bin/python -m autoclash.cli.reinforcement --image cache/require
+venv/bin/python -m autoclash.cli.upgrade_wall --image cache/pipeline/upgrade_wall
+
+# 在家乡单独执行一次城墙升级，会消耗资源。省略 --execute 时只识别当前画面。
+venv/bin/python -m autoclash.cli.upgrade_wall -s "$ANDROID_SERIAL" --execute --threshold 85 --spend 20
 
 # 战斗（默认只识别卡槽，加 --execute 才实际下兵）
 venv/bin/python -m autoclash.cli.battle -s "$ANDROID_SERIAL" --execute

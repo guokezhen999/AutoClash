@@ -19,6 +19,8 @@ class Home(StrictModel):
     gold: Optional[Count] = None
     elixir: Optional[Count] = None
     dark_elixir: Optional[Count] = None
+    wall_threshold: Optional[Percent] = None
+    wall_spend_percent: Percent = 20
     event_rewards: bool = False
     request_reinforcements: bool = True
     restart_after_deploy: bool = False

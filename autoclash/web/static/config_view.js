@@ -68,6 +68,8 @@ function openDetails(account) {
     byId('details-strategy').replaceChildren(
         detailValue(NUMBERS.battles.label, `${home.battles} 场`),
         detailValue(NUMBERS.max_skips.label, `${home.max_skips} 次`),
+        detailValue('城墙升级阈值', home.wall_threshold == null ? '关闭' : `${home.wall_threshold}%`),
+        detailValue('升级城墙资源消耗', `${home.wall_spend_percent}%`),
     );
     byId('details-switches').replaceChildren(...HOME_SWITCH_DEFS.map(({key, label}) =>
         detailValue(label, home[key] ? '开启' : '关闭', home[key] ? 'is-on' : '')

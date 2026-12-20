@@ -1,7 +1,7 @@
 import {byId, checkbox, element} from './api.js';
 import {accountName, accountSubtitle} from './account_names.js';
 import {setDrawerHeader, showDrawer} from './drawer.js';
-import {HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_HINTS, accountIssue, getField, makeChange} from './state.js';
+import {HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_HINTS, WALL_HINT, accountIssue, getField, makeChange} from './state.js';
 
 let latestAccounts = [];
 let latestAccountId = null;
@@ -99,7 +99,7 @@ function renderDetail(account, locked) {
 
     const strategyGrid = element('div', null, 'field-grid');
     const restartOn = Boolean(account.home.restart_after_deploy);
-    for (const key of ['battles', 'max_skips']) {
+    for (const key of ['battles', 'max_skips', 'wall_threshold', 'wall_spend_percent']) {
         const meta = NUMBERS[key];
         const lockedByRestart = key === 'battles' && restartOn;
         const box = element('div', null, 'field-box');
@@ -107,9 +107,10 @@ function renderDetail(account, locked) {
         const input = element('input');
         input.type = 'number';
         input.min = meta.min;
-        input.max = MAX_INT;
+        input.max = meta.max ?? MAX_INT;
         input.step = 1;
-        input.required = true;
+        input.required = meta.required;
+        input.placeholder = meta.placeholder ?? '';
         input.disabled = locked || lockedByRestart;
         input.value = account.home[key] ?? '';
         input.onchange = () => {
@@ -117,13 +118,14 @@ function renderDetail(account, locked) {
                 input.value = account.home[key] ?? '';
                 return;
             }
-            saveAccount({home: {[key]: input.valueAsNumber}});
+            saveAccount({home: {[key]: input.value === '' ? null : input.valueAsNumber}});
         };
         label.append(input);
         const hint = lockedByRestart
             ? '已开启「进攻后重进」，运行时强制只进攻 1 场'
             : meta.hint;
-        box.append(label, element('small', hint, 'muted'));
+        box.append(label);
+        if (hint) box.append(element('small', hint, 'muted'));
         strategyGrid.append(box);
     }
 
@@ -143,7 +145,7 @@ function renderDetail(account, locked) {
         switches.append(row);
     }
 
-    strategyCard.append(strategyHead, strategyGrid, switches);
+    strategyCard.append(strategyHead, strategyGrid, element('p', WALL_HINT, 'muted'), switches);
 
     // Card 3: Resource thresholds
     const resCard = element('section', null, `form-card${homeEnabled ? '' : ' home-card-muted'}`);
