@@ -98,7 +98,8 @@ def _abort_battle(device, *, record=None, event_rewards=False):
 
 
 def search_opponent(device, minimums, templates, *, record=None, event_rewards=False,
-                    max_skips=None, on_skip=None, restart_after_deploy=False, request_reinforcements=True):
+                    max_skips=None, on_skip=None, restart_after_deploy=False, request_reinforcements=True,
+                    donate_reinforcements=False):
     if not minimums or any(key not in RESOURCES or value < 0 for key, value in minimums.items()):
         raise ValueError('请指定至少一项非负资源门槛')
     if max_skips is not None and max_skips < 0:
@@ -178,6 +179,7 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                 deploy_once(
                                     device, frame, templates, record=record,
                                     event_rewards=event_rewards,
+                                    donate_reinforcements=donate_reinforcements,
                                     request_reinforcements=request_reinforcements,
                                     restart_after_deploy=restart_after_deploy,
                                 )
@@ -222,7 +224,8 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                                 reason='掉线重连超时，未能回到家乡')
                                 if error.deployed:
                                     try:
-                                        finish_battle(device, record, request_reinforcements=request_reinforcements)
+                                        finish_battle(device, record, request_reinforcements=request_reinforcements,
+                                                      donate_reinforcements=donate_reinforcements)
                                     except ValueError as failure:
                                         return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(failure))
                                     return dict(status='DEPLOYED', phase='BATTLE', loot=loot)

@@ -52,6 +52,7 @@ def _account(row):
                 battles=row['battles'], max_skips=row['max_skips'], gold=row['gold'], elixir=row['elixir'],
                 dark_elixir=row['dark_elixir'], event_rewards=bool(row['event_rewards']),
                 wall_threshold=row['wall_threshold'], wall_spend_percent=row['wall_spend_percent'],
+                donate_reinforcements=bool(row['donate_reinforcements']),
                 request_reinforcements=bool(row['request_reinforcements']),
                 restart_after_deploy=bool(row['restart_after_deploy'])))
 
@@ -75,6 +76,7 @@ class Store:
                 battles INTEGER DEFAULT 1, max_skips INTEGER DEFAULT 0, gold INTEGER, elixir INTEGER,
                 dark_elixir INTEGER, event_rewards INTEGER DEFAULT 0,
                 wall_threshold INTEGER, wall_spend_percent INTEGER NOT NULL DEFAULT 20,
+                donate_reinforcements INTEGER NOT NULL DEFAULT 0,
                 request_reinforcements INTEGER NOT NULL DEFAULT 1,
                 restart_after_deploy INTEGER DEFAULT 0, UNIQUE(serial, display_name));
             CREATE TABLE IF NOT EXISTS runs (
@@ -108,6 +110,8 @@ class Store:
                 self.db.execute('ALTER TABLE accounts ADD COLUMN restart_after_deploy INTEGER DEFAULT 0')
             if 'request_reinforcements' not in account_columns:
                 self.db.execute('ALTER TABLE accounts ADD COLUMN request_reinforcements INTEGER NOT NULL DEFAULT 1')
+            if 'donate_reinforcements' not in account_columns:
+                self.db.execute('ALTER TABLE accounts ADD COLUMN donate_reinforcements INTEGER NOT NULL DEFAULT 0')
             if 'wall_threshold' not in account_columns:
                 self.db.execute('ALTER TABLE accounts ADD COLUMN wall_threshold INTEGER')
             if 'wall_spend_percent' not in account_columns:
@@ -268,14 +272,15 @@ class Store:
                 self.db.execute('''INSERT INTO accounts(
                         serial,display_name,village,town_hall,scan_id,position,selected,sell,buy,capital,
                         home_enabled,battles,max_skips,gold,elixir,dark_elixir,event_rewards,
-                        request_reinforcements,restart_after_deploy,wall_threshold,wall_spend_percent,
+                        donate_reinforcements,request_reinforcements,restart_after_deploy,wall_threshold,wall_spend_percent,
                         skip_storage_ratio,capital_donate_threshold)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(serial,display_name) DO UPDATE SET
                         selected=excluded.selected,sell=excluded.sell,buy=excluded.buy,capital=excluded.capital,
                         home_enabled=excluded.home_enabled,battles=excluded.battles,max_skips=excluded.max_skips,
                         gold=excluded.gold,elixir=excluded.elixir,dark_elixir=excluded.dark_elixir,
                         event_rewards=excluded.event_rewards,
+                        donate_reinforcements=excluded.donate_reinforcements,
                         request_reinforcements=excluded.request_reinforcements,
                         wall_threshold=excluded.wall_threshold,wall_spend_percent=excluded.wall_spend_percent,
                         skip_storage_ratio=excluded.skip_storage_ratio,
@@ -284,7 +289,7 @@ class Store:
                     target_serial, row['display_name'], row['village'], row['town_hall'], scan_id, row['position'],
                     row['selected'], row['sell'], row['buy'], row['capital'], row['home_enabled'], row['battles'],
                     row['max_skips'], row['gold'], row['elixir'], row['dark_elixir'], row['event_rewards'],
-                    row['request_reinforcements'], row['restart_after_deploy'],
+                    row['donate_reinforcements'], row['request_reinforcements'], row['restart_after_deploy'],
                     row['wall_threshold'], row['wall_spend_percent'],
                     row['skip_storage_ratio'], row['capital_donate_threshold']))
             return dict(source_serial=source_serial, target_serial=target_serial, total=len(rows), matched=matched,

@@ -129,6 +129,7 @@ def _home(device, settings, report, *, account_name=None, capture=None,
         report('running', f'家乡第 {number}/{total} 场 · 搜索对手', progress)
         result = search_opponent(device, minimums, _templates(), record=record, max_skips=maximum,
                                  event_rewards=settings['event_rewards'], on_skip=skipped,
+                                 donate_reinforcements=settings.get('donate_reinforcements', False),
                                  request_reinforcements=settings.get('request_reinforcements', True),
                                  restart_after_deploy=restart)
         if result['status'] == 'LIMIT':

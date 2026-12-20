@@ -88,7 +88,7 @@ venv/bin/python -m autoclash.cli.web
 3. **任务执行与安全机制**：
    - 点击「检测账号」按列表读取当前设备上的 Supercell ID 显示名、村庄名与大本营等级；配置自动持久化，重新检测后按设备序列号和显示名精确恢复。
    - 点击「启动任务」后，会先识别当前已登录账号：若该账号在本次队列中，则直接原地开始以减少一次切号；各设备独立子进程并行运行，同一设备内按 **出售 → 购买 → 都城 → 家乡** 顺序执行。
-   - 在账号设置或批量编辑的「家乡进攻策略」中可切换「自动请求增援」。默认开启，每场进攻回营后请求一次，遇到倒计时直接关闭部落聊天。关闭后回营时不打开聊天。
+   - 在账号设置或批量编辑的「家乡进攻策略」中可独立切换「自动捐献」（默认关闭）和「自动请求增援」（默认开启）。每场回营后，先捐献再请求。只开捐献时不会请求，两项都关闭时不打开聊天。
    - **升级城墙** 在「家乡进攻策略」填写城墙升级阈值，留空关闭。每场搜敌前，金币或圣水任一储量占比超过阈值，就从建造列表选择白字价格最低的城墙，优先花储量占比高的资源。升级结束后点左侧空地退出建造，再判断是否满仓跳过。
    - 「升级城墙资源消耗」默认为 20%，预算为（当前金币 + 当前圣水）× 消耗比例，不计黑油。两种资源共用预算，每块只用一种资源支付，最多升级所选价位的剩余数量。比如两项合计 2,500 万、消耗比例 20%、单价 200 万，预算 500 万，最多升级 2 块。
    - 勾选「进攻后重进」时，家乡战斗在兵种、法术与英雄技能释放完毕后会直接重启游戏回营，且该模式下每个账号本次仅进攻 1 场。
@@ -144,7 +144,8 @@ venv/bin/python -m autoclash.cli.switch_account -s "$ANDROID_SERIAL" MyHome36
 venv/bin/python -m autoclash.cli.home --image cache/home_live.png
 venv/bin/python -m autoclash.cli.opponent --image cache/search_menu.png
 venv/bin/python -m autoclash.cli.battle --image cache/battle_reference.png
-venv/bin/python -m autoclash.cli.reinforcement --image cache/require
+venv/bin/python -m autoclash.cli.reinforcement --image cache/pipeline/reinforce
+venv/bin/python -m autoclash.cli.reinforcement --image cache/pipeline/require
 venv/bin/python -m autoclash.cli.upgrade_wall --image cache/pipeline/upgrade_wall
 
 # 在家乡单独执行一次城墙升级，会消耗资源。省略 --execute 时只识别当前画面。
@@ -161,7 +162,8 @@ venv/bin/python -m autoclash.cli.search -s "$ANDROID_SERIAL" --dark-elixir 8000 
 
 - **下兵顺序**：先缩小视野并识别可部署区域，随机选定一侧，依次部署 `兵种 → 英雄（随机顺序） → 攻城机器`，随后从画面中心向外对禁放区施放可自动投放的法术（`图腾法术`、`克隆法术`、`狂暴法术`），最后按随机间隔释放英雄技能。
 - **战斗收尾**：默认监测摧毁率，若连续 `20` 秒（可在 `autoclash/workflows/battle.py` 调整 `STALL_SECONDS`）不变且至少有 3 次有效读数则点击「放弃/结束战斗」并确认回营；开启 `--restart-after-deploy` 则在下完兵、法术与英雄技能后直接重启游戏回营。
-- **请求增援** 每场家乡进攻回营后自动打开部落聊天，点击「城堡+」和「发送」，再收起聊天。出现倒计时、宝石价格或未识别到可用的「城堡+」时，直接收起聊天。仅退出对手预览时跳过此流程。
+- **自动捐献** 回营后点击聊天中可见的绿色「增援」，在资源页点击非灰色卡片，消耗圣水或黑油。跳过灰色卡片和宝石捐献。自己的请求倒计时不影响捐献。
+- **请求增援** 启用后点击「城堡+」和「发送」。出现倒计时、宝石价格或未识别到可用的「城堡+」时跳过请求。捐献和请求共用一次聊天，结束后收起。仅退出对手预览时跳过整个流程。
 - **限时活动奖励**：加 `--event-rewards` 自动识别「选择一项奖励」弹窗，仅选标有「活动货币」的卡片（优先符石）。
 
 ### 4. 出售与购买魔法物品

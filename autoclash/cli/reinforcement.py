@@ -7,11 +7,11 @@ import cv2
 
 from autoclash.device.adb_device import BASE_SIZE, AdbDevice, normalize_frame, parse_resolution
 from autoclash.vision.reinforcement import detect_reinforcement
-from autoclash.workflows.reinforcement import request_reinforcements
+from autoclash.workflows.reinforcement import handle_reinforcements
 
 
 def main():
-    parser = argparse.ArgumentParser(description='识别部落聊天和请求增援，默认只读')
+    parser = argparse.ArgumentParser(description='识别部落聊天、捐献和请求增援，默认只读')
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('-s', '--serial')
     source.add_argument('--image', type=Path, help='离线识别截图或 PNG 目录')
@@ -30,14 +30,14 @@ def main():
                 frame = cv2.imread(str(path))
                 if frame is None:
                     parser.error(f'无法读取截图: {path}')
-                screen = detect_reinforcement(normalize_frame(frame))
+                screen = detect_reinforcement(normalize_frame(frame), include_donations=True)
                 print(json.dumps({'image': path.name, **screen}, ensure_ascii=False))
             return 0
         device = AdbDevice(args.serial, resolution=parse_resolution(args.resolution), logical_size=BASE_SIZE)
         if args.execute:
-            print(request_reinforcements(device, device.screenshot()))
+            print(handle_reinforcements(device, device.screenshot()))
         else:
-            print(json.dumps(detect_reinforcement(device.screenshot()), ensure_ascii=False))
+            print(json.dumps(detect_reinforcement(device.screenshot(), include_donations=True), ensure_ascii=False))
     except (ValueError, RuntimeError, OSError) as error:
         logging.error('%s', error)
         return 1

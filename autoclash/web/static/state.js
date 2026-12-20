@@ -50,7 +50,8 @@ export const RESOURCES = ['gold', 'elixir', 'dark_elixir'];
 export const WALL_HINT = '每场进攻前，金币或圣水储量超过阈值时，优先用储量占比高的资源升级最便宜的城墙。消耗上限按金币与圣水总量计算。';
 export const HOME_SWITCH_DEFS = [
     {key: 'event_rewards', label: '自动领取活动奖励', sub: '家乡进攻结束后检查领取'},
-    {key: 'request_reinforcements', label: '自动请求增援', sub: '每场回营后请求一次，倒计时中直接关闭部落聊天'},
+    {key: 'donate_reinforcements', label: '自动捐献', sub: '回营后先用圣水或黑油捐献，可单独开启'},
+    {key: 'request_reinforcements', label: '自动请求增援', sub: '每场回营后请求一次，倒计时中跳过请求'},
     {key: 'restart_after_deploy', label: '进攻后重进', sub: '下完兵、法术与技能后重启（开启时仅 1 场）'},
 ];
 export const MAX_INT = 2147483647;
