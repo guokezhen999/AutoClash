@@ -135,6 +135,7 @@ venv/bin/python -m autoclash.cli.switch_account -s "$ANDROID_SERIAL" MyHome36
 
 - 按左上角头像 → 设置 → 切换按钮打开 Supercell ID 列表，滚屏读取直至出现「登录 Supercell ID」。
 - 切号匹配第一行的完整 Supercell ID 显示名（区分大小写），返回 `SUBMITTED` 表示已提交点击。
+- 切号时，每次页面跳转最多等待 20 秒。每页账号列表有 20 秒加载并停止滚动，就绪后立即继续。网页任务点击账号后最多等待 90 秒进入家乡。首次查找失败或切号超时，流程会先回到家乡，再重新查找同一账号一次。
 
 ### 3. 家乡搜索与战斗
 

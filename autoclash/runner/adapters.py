@@ -251,11 +251,13 @@ def _prepare_queue(device, queue, emit, capture, account_directory=None):
 
 def _enter_account(device, name, already_here, report, capture):
     record = capture.screen_recorder(account=name, task='switch') if capture else None
-    if not already_here:
-        switched = switch_account(device, name, record=record)
+    if already_here:
+        frame = wait_home(device, record=record)
+    else:
+        switched = switch_account(device, name, record=record, wait_for_home=True)
         if switched['state'] != 'SUBMITTED':
             raise ValueError(f"切号未提交：{switched['state']}")
-    frame = wait_home(device, record=record)
+        frame = switched['frame']
     report('log', '当前已在目标账号，直接执行' if already_here else '切号已提交，已进入家乡')
     return frame
 
