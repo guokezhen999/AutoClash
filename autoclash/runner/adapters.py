@@ -9,6 +9,7 @@ from autoclash.vision.sell_magic_item import ITEMS
 from autoclash.workflows.account import detect_accounts, detect_current_account, switch_account
 from autoclash.workflows.buy_magic_item import buy_verified
 from autoclash.workflows.capital import DEFAULT_DONATE_THRESHOLD, raid_once
+from autoclash.workflows.cwl_medal import check_cwl_medals
 from autoclash.workflows.launcher import recover_home, wait_home
 from autoclash.workflows.search_opponent import search_opponent
 from autoclash.workflows.sell_magic_item import sell_magic_item
@@ -120,19 +121,18 @@ def _home(device, settings, report, *, account_name=None, capture=None,
         report('running', f'家乡第 {number}/{total} 场 · 搜索对手', progress)
         result = search_opponent(device, minimums, _templates(), record=record, max_skips=maximum,
                                  event_rewards=settings['event_rewards'], on_skip=skipped,
+                                 request_reinforcements=settings.get('request_reinforcements', True),
                                  restart_after_deploy=restart)
         if result['status'] == 'LIMIT':
             return 'limit', f'换人达到上限，已回营，本轮完成 {number - 1}/{total} 场', progress
         if result['status'] != 'DEPLOYED':
             raise ValueError(f"{result['phase']} · {result['status']} {result.get('reason', '')}")
-        home_record = capture.screen_recorder(account=account_name, task='home') if capture else None
-        home_frame = wait_home(device, timeout=90 if restart else 45, record=home_record)
         progress['completed_battles'] = number
         details = dict(progress)
         if stats is not None:
             stats['home_attacks'] += 1
             details['home_attacks'] = stats['home_attacks']
-            fresh = _read_home_snapshot(device, home_frame)
+            fresh = _read_home_snapshot(device)
             if fresh is not None:
                 stats['resources'] = fresh
                 details['resources'] = fresh
@@ -226,6 +226,76 @@ def _account_outcome(outcomes):
     return 'failed', f'任务失败：{names}'
 
 
+def _prepare_queue(device, queue, emit, capture, account_directory=None):
+    detect_record = capture.screen_recorder(task='account') if capture else None
+    detect_logger = logging.getLogger('autoclash.workflows')
+    detect_logger.setLevel(logging.INFO)
+    detect_handler = WorkflowLog(lambda state, message: emit(state, message))
+    detect_logger.addHandler(detect_handler)
+    try:
+        emit('log', '正在识别当前登录账号')
+        current_name = detect_current_account(device, account_directory or queue, record=detect_record)
+    finally:
+        detect_logger.removeHandler(detect_handler)
+    ordered, start_in_place = _order_queue(queue, current_name)
+    if start_in_place:
+        emit('log', f'当前已登录 {current_name}，从该账号开始执行')
+    elif current_name:
+        emit('log', f'当前已登录 {current_name}（未在本次队列中），从 {ordered[0]["name"]} 开始执行')
+
+    return ordered, current_name if start_in_place else None
+
+
+def _enter_account(device, name, already_here, report, capture):
+    record = capture.screen_recorder(account=name, task='switch') if capture else None
+    if not already_here:
+        switched = switch_account(device, name, record=record)
+        if switched['state'] != 'SUBMITTED':
+            raise ValueError(f"切号未提交：{switched['state']}")
+    frame = wait_home(device, record=record)
+    report('log', '当前已在目标账号，直接执行' if already_here else '切号已提交，已进入家乡')
+    return frame
+
+
+def execute_cwl_medals(device, queue, emit, capture=None, *, account_directory=None):
+    ordered, active_name = _prepare_queue(device, queue, emit, capture, account_directory)
+    partial = False
+    for account in ordered:
+        name, ordinal = account['name'], account['ordinal']
+        task = None
+
+        def report(state, message, details=None):
+            emit(state, message, ordinal=ordinal, task=task, details=details)
+
+        report('running', f'当前已在 {name}，准备查看奖章' if active_name == name else f'切换至 {name}')
+        logger = logging.getLogger('autoclash.workflows')
+        handler = WorkflowLog(report)
+        logger.addHandler(handler)
+        try:
+            _enter_account(device, name, active_name == name, report, capture)
+            active_name = name
+            task = 'cwl_medals'
+            report('running', '查看联赛奖章')
+            record = capture.screen_recorder(account=name, task=task) if capture else None
+            balance = check_cwl_medals(device, record=record)
+            report('done', f'联赛奖章 {balance}/2500', {'cwl_medals': balance})
+            emit('done', '已返回家乡', ordinal=ordinal)
+        except Exception as error:
+            partial = True
+            active_name = None
+            message = str(error)[:500] or '执行异常'
+            _capture_error(device, capture, account=name, task=task or 'switch', message=message)
+            if task:
+                report('failed', message)
+            emit('failed' if task else 'skipped', message, ordinal=ordinal)
+            record = capture.screen_recorder(account=name, task=task or 'switch') if capture else None
+            if not recover_home(device, task, record=record):
+                raise ValueError('无法安全恢复家乡，已终止该设备任务')
+        finally:
+            logger.removeHandler(handler)
+    return 'partial' if partial else 'done'
+
+
 def execute(device, queue, emit, capture=None, *, loop_count=1, skip_storage_ratio=None,
             capital_donate_threshold=DEFAULT_DONATE_THRESHOLD):
     if loop_count is not None and loop_count < 1:
@@ -235,24 +305,7 @@ def execute(device, queue, emit, capture=None, *, loop_count=1, skip_storage_rat
         account['ordinal']: {'home_attacks': 0, 'capital_attacks': 0, 'resources': None}
         for account in queue
     }
-    current_name = None
-    detect_record = capture.screen_recorder(task='account') if capture else None
-    detect_logger = logging.getLogger('autoclash.workflows')
-    detect_logger.setLevel(logging.INFO)
-    detect_handler = WorkflowLog(lambda state, message: emit(state, message))
-    detect_logger.addHandler(detect_handler)
-    try:
-        emit('log', '正在识别当前登录账号')
-        current_name = detect_current_account(device, queue, record=detect_record)
-    finally:
-        detect_logger.removeHandler(detect_handler)
-    ordered, start_in_place = _order_queue(queue, current_name)
-    if start_in_place:
-        emit('log', f'当前已登录 {current_name}，从该账号开始执行')
-    elif current_name:
-        emit('log', f'当前已登录 {current_name}（未在本次队列中），从 {ordered[0]["name"]} 开始执行')
-
-    active_name = current_name if start_in_place else None
+    ordered, active_name = _prepare_queue(device, queue, emit, capture)
     cycle = 0
     multi_round = loop_count is None or loop_count > 1
     while loop_count is None or cycle < loop_count:
@@ -276,17 +329,8 @@ def execute(device, queue, emit, capture=None, *, loop_count=1, skip_storage_rat
             logger.addHandler(handler)
             try:
                 try:
-                    switch_record = capture.screen_recorder(account=name, task='switch') if capture else None
-                    if already_here:
-                        home_frame = wait_home(device, record=switch_record)
-                        report('log', '当前已在目标账号，直接执行')
-                    else:
-                        switched = switch_account(device, name, record=switch_record)
-                        if switched['state'] != 'SUBMITTED':
-                            raise ValueError(f"切号未提交：{switched['state']}")
-                        home_frame = wait_home(device, record=switch_record)
-                        active_name = name
-                        report('log', '切号已提交，已进入家乡')
+                    home_frame = _enter_account(device, name, already_here, report, capture)
+                    active_name = name
                     stats = account_stats[ordinal]
                     resources = _read_home_snapshot(device, home_frame)
                     stats['resources'] = resources

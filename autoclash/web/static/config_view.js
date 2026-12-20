@@ -1,5 +1,6 @@
 import {byId, checkbox, element} from './api.js';
-import {TASKS, accountIssue, buildToggleOps, getField, homeChips} from './state.js';
+import {accountName, accountSubtitle} from './account_names.js';
+import {HOME_SWITCH_DEFS, NUMBERS, RESOURCES, TASKS, accountIssue, buildToggleOps, getField} from './state.js';
 
 const COLUMN_KEYS = ['selected', ...Object.keys(TASKS)];
 
@@ -28,7 +29,59 @@ function initConfigView() {
             if (ops.length) latestContext.onSaveBatch(ops, true);
         };
     }
+    byId('details-close').onclick = () => byId('config-details').close();
     byId('open-batch').onclick = () => latestContext?.onOpenBatch();
+}
+
+function detailValue(label, value, className = '') {
+    const item = element('div', null, className);
+    item.append(element('dt', label), element('dd', value));
+    return item;
+}
+
+function openDetails(account) {
+    const dialog = byId('config-details');
+    const {home, selected} = account;
+    byId('details-name').textContent = accountName(account);
+    byId('details-sub').textContent = accountSubtitle(account);
+    const status = byId('details-selected');
+    status.textContent = selected ? '参与本轮运行' : '未参与本轮运行';
+    status.classList.toggle('online', selected);
+
+    const issue = accountIssue(account);
+    byId('details-issue').textContent = issue;
+    byId('details-issue').hidden = !issue;
+    const tasks = byId('details-tasks');
+    tasks.replaceChildren();
+    for (const [key, label] of Object.entries(TASKS)) {
+        const enabled = getField(account, key);
+        const task = element('li', null, enabled ? 'is-on' : '');
+        task.append(element('strong', label), element('span', enabled ? '开启' : '关闭'));
+        tasks.append(task);
+    }
+
+    const hints = [];
+    if (!home.enabled) hints.push('家乡任务已关闭，以下为预设配置。');
+    if (home.enabled && home.restart_after_deploy) hints.push('已开启「进攻后重进」，本轮只进攻 1 场。');
+    byId('details-hint').textContent = hints.join('');
+    byId('details-hint').hidden = !hints.length;
+    byId('details-strategy').replaceChildren(
+        detailValue(NUMBERS.battles.label, `${home.battles} 场`),
+        detailValue(NUMBERS.max_skips.label, `${home.max_skips} 次`),
+    );
+    byId('details-switches').replaceChildren(...HOME_SWITCH_DEFS.map(({key, label}) =>
+        detailValue(label, home[key] ? '开启' : '关闭', home[key] ? 'is-on' : '')
+    ));
+    byId('details-resources').replaceChildren(...RESOURCES.map(key =>
+        detailValue(NUMBERS[key].label, home[key]?.toLocaleString('zh-CN') ?? '不限', key)
+    ));
+
+    byId('details-edit').onclick = () => {
+        dialog.close();
+        latestContext.onOpenAccount(account.id);
+    };
+    dialog.showModal();
+    dialog.querySelector('.dialog-body').scrollTop = 0;
 }
 
 export function syncConfigControls(accounts, locked) {
@@ -49,6 +102,7 @@ export function syncConfigControls(accounts, locked) {
         input.disabled = locked;
     }
     byId('open-batch').disabled = !total;
+    byId('details-edit').disabled = locked;
 }
 
 export function renderConfigView(accounts, context) {
@@ -66,42 +120,41 @@ export function renderConfigView(accounts, context) {
         row.classList.toggle('is-selected', account.selected);
         row.classList.toggle('has-issue', Boolean(problem));
 
+        const name = accountName(account);
         const selectCell = row.insertCell();
         selectCell.className = 'col-check';
-        selectCell.append(checkbox(`${account.name} 参与运行`, account.selected, value => save(account, {selected: value})));
+        selectCell.append(checkbox(`${name} 参与运行`, account.selected, value => save(account, {selected: value})));
 
         const nameCell = row.insertCell();
         nameCell.className = 'col-account';
-        const hall = account.town_hall ? `${account.town_hall} 本` : '大本营未知';
         nameCell.append(
-            element('span', account.name, 'account-name'),
-            element('span', [account.village, hall].filter(Boolean).join(' · '), 'account-sub'),
+            element('span', name, 'account-name'),
+            element('span', accountSubtitle(account), 'account-sub'),
         );
         if (problem) nameCell.append(element('span', `⚠ ${problem}`, 'issue-inline'));
 
         for (const [key, title] of Object.entries(TASKS)) {
             const cell = row.insertCell();
             cell.className = 'col-task';
-            cell.append(checkbox(`${account.name} ${title}`, getField(account, key), value => {
+            cell.append(checkbox(`${name} ${title}`, getField(account, key), value => {
                 save(account, key === 'home' ? {home: {enabled: value}} : {[key]: value});
             }));
         }
 
-        const homeCell = row.insertCell();
-        homeCell.className = 'col-home';
-        const chips = element('div', null, 'summary-chips');
-        for (const item of homeChips(account.home)) {
-            chips.append(element('span', item.text, `chip ${item.cls}`.trim()));
-        }
-        homeCell.append(chips);
-
-        const editCell = row.insertCell();
-        editCell.className = 'col-edit';
+        const actionsCell = row.insertCell();
+        actionsCell.className = 'col-actions';
+        const actions = element('div', null, 'row-actions');
+        const details = element('button', '详情', 'row-edit-btn');
+        details.type = 'button';
+        details.setAttribute('aria-label', `查看 ${name} 的配置详情`);
+        details.setAttribute('aria-haspopup', 'dialog');
+        details.onclick = () => openDetails(account);
         const edit = element('button', '设置', 'row-edit-btn');
         edit.type = 'button';
-        edit.setAttribute('aria-label', `编辑 ${account.name} 的设置`);
+        edit.setAttribute('aria-label', `编辑 ${name} 的设置`);
         edit.onclick = () => context.onOpenAccount(account.id);
-        editCell.append(edit);
+        actions.append(details, edit);
+        actionsCell.append(actions);
     }
 
     syncConfigControls(accounts, context.locked);

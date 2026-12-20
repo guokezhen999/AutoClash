@@ -20,7 +20,9 @@ from autoclash.device.discovery import (
 )
 from autoclash.runner.capture import read_manifest
 from autoclash.runner.manager import Manager
-from autoclash.web.schemas import AccountsReplace, Connect, Migrate, Patch, Resolution, SaveScreenshots, Start
+from autoclash.web.schemas import (
+    AccountsReplace, Connect, CwlMedalsStart, Migrate, Patch, Resolution, SaveScreenshots, Start,
+)
 from autoclash.web.store import Conflict, Store
 
 
@@ -364,6 +366,11 @@ async def replace_accounts(serial: str, body: AccountsReplace):
 
 @app.post('/api/devices/{serial}/runs', status_code=202)
 async def start(serial: str, body: Start):
+    return await _launch(serial, body)
+
+
+@app.post('/api/devices/{serial}/cwl-medals', status_code=202)
+async def cwl_medals(serial: str, body: CwlMedalsStart):
     return await _launch(serial, body)
 
 

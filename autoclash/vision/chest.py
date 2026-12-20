@@ -12,7 +12,8 @@ from autoclash.vision.template import load_template, match_score
 
 CHEST_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / 'res' / 'template' / 'chest'
 TAP_POINT = (800, 450)
-CONTINUE_BUTTON = (785, 771)
+CONTINUE_BUTTONS = ((785, 771), (813, 791))
+RAINBOW_LOCK_REGION = (708, 330, 932, 570)
 CLAIM_BUTTON = (800, 708)
 SLOT_Y_RANGE = (720, 791)
 SLOT_X_RANGES = ((656, 718), (725, 786), (798, 859), (867, 928))
@@ -23,18 +24,17 @@ def _coverage(crop, lower, upper):
     return cv2.countNonZero(cv2.inRange(crop, lower, upper)) / (crop.shape[0] * crop.shape[1])
 
 
-def _is_reward_screen(frame):
-    if detect_home(frame)[0] == 'HOME':
-        return False
+def _find_continue_button(frame):
     green = (0, 155, 60), (130, 255, 230)
-    if _coverage(frame[734:809, 663:906], *green) < 0.55:
-        return False
-    return has_text(frame[755:788, 753:816], '继续')
+    for x, y in CONTINUE_BUTTONS:
+        if _coverage(frame[y - 32:y + 33, x - 107:x + 107], *green) < 0.55:
+            continue
+        if has_text(frame[y - 16:y + 17, x - 32:x + 31], '继续'):
+            return x, y
+    return None
 
 
 def _is_star_bonus_claim(frame):
-    if detect_home(frame)[0] == 'HOME':
-        return False
     hsv = cv2.cvtColor(frame[664:753, 678:922], cv2.COLOR_BGR2HSV)
     if _coverage(hsv, (35, 100, 110), (75, 255, 255)) < 0.55:
         return False
@@ -43,12 +43,16 @@ def _is_star_bonus_claim(frame):
     return has_text(frame[165:225, 590:1010], '胜利之星', exact=False)
 
 
-def _detect_tap_slots(frame):
+def _chest_template(name):
     try:
-        tap_ready = load_template(CHEST_TEMPLATE_DIR / 'tap_ready.png')
-        tap_used = load_template(CHEST_TEMPLATE_DIR / 'tap_used.png')
+        return load_template(CHEST_TEMPLATE_DIR / name)
     except FileNotFoundError as error:
         raise ValueError(f'缺少宝箱模板：{error}') from error
+
+
+def _detect_tap_slots(frame):
+    tap_ready = _chest_template('tap_ready.png')
+    tap_used = _chest_template('tap_used.png')
     ready = used = 0
     y1, y2 = SLOT_Y_RANGE
     for x1, x2 in SLOT_X_RANGES:
@@ -65,16 +69,19 @@ def _detect_tap_slots(frame):
 
 
 def detect_chest(frame):
-    """Classify a frame into RATING_DIALOG, CHEST_CLAIM, CHEST_REWARD, CHEST_TAP, or UNKNOWN."""
+    """Identify a rating dialog, chest claim, reward, or tappable chest."""
     rating_target = detect_rating_dialog(frame)
     if rating_target is not None:
         return {'state': 'RATING_DIALOG', 'target': rating_target}
     if frame is None or frame.shape != (900, 1600, 3):
         return {'state': 'UNKNOWN'}
+    if detect_home(frame)[0] == 'HOME':
+        return {'state': 'UNKNOWN'}
     if _is_star_bonus_claim(frame):
         return {'state': 'CHEST_CLAIM', 'target': CLAIM_BUTTON}
-    if _is_reward_screen(frame):
-        return {'state': 'CHEST_REWARD', 'target': CONTINUE_BUTTON}
+    continue_target = _find_continue_button(frame)
+    if continue_target is not None:
+        return {'state': 'CHEST_REWARD', 'target': continue_target}
     slots = _detect_tap_slots(frame)
     if slots is not None:
         ready, used = slots
@@ -84,4 +91,7 @@ def detect_chest(frame):
             'used': used,
             'target': TAP_POINT,
         }
+    lock = _chest_template('rainbow_lock.png')
+    if match_score(frame, lock, roi=RAINBOW_LOCK_REGION) >= 0.85:
+        return {'state': 'CHEST_SINGLE_TAP', 'target': TAP_POINT}
     return {'state': 'UNKNOWN'}

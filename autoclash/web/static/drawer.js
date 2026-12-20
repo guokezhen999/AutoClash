@@ -30,7 +30,11 @@ export function showDrawer(kind) {
     byId('batch-form').hidden = kind !== 'batch';
     byId('batch-footer').hidden = kind !== 'batch';
     document.body.classList.add('drawer-open');
-    if (opening) byId('drawer-close').focus({preventScroll: true});
+    if (opening) {
+        byId('drawer').querySelector('.drawer-body').scrollTop = 0;
+        byId('drawer-close').focus({preventScroll: true});
+    }
+    return opening;
 }
 
 export function hideDrawer() {

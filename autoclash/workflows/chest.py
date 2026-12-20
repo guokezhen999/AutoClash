@@ -84,6 +84,23 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
             screen = detect_chest(current)
             continue
 
+        if state == 'CHEST_SINGLE_TAP':
+            logger.info('识别到彩虹宝箱，点击一次：%s', screen['target'])
+            if record:
+                record(screen, current)
+            device.tap(*screen['target'], jitter=CHEST_TAP_JITTER)
+            taps += 1
+            # The chest may remain visible during the animation. Never tap it again.
+            while time.monotonic() < deadline:
+                sleep_jitter(0.45, 0.12)
+                current = device.screenshot()
+                screen = detect_chest(current)
+                if screen['state'] == 'CHEST_REWARD':
+                    break
+            else:
+                raise ValueError('点击彩虹宝箱后未识别到奖励页面')
+            continue
+
         if state == 'CHEST_TAP':
             seen_chest = True
             unknown_streak = 0

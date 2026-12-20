@@ -1,4 +1,4 @@
-import {formatAmount} from './api.js';
+import {accountName} from './account_names.js';
 
 export const TASKS = {sell: '出售', buy: '购买', capital: '都城', home: '家乡'};
 export const TASK_SHORT = {sell: '售', buy: '买', capital: '都', home: '家'};
@@ -10,6 +10,7 @@ export const TASK_HINTS = {
 };
 export const TASK_LABELS = {
     ...TASKS,
+    cwl_medals: '联赛奖章',
     scan: '检测账号',
     account: '识别账号',
     switch: '切换账号',
@@ -30,11 +31,16 @@ export const RUN_STATES = {
 export const NUMBERS = {
     battles: {label: '目标场数', min: 1, required: true, hint: '本轮至少完成的有效进攻场数'},
     max_skips: {label: '每场最大换人', min: 0, required: true, hint: '为 0 时只看首个对手；未达标则结束该账号本轮家乡进攻'},
-    gold: {label: '最低金币', min: 0, required: false, short: '金'},
-    elixir: {label: '最低圣水', min: 0, required: false, short: '水'},
-    dark_elixir: {label: '最低黑油', min: 0, required: false, short: '黑'},
+    gold: {label: '最低金币', min: 0, required: false},
+    elixir: {label: '最低圣水', min: 0, required: false},
+    dark_elixir: {label: '最低黑油', min: 0, required: false},
 };
 export const RESOURCES = ['gold', 'elixir', 'dark_elixir'];
+export const HOME_SWITCH_DEFS = [
+    {key: 'event_rewards', label: '自动领取活动奖励', sub: '家乡进攻结束后检查领取'},
+    {key: 'request_reinforcements', label: '自动请求增援', sub: '每场回营后请求一次，倒计时中直接关闭部落聊天'},
+    {key: 'restart_after_deploy', label: '进攻后重进', sub: '下完兵、法术与技能后重启（开启时仅 1 场）'},
+];
 export const MAX_INT = 2147483647;
 
 export function stateTone(status) {
@@ -45,7 +51,7 @@ export function stateTone(status) {
     return '';
 }
 
-export const runKindLabel = kind => (kind === 'scan' ? '检测账号' : '任务运行');
+export const runKindLabel = kind => ({scan: '检测账号', cwl_medals: '查看联赛奖章'}[kind] || '任务运行');
 
 export function formatResolution(device) {
     return device?.resolution_width && device?.resolution_height
@@ -55,15 +61,13 @@ export function formatResolution(device) {
 
 export function getField(account, key) {
     if (key === 'home') return Boolean(account.home.enabled);
-    if (key === 'event_rewards') return Boolean(account.home.event_rewards);
-    if (key === 'restart_after_deploy') return Boolean(account.home.restart_after_deploy);
+    if (HOME_SWITCH_DEFS.some(def => def.key === key)) return Boolean(account.home[key]);
     return Boolean(account[key]);
 }
 
 export function makeChange(key, value) {
     if (key === 'home') return {home: {enabled: value}};
-    if (key === 'event_rewards') return {home: {event_rewards: value}};
-    if (key === 'restart_after_deploy') return {home: {restart_after_deploy: value}};
+    if (HOME_SWITCH_DEFS.some(def => def.key === key)) return {home: {[key]: value}};
     return {[key]: value};
 }
 
@@ -104,39 +108,17 @@ export function firstIssue(accounts) {
         if (!account.selected) continue;
         const detail = accountIssue(account);
         if (detail) {
-            return {account, message: `${account.name}：${detail}`};
+            return {account, message: `${accountName(account)}：${detail}`};
         }
     }
     return null;
-}
-
-export function homeChips(home) {
-    const battles = home.restart_after_deploy ? 1 : home.battles;
-    const chips = [
-        {text: `${battles} 场`, cls: ''},
-        {text: `换 ${home.max_skips}`, cls: ''},
-    ];
-    const thresholds = RESOURCES
-        .filter(key => home[key] != null)
-        .map(key => `${NUMBERS[key].short} ${formatAmount(home[key])}`);
-    if (thresholds.length) {
-        chips.push({text: thresholds.join(' / '), cls: home.enabled ? 'chip-accent' : 'chip-muted'});
-    } else if (home.enabled) {
-        chips.push({text: '未设门槛', cls: 'chip-warn'});
-    }
-    if (home.restart_after_deploy) {
-        chips.push({text: '进攻后重进', cls: home.enabled ? 'chip-accent' : 'chip-muted'});
-    }
-    if (home.event_rewards) {
-        chips.push({text: '活动奖励', cls: 'chip-muted'});
-    }
-    return chips;
 }
 
 // Routes:
 //   #/config                → 运行配置
 //   #/config/account/<id>   → 运行配置 + 单账号抽屉
 //   #/config/batch          → 运行配置 + 批量编辑抽屉
+//   #/special               → 特殊功能
 //   #/run                   → 当前运行
 //   #/history[/<runId>]     → 历史记录
 // Legacy: #/tasks, #/batch, #/account/<id>, #/records/<id>
@@ -156,6 +138,7 @@ export function parseHash() {
     }
     if (head === 'batch') return {...base, drawer: 'batch'};
     if (head === 'account') return {...base, drawer: 'account', accountId: accountId(first)};
+    if (head === 'special') return {...base, page: 'special'};
     if (head === 'run') return {...base, page: 'run'};
     if (head === 'statistics') return {...base, page: 'statistics'};
     if (head === 'history' || head === 'records') {
@@ -165,6 +148,7 @@ export function parseHash() {
 }
 
 export function routeHash(route) {
+    if (route.page === 'special') return '#/special';
     if (route.page === 'run') return '#/run';
     if (route.page === 'statistics') return '#/statistics';
     if (route.page === 'history') return route.runId ? `#/history/${route.runId}` : '#/history';

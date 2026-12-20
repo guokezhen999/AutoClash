@@ -3,8 +3,10 @@ import time
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.account import detect_account_screen
 from autoclash.vision.buy_magic_item import detect_buy_magic_item
+from autoclash.vision.cwl_medal import shop_close
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
+from autoclash.vision.reinforcement import detect_reinforcement
 from autoclash.vision.sell_magic_item import detect_sell_magic_item
 from autoclash.workflows.interrupt import handle_interrupt
 from autoclash.workflows.reconnect import reconnect
@@ -47,6 +49,10 @@ def recover_home(device, task, *, record=None):
             screen = detect_sell_magic_item(frame, include_counts=False)
         elif task == 'buy':
             screen = detect_buy_magic_item(frame, include_counts=False)
+        elif task == 'cwl_medals':
+            screen = {'state': 'SHOP', 'close': shop_close(frame)}
+        elif task == 'home':
+            screen = detect_reinforcement(frame)
         elif task is None:
             screen = detect_account_screen(frame, read_cards=False)
         else:

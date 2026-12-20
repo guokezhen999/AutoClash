@@ -23,6 +23,7 @@ from autoclash.vision.battle_end import destruction_percent, event_currency, exi
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.opponent import inspect_opponent
 from autoclash.vision.template import is_faded
+from autoclash.workflows import reinforcement
 from autoclash.workflows.chest import dismiss_rating
 from autoclash.workflows.launcher import wait_home
 from autoclash.workflows.reconnect import reconnect
@@ -253,22 +254,29 @@ def _finish_deployment(device, frame, cards, templates, rng, record, area_frame=
     return _activate_heroes(device, cards, rng, record, event_rewards=event_rewards)
 
 
+def finish_battle(device, record=None, *, request_reinforcements, timeout=45):
+    home_record = (lambda s, img: record('HOME', s, img)) if record else None
+    frame = wait_home(device, timeout=timeout, record=home_record)
+    if request_reinforcements:
+        chat_record = (lambda s, img: record('REINFORCEMENT', s, img)) if record else None
+        reinforcement.request_reinforcements(device, frame, record=chat_record)
+
+
 def deploy_once(device, frame, templates, *, rng=None, record=None, event_rewards=False,
-                restart_after_deploy=False):
+                restart_after_deploy=False, request_reinforcements=True):
     if frame is None or frame.shape != (900, 1600, 3):
         raise ValueError('需要 1600×900 战斗截图')
-    if exit_control(frame) or (event_rewards and reward_layout(frame)):
-        return _wait_for_return(device, record, frame, event_rewards=event_rewards)
-    rng = rng if rng is not None else random.SystemRandom()
-    still_in_battle = _deploy_army(device, frame, templates, rng, record, event_rewards=event_rewards)
-    if restart_after_deploy and still_in_battle:
-        sleep_jitter(0.5, 0.15, rng=rng)
-        logger.info('兵种、法术与英雄技能均已释放，重新启动游戏')
-        device.restart_game()
-        home_record = (lambda s, img: record('BATTLE', s, img)) if record else None
-        wait_home(device, timeout=90, record=home_record)
-        return
-    _wait_for_return(device, record, event_rewards=event_rewards)
+    if not exit_control(frame) and not (event_rewards and reward_layout(frame)):
+        rng = rng if rng is not None else random.SystemRandom()
+        still_in_battle = _deploy_army(device, frame, templates, rng, record, event_rewards=event_rewards)
+        if restart_after_deploy and still_in_battle:
+            sleep_jitter(0.5, 0.15, rng=rng)
+            logger.info('兵种、法术与英雄技能均已释放，重新启动游戏')
+            device.restart_game()
+            return finish_battle(device, record, request_reinforcements=request_reinforcements, timeout=90)
+        frame = None
+    _wait_for_return(device, record, frame, event_rewards=event_rewards)
+    finish_battle(device, record, request_reinforcements=request_reinforcements)
 
 
 def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):

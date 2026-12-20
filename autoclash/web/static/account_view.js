@@ -1,6 +1,7 @@
 import {byId, checkbox, element} from './api.js';
+import {accountName, accountSubtitle} from './account_names.js';
 import {setDrawerHeader, showDrawer} from './drawer.js';
-import {MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_HINTS, accountIssue, getField} from './state.js';
+import {HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_HINTS, accountIssue, getField, makeChange} from './state.js';
 
 let latestAccounts = [];
 let latestAccountId = null;
@@ -24,6 +25,7 @@ function initAccountView() {
 }
 
 function renderDetail(account, locked) {
+    const name = accountName(account);
     const detail = byId('account-detail');
     detail.replaceChildren();
 
@@ -59,7 +61,7 @@ function renderDetail(account, locked) {
         element('span', '参与本轮运行', 'switch-row-label'),
         element('span', '开启后点击「启动任务」将依次执行已勾选任务', 'switch-row-sub'),
     );
-    const selInput = checkbox(`参与本轮运行 ${account.name}`, account.selected, value => {
+    const selInput = checkbox(`参与本轮运行 ${name}`, account.selected, value => {
         saveAccount({selected: value});
     });
     selInput.disabled = locked;
@@ -74,7 +76,7 @@ function renderDetail(account, locked) {
             element('span', title, 'task-card-title'),
             element('span', TASK_HINTS[key], 'task-card-desc'),
         );
-        const input = checkbox(`${account.name} ${title}`, isOn, value => {
+        const input = checkbox(`${name} ${title}`, isOn, value => {
             saveAccount(key === 'home' ? {home: {enabled: value}} : {[key]: value});
         });
         input.disabled = locked;
@@ -126,30 +128,20 @@ function renderDetail(account, locked) {
     }
 
     const switches = element('div', null, 'switch-stack');
-    const rewardRow = element('label', null, 'switch-row');
-    const rewardText = element('span');
-    rewardText.append(
-        element('span', '自动领取活动奖励', 'switch-row-label'),
-        element('span', '家乡进攻结束后自动检查领取', 'switch-row-sub'),
-    );
-    const rewardCheck = checkbox(`${account.name} 活动奖励`, account.home.event_rewards, value => {
-        saveAccount({home: {event_rewards: value}});
-    });
-    rewardCheck.disabled = locked;
-    rewardRow.append(rewardText, rewardCheck);
-
-    const restartRow = element('label', null, 'switch-row');
-    const restartText = element('span');
-    restartText.append(
-        element('span', '进攻后重进', 'switch-row-label'),
-        element('span', '释放完毕后重启游戏，运行时强制只进攻 1 场', 'switch-row-sub'),
-    );
-    const restartCheck = checkbox(`${account.name} 进攻后重进`, restartOn, value => {
-        saveAccount({home: {restart_after_deploy: value}});
-    });
-    restartCheck.disabled = locked;
-    restartRow.append(restartText, restartCheck);
-    switches.append(rewardRow, restartRow);
+    for (const {key, label, sub} of HOME_SWITCH_DEFS) {
+        const row = element('label', null, 'switch-row');
+        const text = element('span');
+        text.append(
+            element('span', label, 'switch-row-label'),
+            element('span', sub, 'switch-row-sub'),
+        );
+        const input = checkbox(`${name} ${label}`, getField(account, key), value => {
+            saveAccount(makeChange(key, value));
+        });
+        input.disabled = locked;
+        row.append(text, input);
+        switches.append(row);
+    }
 
     strategyCard.append(strategyHead, strategyGrid, switches);
 
@@ -231,8 +223,6 @@ export function renderAccountDrawer(accounts, requestedId, context) {
     latestAccountId = account.id;
     const idx = accounts.findIndex(item => item.id === account.id);
 
-    const hall = account.town_hall ? `${account.town_hall} 本` : '大本营未知';
-    const sub = [account.village, hall].filter(Boolean).join(' · ');
     const problem = accountIssue(account);
     const badge = problem
         ? {text: '待完善', tone: 'warn'}
@@ -241,7 +231,7 @@ export function renderAccountDrawer(accounts, requestedId, context) {
             : {text: '未参与', tone: ''};
 
     showDrawer('account');
-    setDrawerHeader(account.name, sub, badge);
+    setDrawerHeader(accountName(account), accountSubtitle(account), badge);
     byId('account-prev').disabled = idx <= 0;
     byId('account-next').disabled = idx >= accounts.length - 1;
 

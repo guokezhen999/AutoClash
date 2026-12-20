@@ -3,6 +3,7 @@ import {
     element, formatBytes, formatDateTime,
 } from './api.js';
 import {renderRunTable, renderTotalsChips, runTotals} from './run_report.js';
+import {accountLabel, accountName} from './account_names.js';
 import {RUN_STATES, TASK_LABELS, runKindLabel, stateTone} from './state.js';
 
 let initialized = false;
@@ -46,7 +47,7 @@ function showLightbox(index) {
     const run = selectedRun();
     byId('lightbox-name').textContent = `${index + 1} / ${currentFiles.length} · ${item.name}`;
     const metaParts = [
-        item.account,
+        accountName({name: item.account, village: item.village}),
         item.task ? (TASK_LABELS[item.task] || item.task) : null,
         item.state,
         item.time ? formatDateTime(item.time) : null,
@@ -195,7 +196,7 @@ function renderFiles(run, files) {
         nameRow.append(nameEl, delBtn);
 
         const tags = element('div', null, 'rail-badges');
-        if (file.account) tags.append(element('span', file.account, 'mini-tag on'));
+        if (file.account) tags.append(accountLabel(file.account, file.village, 'mini-tag on'));
         if (file.task) tags.append(element('span', TASK_LABELS[file.task] || file.task, 'mini-tag'));
         if (file.state) tags.append(element('span', file.state, 'mini-tag'));
 
@@ -268,7 +269,10 @@ async function loadDetail(run) {
         if (token !== detailToken) return;
         currentLogText = logText;
         renderOverview(snapshot);
-        renderFiles(run, captureData ? captureData.files : []);
+        const villages = new Map(snapshot.accounts.map(item => [item.target_name, item.village]));
+        const files = captureData?.files || [];
+        for (const file of files) file.village = villages.get(file.account);
+        renderFiles(run, files);
         byId('rec-log-text').textContent = logText || '暂无日志内容';
     } catch (error) {
         if (token !== detailToken) return;
@@ -289,7 +293,7 @@ async function selectRun(runId, updateRoute = false) {
         renderList();
         return;
     }
-    detailTab = run.kind === 'run' ? 'overview' : (run.capture_exists ? 'images' : 'log');
+    detailTab = run.kind !== 'scan' ? 'overview' : (run.capture_exists ? 'images' : 'log');
     renderList();
     if (updateRoute) latestContext?.onSelectRun?.(run.run_id);
     await loadDetail(run);
@@ -381,7 +385,7 @@ export async function reloadHistory(requestedRunId = null) {
         selectedRunId = resolved ? resolved.run_id : null;
         renderList();
         if (resolved) {
-            detailTab = resolved.kind === 'run' ? 'overview' : (resolved.capture_exists ? 'images' : 'log');
+            detailTab = resolved.kind !== 'scan' ? 'overview' : (resolved.capture_exists ? 'images' : 'log');
             await loadDetail(resolved);
         } else {
             byId('records-detail-empty').hidden = false;

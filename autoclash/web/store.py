@@ -8,6 +8,10 @@ from uuid import uuid4
 from autoclash.device.adb_device import validate_resolution
 from autoclash.runner.queue import TASKS, build_queue
 from autoclash.web import statistics
+from autoclash.web.schemas import CwlMedalsStart
+
+
+RUN_LABELS = {'run': '任务运行', 'scan': '账号检测', 'cwl_medals': '查看联赛奖章'}
 
 
 class Conflict(Exception):
@@ -32,7 +36,7 @@ def _format_log_line(timestamp, account_name, task, state, message):
     if account_name:
         parts.append(f'[{account_name}]')
     if task:
-        parts.append(f'[{TASKS.get(task, task)}]')
+        parts.append(f'[{TASKS.get(task, RUN_LABELS.get(task, task))}]')
     if state:
         parts.append(f'[{state}]')
     parts.append(message or '')
@@ -45,6 +49,7 @@ def _account(row):
                 capital=bool(row['capital']), home=dict(enabled=bool(row['home_enabled']),
                 battles=row['battles'], max_skips=row['max_skips'], gold=row['gold'], elixir=row['elixir'],
                 dark_elixir=row['dark_elixir'], event_rewards=bool(row['event_rewards']),
+                request_reinforcements=bool(row['request_reinforcements']),
                 restart_after_deploy=bool(row['restart_after_deploy'])))
 
 
@@ -65,6 +70,7 @@ class Store:
                 buy INTEGER DEFAULT 0, capital INTEGER DEFAULT 0, home_enabled INTEGER DEFAULT 0,
                 battles INTEGER DEFAULT 1, max_skips INTEGER DEFAULT 0, gold INTEGER, elixir INTEGER,
                 dark_elixir INTEGER, event_rewards INTEGER DEFAULT 0,
+                request_reinforcements INTEGER NOT NULL DEFAULT 1,
                 restart_after_deploy INTEGER DEFAULT 0, UNIQUE(serial, display_name));
             CREATE TABLE IF NOT EXISTS runs (
                 run_id TEXT PRIMARY KEY, serial TEXT, kind TEXT, status TEXT, config_version INTEGER,
@@ -95,6 +101,8 @@ class Store:
                 self.db.execute('ALTER TABLE devices ADD COLUMN save_screenshots INTEGER DEFAULT 0')
             if 'restart_after_deploy' not in account_columns:
                 self.db.execute('ALTER TABLE accounts ADD COLUMN restart_after_deploy INTEGER DEFAULT 0')
+            if 'request_reinforcements' not in account_columns:
+                self.db.execute('ALTER TABLE accounts ADD COLUMN request_reinforcements INTEGER NOT NULL DEFAULT 1')
             if 'capture_dir' not in run_columns:
                 self.db.execute('ALTER TABLE runs ADD COLUMN capture_dir TEXT')
             if 'skip_storage_ratio' not in run_columns:
@@ -242,18 +250,19 @@ class Store:
                 self.db.execute('''INSERT INTO accounts(
                         serial,display_name,village,town_hall,scan_id,position,selected,sell,buy,capital,
                         home_enabled,battles,max_skips,gold,elixir,dark_elixir,event_rewards,
-                        restart_after_deploy)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        request_reinforcements,restart_after_deploy)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(serial,display_name) DO UPDATE SET
                         selected=excluded.selected,sell=excluded.sell,buy=excluded.buy,capital=excluded.capital,
                         home_enabled=excluded.home_enabled,battles=excluded.battles,max_skips=excluded.max_skips,
                         gold=excluded.gold,elixir=excluded.elixir,dark_elixir=excluded.dark_elixir,
                         event_rewards=excluded.event_rewards,
+                        request_reinforcements=excluded.request_reinforcements,
                         restart_after_deploy=excluded.restart_after_deploy''', (
                     target_serial, row['display_name'], row['village'], row['town_hall'], scan_id, row['position'],
                     row['selected'], row['sell'], row['buy'], row['capital'], row['home_enabled'], row['battles'],
                     row['max_skips'], row['gold'], row['elixir'], row['dark_elixir'], row['event_rewards'],
-                    row['restart_after_deploy']))
+                    row['request_reinforcements'], row['restart_after_deploy']))
             return dict(source_serial=source_serial, target_serial=target_serial, total=len(rows), matched=matched,
                         needs_scan=False)
 
@@ -378,19 +387,31 @@ class Store:
 
     def create(self, serial, start):
         run_id = uuid4().hex
-        kind = 'run' if start else 'scan'
         data = self._current(serial, start.config_version) if start else self.accounts(serial)
         if start and start.scan_id != data['scan_id']:
             raise Conflict('账号列表已变化，请刷新页面')
-        queue = build_queue(data['accounts']) if start else []
-        loop_count = start.loop_count if start else 1
-        skip_storage_ratio = start.skip_storage_ratio if start else None
-        capital_donate_threshold = start.capital_donate_threshold if start else None
-        if start:
+        kind = 'scan'
+        queue = []
+        loop_count = 1
+        skip_storage_ratio = capital_donate_threshold = None
+        if isinstance(start, CwlMedalsStart):
+            kind = 'cwl_medals'
+            ids = set(start.account_ids)
+            for account in data['accounts']:
+                if account['id'] in ids:
+                    queue.append(dict(id=account['id'], name=account['name'], village=account['village'],
+                                      ordinal=len(queue) + 1, tasks=[kind]))
+            if len(queue) != len(ids):
+                raise Conflict('所选账号不在当前设备的账号列表中，请刷新页面')
+        elif start:
+            kind = 'run'
+            loop_count = start.loop_count
+            skip_storage_ratio = start.skip_storage_ratio
+            capital_donate_threshold = start.capital_donate_threshold
             queue = [
                 dict(account, home=dict(account['home'], battles=1))
                 if account['home'].get('restart_after_deploy') else account
-                for account in queue
+                for account in build_queue(data['accounts'])
             ]
         capture_dir = None
         capture_path = None
@@ -413,7 +434,9 @@ class Store:
                 )
                 self.db.executemany('INSERT INTO run_tasks(run_id,ordinal,task,status) VALUES (?,?,?,?)',
                                     [(run_id, ordinal, task, 'queued') for task in account['tasks']])
-            if start:
+            if kind == 'cwl_medals':
+                start_message = f'查看 {len(queue)} 个账号的联赛奖章，仅执行一轮'
+            elif start:
                 tags = []
                 if loop_count is None:
                     tags.append('无限循环')
@@ -429,7 +452,10 @@ class Store:
                 start_message = '开始检测账号'
             self._event(run_id, 'running', start_message)
         resolution = self.get_resolution(serial)
-        return dict(run_id=run_id, kind=kind, serial=serial, queue=queue,
+        # Match the current village against all saved names, including unselected lookalikes.
+        directory = ([dict(name=a['name'], village=a['village']) for a in data['accounts']]
+                     if kind == 'cwl_medals' else None)
+        return dict(run_id=run_id, kind=kind, serial=serial, queue=queue, account_directory=directory,
                     loop_count=loop_count,
                     skip_storage_ratio=skip_storage_ratio,
                     capital_donate_threshold=capital_donate_threshold,
@@ -535,13 +561,14 @@ class Store:
         run = self.info(run_id)
         run['latest_seq'] = self.db.execute('SELECT MAX(seq) FROM run_events WHERE run_id=?', (run_id,)).fetchone()[0]
         rows = self.db.execute(
-            '''SELECT ordinal,account_id,target_name,status,reason,resources,home_attacks,capital_attacks
+            '''SELECT ordinal,account_id,target_name,config_snapshot,status,reason,resources,home_attacks,capital_attacks
                FROM run_accounts WHERE run_id=? ORDER BY ordinal''',
             (run_id,),
         )
         run['accounts'] = []
         for row in rows:
             item = dict(row, tasks=[])
+            item['village'] = json.loads(item.pop('config_snapshot') or '{}').get('village')
             item['resources'] = json.loads(item['resources']) if item['resources'] else None
             item['home_attacks'] = item['home_attacks'] or 0
             item['capital_attacks'] = item['capital_attacks'] or 0
@@ -583,7 +610,7 @@ class Store:
                 'SELECT ordinal, target_name FROM run_accounts WHERE run_id=?', (run_id,)
             )
         }
-        kind_label = '任务运行' if run['kind'] == 'run' else '账号检测'
+        kind_label = RUN_LABELS[run['kind']]
         lines = [
             f"# AutoClash {kind_label}日志 · {run['run_id']}",
             f"# 设备: {run['serial']} | 状态: {run['status']} | 开始: {_local_time(run['started_at'])}"

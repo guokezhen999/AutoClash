@@ -16,13 +16,6 @@ export function checkbox(title, checked, change) {
     return input;
 }
 
-export function formatAmount(value) {
-    if (value == null) return '';
-    if (value >= 10000 && value % 10000 === 0) return `${value / 10000}万`;
-    if (value >= 100000) return `${(value / 10000).toFixed(1).replace(/\.0$/, '')}万`;
-    return value.toLocaleString('zh-CN');
-}
-
 export function formatBytes(bytes) {
     if (!bytes) return '0 B';
     if (bytes < 1024) return `${bytes} B`;

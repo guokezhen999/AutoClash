@@ -19,6 +19,7 @@
         </div>
         <nav class="main-nav" aria-label="主导航">
             <a class="nav-link" href="#/config" data-page="config">运行配置</a>
+            <a class="nav-link" href="#/special" data-page="special">特殊功能</a>
             <a class="nav-link" href="#/run" data-page="run">
                 当前运行
                 <span id="nav-live" class="nav-live" hidden><i></i><span id="nav-live-text">运行中</span></span>
@@ -26,6 +27,10 @@
             <a class="nav-link" href="#/history" data-page="history">历史记录</a>
             <a class="nav-link" href="#/statistics" data-page="statistics">账号统计</a>
         </nav>
+        <div id="account-name-mode" class="segmented segmented-sm" role="group" aria-label="账号名称显示方式">
+            <button type="button" class="seg-btn" data-mode="id" aria-pressed="true">Supercell ID</button>
+            <button type="button" class="seg-btn" data-mode="village" aria-pressed="false" title="优先显示游戏内村庄名，未填写时显示 Supercell ID">村庄名</button>
+        </div>
         <span class="local"><i></i>仅本机访问</span>
     </header>
 
@@ -36,15 +41,20 @@
                 <button type="button" id="refresh" class="icon-btn" title="刷新设备" aria-label="刷新设备">
                     <svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>
                 </button>
+                <button type="button" id="sidebar-toggle" class="icon-btn" aria-controls="sidebar-content" aria-expanded="true" aria-label="收起 ADB 设备栏" title="收起 ADB 设备栏">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+                </button>
             </div>
-            <form id="connect" class="connect">
-                <input id="address" type="text" placeholder="端口或 IP:端口" title="输入端口（如 16384）或 IP:端口（如 127.0.0.1:16384）" autocomplete="off" spellcheck="false" aria-label="ADB 地址或端口">
-                <button id="connect-btn" type="submit">连接</button>
-            </form>
-            <p class="connect-feedback" id="connect-feedback" role="status" hidden></p>
-            <nav id="devices" class="device-list" aria-label="设备列表"></nav>
-            <p class="muted discovery-msg" id="discovery" role="status">正在检测设备…</p>
-            <p class="sidebar-foot">中文界面 · 横屏 16:9 · 游戏置于前台</p>
+            <div id="sidebar-content">
+                <form id="connect" class="connect">
+                    <input id="address" type="text" placeholder="端口或 IP:端口" title="输入端口（如 16384）或 IP:端口（如 127.0.0.1:16384）" autocomplete="off" spellcheck="false" aria-label="ADB 地址或端口">
+                    <button id="connect-btn" type="submit">连接</button>
+                </form>
+                <p class="connect-feedback" id="connect-feedback" role="status" hidden></p>
+                <nav id="devices" class="device-list" aria-label="设备列表"></nav>
+                <p class="muted discovery-msg" id="discovery" role="status">正在检测设备…</p>
+                <p class="sidebar-foot">中文界面 · 横屏 16:9 · 游戏置于前台</p>
+            </div>
         </aside>
 
         <main class="main">
@@ -96,8 +106,7 @@
                                         <th class="col-task"><label class="head-toggle"><input type="checkbox" data-col="buy" aria-label="全部购买"><span>购买</span></label></th>
                                         <th class="col-task"><label class="head-toggle"><input type="checkbox" data-col="capital" aria-label="全部都城"><span>都城</span></label></th>
                                         <th class="col-task"><label class="head-toggle"><input type="checkbox" data-col="home" aria-label="全部家乡"><span>家乡</span></label></th>
-                                        <th class="col-home">家乡参数</th>
-                                        <th class="col-edit"><span class="sr-only">设置</span></th>
+                                        <th class="col-actions">账号配置</th>
                                     </tr>
                                 </thead>
                                 <tbody id="rows"></tbody>
@@ -142,6 +151,25 @@
                             <span>立即停止</span>
                         </button>
                     </div>
+                </section>
+
+                <section id="view-special" class="page" aria-labelledby="special-title" hidden>
+                    <header class="page-head">
+                        <div class="page-title">
+                            <h1 id="special-title">特殊功能</h1>
+                            <p class="page-sub"><span>每个账号查询一次，结果保存在「<a class="text-link" href="#/statistics">账号统计</a>」。</span></p>
+                        </div>
+                        <button type="button" class="primary" id="special-start" disabled>查看联赛奖章</button>
+                    </header>
+                    <section class="panel" aria-label="查询账号">
+                        <div class="stats-toolbar">
+                            <label><input type="checkbox" id="special-all">全选账号</label>
+                            <span class="muted" id="special-count"></span>
+                        </div>
+                        <div class="special-accounts" id="special-accounts"></div>
+                        <div class="placeholder" id="special-empty">请先在<a class="text-link" href="#/config">运行配置</a>中检测或添加账号。</div>
+                        <p class="table-foot">依次切换账号，读取荣誉商店中的联赛奖章后返回家乡。查询不会购买商品或执行常规任务。</p>
+                    </section>
                 </section>
 
                 <!-- 当前运行 -->
@@ -317,6 +345,7 @@
                 <div><span>累计执行</span><strong id="stats-executions">—</strong><small>每个账号每轮计一次</small></div>
                 <div><span>累计进攻</span><strong id="stats-total">—</strong><small id="stats-split">家乡与都城合计</small></div>
                 <div><span>突袭奖章余额合计</span><strong id="stats-medals">—</strong><small id="stats-medals-known">按最近一次商店读数</small></div>
+                <div><span>联赛奖章余额合计</span><strong id="stats-cwl">—</strong><small id="stats-cwl-known">按最近一次查询结果</small></div>
                 <div><span>本周都城进攻</span><strong id="stats-weekly">—</strong><small id="stats-week"></small></div>
                 <div class="stats-highlight"><span>本周已满 6 次</span><strong id="stats-full">—</strong><small id="stats-remaining"></small></div>
             </section>
@@ -328,7 +357,7 @@
                         <button type="button" data-filter="some" aria-pressed="false">1–5 次</button>
                         <button type="button" data-filter="full" aria-pressed="false">已满 6 次</button>
                     </div>
-                    <input type="text" id="stats-search" aria-label="搜索账号" placeholder="搜索账号名称" autocomplete="off">
+                    <input type="text" id="stats-search" aria-label="搜索账号" placeholder="搜索 ID 或村庄名" autocomplete="off">
                 </div>
                 <div class="table-wrap">
                     <table class="data-table stats-table">
@@ -349,6 +378,43 @@
             </section>
         </div>
     </main>
+
+    <dialog id="config-details" class="dialog config-details" aria-labelledby="details-title details-name" closedby="any">
+        <header class="dialog-head">
+            <h2 id="details-title">配置详情</h2>
+            <button type="button" id="details-close" class="icon-btn" aria-label="关闭配置详情" autofocus>
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </header>
+        <div class="dialog-body">
+            <div class="details-account">
+                <div>
+                    <strong id="details-name"></strong>
+                    <p id="details-sub" class="muted"></p>
+                </div>
+                <span id="details-selected" class="badge"></span>
+            </div>
+            <p id="details-issue" class="inline-alert" hidden></p>
+            <section>
+                <h3>运行任务</h3>
+                <ul id="details-tasks" class="details-tasks"></ul>
+            </section>
+            <section>
+                <h3>家乡进攻策略</h3>
+                <p id="details-hint" class="muted" hidden></p>
+                <dl id="details-strategy" class="details-values"></dl>
+                <dl id="details-switches" class="details-switches"></dl>
+            </section>
+            <section>
+                <h3>资源门槛</h3>
+                <dl id="details-resources" class="details-values"></dl>
+                <p class="muted">搜敌时，基础门槛乘以战利品倍数，已设置的资源需同时达标。</p>
+            </section>
+        </div>
+        <footer class="drawer-foot">
+            <button type="button" id="details-edit" class="primary">编辑配置</button>
+        </footer>
+    </dialog>
 
     <!-- 右侧抽屉：单账号设置 / 批量编辑 -->
     <div id="drawer" class="drawer" hidden>
@@ -394,9 +460,9 @@
                 </form>
             </div>
             <footer id="batch-footer" class="drawer-foot" hidden>
-                <p id="batch-preview" class="muted">尚未修改任何字段</p>
+                <p id="batch-preview" class="muted" role="status"></p>
                 <div class="drawer-foot-actions">
-                    <button type="button" id="batch-reset">重置</button>
+                    <button type="button" id="batch-reset">重置为首个账号</button>
                     <button type="submit" form="batch-form" id="batch-apply" class="primary">应用到已选账号</button>
                 </div>
             </footer>

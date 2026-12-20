@@ -1,6 +1,7 @@
 import {byId, checkbox, element} from './api.js';
+import {accountLabel, accountName} from './account_names.js';
 import {setDrawerHeader, showDrawer} from './drawer.js';
-import {MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_SHORT, getField} from './state.js';
+import {HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, TASK_SHORT, getField} from './state.js';
 
 const SWITCH_DEFS = [
     {key: 'sell', label: '出售', sub: '魔法物品出售'},
@@ -10,115 +11,46 @@ const SWITCH_DEFS = [
     {key: 'selected', label: '参与本轮运行', sub: '批量更新账号运行勾选'},
 ];
 
-const HOME_SWITCH_DEFS = [
-    {key: 'event_rewards', label: '自动领取活动奖励', sub: '家乡进攻结束后检查领取'},
-    {key: 'restart_after_deploy', label: '进攻后重进', sub: '下完兵、法术与技能后重启（开启时仅 1 场）'},
-];
-
-const SEG_OPTIONS = [
-    {value: '', label: '不修改', cls: 'seg-keep'},
-    {value: 'on', label: '开启', cls: 'seg-on'},
-    {value: 'off', label: '关闭', cls: 'seg-off'},
-];
-
-const SELECT_SEG_OPTIONS = [
-    {value: '', label: '不修改', cls: 'seg-keep'},
-    {value: 'on', label: '选中', cls: 'seg-on'},
-    {value: 'off', label: '取消', cls: 'seg-off'},
-];
-
-function emptyDraft() {
-    return {
-        switches: {
-            selected: '', sell: '', buy: '', capital: '', home: '',
-            event_rewards: '', restart_after_deploy: '',
-        },
-        numbers: {battles: '', max_skips: '', gold: '', elixir: '', dark_elixir: ''},
-        clears: {gold: false, elixir: false, dark_elixir: false},
-    };
-}
-
-let draft = emptyDraft();
+let draft = null;
+let copySourceId = null;
 let targetIds = new Set();
-let syncedDeviceSerial = null;
 let latestAccounts = [];
 let latestContext = null;
 let initialized = false;
 
-export function resetBatchForDevice(serial, accounts) {
-    if (syncedDeviceSerial !== serial) {
-        syncedDeviceSerial = serial;
-        draft = emptyDraft();
-        targetIds = new Set(accounts.filter(account => account.selected).map(account => account.id));
-    } else {
-        const valid = new Set(accounts.map(account => account.id));
-        targetIds = new Set([...targetIds].filter(id => valid.has(id)));
-    }
+export function prefillBatchFromAccount(account) {
+    copySourceId = account.id;
 }
 
-export function prefillBatchFromAccount(account, accounts) {
-    draft = emptyDraft();
-    draft.switches.sell = account.sell ? 'on' : 'off';
-    draft.switches.buy = account.buy ? 'on' : 'off';
-    draft.switches.capital = account.capital ? 'on' : 'off';
-    draft.switches.home = account.home.enabled ? 'on' : 'off';
-    draft.switches.event_rewards = account.home.event_rewards ? 'on' : 'off';
-    draft.switches.restart_after_deploy = account.home.restart_after_deploy ? 'on' : 'off';
-    draft.numbers.battles = String(account.home.battles);
-    draft.numbers.max_skips = String(account.home.max_skips);
-    for (const key of RESOURCES) {
-        if (account.home[key] == null) {
-            draft.numbers[key] = '';
-            draft.clears[key] = true;
-        } else {
-            draft.numbers[key] = String(account.home[key]);
-            draft.clears[key] = false;
-        }
-    }
-    if (!targetIds.size) {
-        const selected = accounts.filter(item => item.selected && item.id !== account.id);
-        targetIds = new Set((selected.length ? selected : accounts.filter(item => item.id !== account.id)).map(item => item.id));
-    }
+function loadDraft(account) {
+    draft = {
+        switches: Object.fromEntries([...SWITCH_DEFS, ...HOME_SWITCH_DEFS].map(({key}) => [key, getField(account, key)])),
+        numbers: Object.fromEntries(Object.keys(NUMBERS).map(key => [key, String(account.home[key] ?? '')])),
+    };
+    setDrawerHeader('批量编辑', `配置来源 · ${accountName(account)}`);
 }
 
 function buildPayload() {
-    const changes = {};
-    const home = {};
-    const summary = [];
-
-    for (const def of [...SWITCH_DEFS, ...HOME_SWITCH_DEFS]) {
-        const val = draft.switches[def.key];
-        if (!val) continue;
-        const boolVal = val === 'on';
-        if (def.key === 'home') home.enabled = boolVal;
-        else if (def.key === 'event_rewards') home.event_rewards = boolVal;
-        else if (def.key === 'restart_after_deploy') home.restart_after_deploy = boolVal;
-        else changes[def.key] = boolVal;
-        const word = def.key === 'selected' ? (boolVal ? '选中' : '取消选中') : (boolVal ? '开启' : '关闭');
-        summary.push(`${def.label} → ${word}`);
-    }
-
+    const {selected, sell, buy, capital, home: enabled} = draft.switches;
+    const home = {enabled};
+    for (const {key} of HOME_SWITCH_DEFS) home[key] = draft.switches[key];
     for (const [key, meta] of Object.entries(NUMBERS)) {
-        if (RESOURCES.includes(key) && draft.clears[key]) {
+        const value = draft.numbers[key];
+        if (value === '' && !meta.required) {
             home[key] = null;
-            summary.push(`${meta.label} → 清空`);
-        } else if (draft.numbers[key] !== '') {
-            const parsed = Number(draft.numbers[key]);
-            if (!Number.isInteger(parsed) || parsed < meta.min || parsed > MAX_INT) {
-                return {error: `${meta.label} 需为 ${meta.min} ~ ${MAX_INT} 的整数`};
-            }
-            home[key] = parsed;
-            summary.push(`${meta.label} → ${parsed}`);
+            continue;
         }
+        const parsed = Number(value);
+        if (value === '' || !Number.isInteger(parsed) || parsed < meta.min || parsed > MAX_INT) {
+            return {error: `${meta.label}需为 ${meta.min} ~ ${MAX_INT} 的整数`};
+        }
+        home[key] = parsed;
     }
-
-    if (Object.keys(home).length) changes.home = home;
-    return {changes, summary};
+    return {changes: {selected, sell, buy, capital, home}};
 }
 
 function updatePreview() {
-    const targets = latestAccounts.filter(account => targetIds.has(account.id));
-    const count = targets.length;
+    const count = targetIds.size;
     const total = latestAccounts.length;
     const locked = latestContext?.locked ?? true;
 
@@ -129,39 +61,27 @@ function updatePreview() {
     byId('batch-sel-none').disabled = !count;
     byId('batch-sel-sync').disabled = !total;
 
-    const {changes, summary, error} = buildPayload();
+    const {error} = buildPayload();
     const preview = byId('batch-preview');
     const applyBtn = byId('batch-apply');
-
-    if (error) {
-        preview.textContent = error;
-        applyBtn.disabled = true;
-        applyBtn.textContent = `应用到 ${count} 个账号`;
-        return;
-    }
-
-    if (!summary.length) {
-        preview.textContent = '尚未修改任何字段（保持「不修改」或留空的项不会被改动）';
-    } else if (!count) {
-        preview.textContent = `已配置 ${summary.length} 项变更，请在上方勾选目标账号`;
-    } else {
-        preview.textContent = `将更新 ${count} 个账号：${summary.join('，')}`;
-    }
-
-    applyBtn.textContent = count ? `应用到 ${count} 个账号` : '请先选择目标账号';
-    applyBtn.disabled = locked || !count || !Object.keys(changes).length;
+    preview.textContent = error || (count ? '将覆盖运行勾选、任务开关和进攻配置。' : '请先勾选目标账号。');
+    applyBtn.textContent = count ? `应用到 ${count} 个账号` : '应用到已选账号';
+    applyBtn.disabled = locked || !count || Boolean(error);
 }
 
-function makeSegmented(key, options, locked) {
+function makeSegmented({key, label}, locked) {
     const wrap = element('div', null, 'segmented');
     wrap.setAttribute('role', 'group');
-    for (const opt of options) {
-        const btn = element('button', opt.label, `seg-btn ${opt.cls}`);
+    wrap.setAttribute('aria-label', label);
+    const options = key === 'selected' ? ['选中', '取消'] : ['开启', '关闭'];
+    for (const [index, text] of options.entries()) {
+        const value = index === 0;
+        const btn = element('button', text, value ? 'seg-btn' : 'seg-btn seg-off');
         btn.type = 'button';
         btn.disabled = locked;
-        btn.setAttribute('aria-pressed', String(draft.switches[key] === opt.value));
+        btn.setAttribute('aria-pressed', String(draft.switches[key] === value));
         btn.onclick = () => {
-            draft.switches[key] = opt.value;
+            draft.switches[key] = value;
             for (const sibling of wrap.children) {
                 sibling.setAttribute('aria-pressed', String(sibling === btn));
             }
@@ -178,7 +98,7 @@ function renderTargets(accounts) {
     for (const account of accounts) {
         const checked = targetIds.has(account.id);
         const item = element('label', null, `target-item${checked ? ' checked' : ''}`);
-        const input = checkbox(`选择批量目标 ${account.name}`, checked, value => {
+        const input = checkbox(`选择批量目标 ${accountName(account)}`, checked, value => {
             if (value) targetIds.add(account.id);
             else targetIds.delete(account.id);
             item.classList.toggle('checked', value);
@@ -187,7 +107,7 @@ function renderTargets(accounts) {
 
         const info = element('span', null, 'target-info');
         const nameLine = element('span', null, 'target-name-line');
-        nameLine.append(element('span', account.name, 'target-name'));
+        nameLine.append(accountLabel(account.name, account.village, 'target-name'));
         const meta = element('span', null, 'target-meta');
         const hall = account.town_hall ? `${account.town_hall}本` : '未知';
         meta.append(element('span', hall, 'mini-tag'));
@@ -202,6 +122,47 @@ function renderTargets(accounts) {
     }
 }
 
+function makeSwitchList(definitions, locked) {
+    const switchList = element('div', null, 'switch-stack');
+    for (const def of definitions) {
+        const row = element('div', null, 'switch-row');
+        const labelWrap = element('div');
+        labelWrap.append(
+            element('span', def.label, 'switch-row-label'),
+            element('span', def.sub, 'switch-row-sub'),
+        );
+        row.append(labelWrap, makeSegmented(def, locked));
+        switchList.append(row);
+    }
+    return switchList;
+}
+
+function makeNumberGrid(keys, locked) {
+    const grid = element('div', null, keys.length === 3 ? 'field-grid field-grid-3' : 'field-grid');
+    for (const key of keys) {
+        const meta = NUMBERS[key];
+        const box = element('div', null, 'field-box');
+        const label = element('label', meta.label, 'field-label');
+        const input = element('input');
+        input.type = 'number';
+        input.min = meta.min;
+        input.max = MAX_INT;
+        input.step = 1;
+        input.required = meta.required;
+        if (!meta.required) input.placeholder = '不限';
+        input.disabled = locked;
+        input.value = draft.numbers[key];
+        input.oninput = () => {
+            draft.numbers[key] = input.value;
+            updatePreview();
+        };
+        label.append(input);
+        box.append(label);
+        grid.append(box);
+    }
+    return grid;
+}
+
 function renderFormSections(locked) {
     const container = byId('batch-sections');
     container.replaceChildren();
@@ -212,7 +173,7 @@ function renderFormSections(locked) {
     const taskHeadText = element('div', null, 'card-head-text');
     taskHeadText.append(
         element('h3', '任务开关'),
-        element('p', '保持「不修改」的项将维持原样。', 'muted'),
+        element('p', '四项全开或全关不影响运行勾选。', 'muted'),
     );
     const taskActions = element('div', null, 'card-actions');
     const setAllTasks = val => {
@@ -223,34 +184,15 @@ function renderFormSections(locked) {
     const btnAllOn = element('button', '四项全开', 'mini-btn');
     btnAllOn.type = 'button';
     btnAllOn.disabled = locked;
-    btnAllOn.onclick = () => setAllTasks('on');
+    btnAllOn.onclick = () => setAllTasks(true);
     const btnAllOff = element('button', '四项全关', 'mini-btn');
     btnAllOff.type = 'button';
     btnAllOff.disabled = locked;
-    btnAllOff.onclick = () => setAllTasks('off');
-    const btnAllKeep = element('button', '不修改', 'mini-btn ghost');
-    btnAllKeep.type = 'button';
-    btnAllKeep.disabled = locked;
-    btnAllKeep.onclick = () => {
-        for (const def of SWITCH_DEFS) draft.switches[def.key] = '';
-        renderFormSections(locked);
-        updatePreview();
-    };
-    taskActions.append(btnAllOn, btnAllOff, btnAllKeep);
+    btnAllOff.onclick = () => setAllTasks(false);
+    taskActions.append(btnAllOn, btnAllOff);
     taskHead.append(taskHeadText, taskActions);
 
-    const switchList = element('div', null, 'switch-stack');
-    for (const def of SWITCH_DEFS) {
-        const row = element('div', null, 'switch-row');
-        const labelWrap = element('div');
-        labelWrap.append(
-            element('span', def.label, 'switch-row-label'),
-            element('span', def.sub, 'switch-row-sub'),
-        );
-        const options = def.key === 'selected' ? SELECT_SEG_OPTIONS : SEG_OPTIONS;
-        row.append(labelWrap, makeSegmented(def.key, options, locked));
-        switchList.append(row);
-    }
+    const switchList = makeSwitchList(SWITCH_DEFS, locked);
     taskCard.append(taskHead, switchList);
 
     // Card 2: Home attack strategy
@@ -259,43 +201,12 @@ function renderFormSections(locked) {
     const strategyHeadText = element('div', null, 'card-head-text');
     strategyHeadText.append(
         element('h3', '家乡进攻策略'),
-        element('p', '留空表示不修改当前值。', 'muted'),
+        element('p', '开启「进攻后重进」后，每个账号只进攻 1 场。', 'muted'),
     );
     strategyHead.append(strategyHeadText);
 
-    const strategyGrid = element('div', null, 'field-grid');
-    for (const key of ['battles', 'max_skips']) {
-        const meta = NUMBERS[key];
-        const box = element('div', null, 'field-box');
-        const label = element('label', meta.label, 'field-label');
-        const input = element('input');
-        input.type = 'number';
-        input.min = meta.min;
-        input.max = MAX_INT;
-        input.step = 1;
-        input.placeholder = '不修改';
-        input.disabled = locked;
-        input.value = draft.numbers[key];
-        input.oninput = () => {
-            draft.numbers[key] = input.value;
-            updatePreview();
-        };
-        label.append(input);
-        box.append(label);
-        strategyGrid.append(box);
-    }
-
-    const homeSwitches = element('div', null, 'switch-stack');
-    for (const def of HOME_SWITCH_DEFS) {
-        const row = element('div', null, 'switch-row');
-        const labelWrap = element('div');
-        labelWrap.append(
-            element('span', def.label, 'switch-row-label'),
-            element('span', def.sub, 'switch-row-sub'),
-        );
-        row.append(labelWrap, makeSegmented(def.key, SEG_OPTIONS, locked));
-        homeSwitches.append(row);
-    }
+    const strategyGrid = makeNumberGrid(['battles', 'max_skips'], locked);
+    const homeSwitches = makeSwitchList(HOME_SWITCH_DEFS, locked);
     strategyCard.append(strategyHead, strategyGrid, homeSwitches);
 
     // Card 3: Home resource thresholds
@@ -304,47 +215,11 @@ function renderFormSections(locked) {
     const resHeadText = element('div', null, 'card-head-text');
     resHeadText.append(
         element('h3', '家乡资源门槛'),
-        element('p', '填写数值统一覆盖基础值，搜敌时自动乘以战利品倍数；勾选「清空」会重置为不限。', 'muted'),
+        element('p', '留空会清除对应门槛，填 0 表示零门槛。搜敌时按战利品倍数计算。', 'muted'),
     );
     resHead.append(resHeadText);
 
-    const resGrid = element('div', null, 'field-grid field-grid-3');
-    for (const key of RESOURCES) {
-        const meta = NUMBERS[key];
-        const box = element('div', null, 'field-box');
-        const label = element('label', meta.label, 'field-label');
-        const input = element('input');
-        input.type = 'number';
-        input.min = meta.min;
-        input.max = MAX_INT;
-        input.step = 1;
-        input.placeholder = draft.clears[key] ? '将清空' : '不修改';
-        input.disabled = locked || draft.clears[key];
-        input.value = draft.clears[key] ? '' : draft.numbers[key];
-        input.oninput = () => {
-            draft.numbers[key] = input.value;
-            updatePreview();
-        };
-        label.append(input);
-
-        const clearLabel = element('label', null, 'clear-check');
-        const clearInput = checkbox(`清空${meta.label}`, draft.clears[key], checked => {
-            draft.clears[key] = checked;
-            if (checked) {
-                draft.numbers[key] = '';
-                input.value = '';
-            }
-            input.disabled = locked || checked;
-            input.placeholder = checked ? '将清空' : '不修改';
-            updatePreview();
-        });
-        clearInput.disabled = locked;
-        clearLabel.append(clearInput, '清空门槛');
-
-        box.append(label, clearLabel);
-        resGrid.append(box);
-    }
-    resCard.append(resHead, resGrid);
+    resCard.append(resHead, makeNumberGrid(RESOURCES, locked));
 
     container.append(taskCard, strategyCard, resCard);
 }
@@ -380,7 +255,7 @@ function initBatchView() {
         updatePreview();
     };
     byId('batch-reset').onclick = () => {
-        draft = emptyDraft();
+        loadDraft(latestAccounts[0]);
         renderFormSections(latestContext?.locked ?? true);
         updatePreview();
     };
@@ -390,12 +265,12 @@ function initBatchView() {
         if (!latestContext || latestContext.locked) return;
         const targets = latestAccounts.filter(account => targetIds.has(account.id));
         if (!targets.length) return;
-        const {changes, summary, error} = buildPayload();
-        if (error || !Object.keys(changes).length) return;
+        const {changes, error} = buildPayload();
+        if (error) return;
         latestContext.onSaveBatch(
             [{targets, changes}],
             true,
-            {info: `已将批量配置应用到 ${targets.length} 个账号（${summary.join('，')}）`},
+            {info: `已将批量配置应用到 ${targets.length} 个账号。`},
         );
     };
 }
@@ -406,8 +281,14 @@ export function renderBatchDrawer(accounts, context) {
     latestContext = context;
 
     if (!accounts.length) return false;
-    showDrawer('batch');
-    setDrawerHeader('批量编辑', '选择目标账号并设置需要统一覆盖的配置');
+    if (showDrawer('batch')) {
+        const source = accounts.find(account => account.id === copySourceId);
+        copySourceId = null;
+        loadDraft(source || accounts[0]);
+        let targets = accounts.filter(account => account.selected);
+        if (source && !targets.length) targets = accounts.filter(account => account !== source);
+        targetIds = new Set(targets.map(account => account.id));
+    }
     renderTargets(accounts);
     renderFormSections(context.locked);
     byId('batch-reset').disabled = context.locked;

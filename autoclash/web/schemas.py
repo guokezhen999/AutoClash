@@ -20,6 +20,7 @@ class Home(StrictModel):
     elixir: Optional[Count] = None
     dark_elixir: Optional[Count] = None
     event_rewards: bool = False
+    request_reinforcements: bool = True
     restart_after_deploy: bool = False
 
 
@@ -55,9 +56,16 @@ class AccountsReplace(StrictModel):
     accounts: list[AccountEntry]
 
 
-class Start(StrictModel):
+class AccountSelection(StrictModel):
     scan_id: str = Field(min_length=1)
     config_version: Count
+
+
+class CwlMedalsStart(AccountSelection):
+    account_ids: list[Positive] = Field(min_length=1)
+
+
+class Start(AccountSelection):
     loop_count: Optional[Positive] = 1
     skip_storage_ratio: Optional[Percent] = None
     capital_donate_threshold: Optional[Positive] = None

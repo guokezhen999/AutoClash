@@ -52,6 +52,8 @@ def initialize(db, captures_dir=None):
     db.execute('''CREATE TABLE IF NOT EXISTS statistics_state (
         id INTEGER PRIMARY KEY, reset_at TEXT, reset_after INTEGER NOT NULL DEFAULT 0)''')
     first_import = db.execute('INSERT OR IGNORE INTO statistics_state(id) VALUES (1)').rowcount
+    db.execute('''CREATE TABLE IF NOT EXISTS account_cwl_medals (
+        name TEXT PRIMARY KEY, cwl_medals INTEGER NOT NULL, cwl_medals_updated_at TEXT NOT NULL)''')
     _initialize_medals(db, captures_dir)
     if not first_import:
         return
@@ -75,10 +77,20 @@ def initialize(db, captures_dir=None):
 
 
 def record(db, run_id, ordinal, timestamp, started, values):
-    if not ordinal or not (started or 'home_attacks' in values or 'capital_attacks' in values or 'raid_medals' in values):
+    if not ordinal or not (started or values.keys() & {'home_attacks', 'capital_attacks', 'raid_medals', 'cwl_medals'}):
         return
-    previous = db.execute('''SELECT target_name, home_attacks, capital_attacks FROM run_accounts
+    previous = db.execute('''SELECT target_name, home_attacks, capital_attacks, kind
+                             FROM run_accounts JOIN runs USING(run_id)
                              WHERE run_id=? AND ordinal=?''', (run_id, ordinal)).fetchone()
+    if previous and previous['kind'] == 'cwl_medals':
+        balance = values.get('cwl_medals')
+        if type(balance) is int and 0 <= balance <= 2500:
+            db.execute('''INSERT INTO account_cwl_medals(name, cwl_medals, cwl_medals_updated_at)
+                          VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET cwl_medals=excluded.cwl_medals,
+                              cwl_medals_updated_at=excluded.cwl_medals_updated_at
+                          WHERE excluded.cwl_medals_updated_at >= account_cwl_medals.cwl_medals_updated_at''',
+                       (previous['target_name'], balance, timestamp))
+        return
     if previous:
         _save_medals(db, previous['target_name'], timestamp, values.get('raid_medals'))
         _append(db, previous['target_name'], timestamp, started,
@@ -107,15 +119,21 @@ def summary(db, timestamp):
                    SUM(CASE WHEN timestamp>=? AND timestamp<? AND id>? THEN capital ELSE 0 END) AS weekly_capital,
                    MAX(CASE WHEN executions=1 THEN timestamp END) AS last_execution
             FROM account_activity GROUP BY name
+        ), villages AS (
+            SELECT display_name AS name, MAX(NULLIF(TRIM(village), '')) AS village
+            FROM accounts JOIN devices USING(serial, scan_id) GROUP BY display_name
         ), names AS (
-            SELECT display_name AS name FROM accounts JOIN devices USING(serial, scan_id)
+            SELECT name FROM villages
             UNION SELECT name FROM totals
             UNION SELECT name FROM account_medals
+            UNION SELECT name FROM account_cwl_medals
         )
-        SELECT name, COALESCE(executions, 0) AS executions, COALESCE(home_attacks, 0) AS home_attacks,
+        SELECT name, village, COALESCE(executions, 0) AS executions, COALESCE(home_attacks, 0) AS home_attacks,
                COALESCE(capital_attacks, 0) AS capital_attacks, COALESCE(weekly_capital, 0) AS weekly_capital,
-               last_execution, raid_medals, medals_updated_at FROM names
-        LEFT JOIN totals USING(name) LEFT JOIN account_medals USING(name) ORDER BY name COLLATE NOCASE''',
+               last_execution, raid_medals, medals_updated_at, cwl_medals, cwl_medals_updated_at FROM names
+        LEFT JOIN villages USING(name) LEFT JOIN totals USING(name)
+        LEFT JOIN account_medals USING(name) LEFT JOIN account_cwl_medals USING(name)
+        ORDER BY name COLLATE NOCASE''',
                       (start.astimezone(timezone.utc).isoformat(), end.astimezone(timezone.utc).isoformat(),
                        state['reset_after']))
     return dict(week_start=start.isoformat(timespec='minutes'), week_end=end.isoformat(timespec='minutes'),

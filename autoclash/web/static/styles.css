@@ -118,8 +118,8 @@ body.drawer-open { overflow: hidden }
     50% { opacity: 0.35 }
 }
 
+#account-name-mode { margin-left: auto }
 .local {
-    margin-left: auto;
     font-size: 12px;
     color: var(--muted);
     background: var(--surface-subtle);
@@ -157,8 +157,18 @@ i {
 .sidebar-head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     padding: 0 4px 10px 6px;
+}
+.sidebar-head h2 { margin-right: auto }
+#sidebar-content { display: flex; flex-direction: column; flex: 1; min-width: 0 }
+.sidebar-collapsed #refresh { display: none }
+.sidebar-collapsed .sidebar-head { padding-bottom: 0 }
+.sidebar-collapsed #sidebar-toggle svg { transform: rotate(180deg) }
+@media (min-width: 781px) {
+    .layout.sidebar-collapsed { grid-template-columns: 48px minmax(0, 1fr) }
+    .sidebar-collapsed .sidebar { padding-inline: 0 }
+    .sidebar-collapsed .sidebar-head { padding: 0; justify-content: center }
+    .sidebar-collapsed .sidebar-head h2 { display: none }
 }
 .main {
     padding: 22px clamp(16px, 2.8vw, 36px) 36px;
@@ -585,10 +595,11 @@ label { cursor: pointer }
 /* Config Table */
 .config-table { min-width: 640px }
 .config-table .col-check { width: 44px; text-align: center; padding-left: 14px; padding-right: 6px }
-.config-table .col-account { text-align: left; width: 24% }
-.config-table .col-task { width: 8.5%; text-align: center; padding-left: 6px; padding-right: 6px }
-.config-table .col-home { text-align: left }
-.config-table .col-edit { width: 70px; text-align: right; padding-right: 14px }
+.config-table .col-account { text-align: left }
+.config-table .col-task { width: 12%; text-align: center; padding-left: 6px; padding-right: 6px }
+.config-table .col-actions { width: 150px; text-align: center }
+.row-actions { display: flex; justify-content: center; gap: 8px }
+.row-actions [aria-haspopup=dialog] { color: var(--accent); border-color: var(--accent-border) }
 
 .head-toggle {
     display: inline-flex;
@@ -608,6 +619,7 @@ label { cursor: pointer }
 }
 .account-sub {
     display: block;
+    overflow-wrap: anywhere;
     font-size: 12px;
     color: var(--muted);
 }
@@ -658,6 +670,22 @@ label { cursor: pointer }
     background: #fbfcfd;
     border-top: 1px solid var(--line);
 }
+
+.special-accounts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(235px, 100%), 1fr));
+    gap: 8px;
+    padding: 16px;
+}
+.special-accounts label {
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    gap: 12px;
+}
+.special-accounts label:has(:checked) { border-color: var(--accent-border); background: var(--accent-soft) }
+.special-accounts label:has(:focus-visible) { outline: 2px solid var(--accent) }
+.special-accounts label > span { min-width: 0 }
 
 /* Sticky Launch Bar */
 .launch-bar {
@@ -777,7 +805,7 @@ label { cursor: pointer }
     justify-content: flex-end;
 }
 
-.run-table { min-width: 660px }
+.run-table:has(.col-rt-task) { min-width: 660px }
 .run-table th, .run-table td { padding: 10px 8px }
 .run-table .col-rt-account { text-align: left; min-width: 128px; padding-left: 16px }
 .run-table .col-rt-status { text-align: left; width: 64px; white-space: nowrap }
@@ -1084,7 +1112,7 @@ time {
     background: var(--surface);
     border-bottom: 1px solid var(--line);
 }
-.drawer-titles { flex: 1; min-width: 0 }
+.drawer-titles { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .drawer-titles p { margin-top: 2px; font-size: 12.5px }
 .drawer-nav { display: flex; gap: 4px; flex: none }
 .drawer-body {
@@ -1207,8 +1235,6 @@ time {
 .field-input-row { display: flex; gap: 4px; align-items: center }
 .field-input-row input[type=number] { flex: 1; min-width: 0 }
 .field-clear-btn { padding: 6px 8px; font-size: 13px; color: var(--muted); flex: none }
-.clear-check { font-size: 12px; color: var(--muted); gap: 5px }
-.clear-check input[type=checkbox] { width: 14px; height: 14px }
 .home-card-muted { opacity: 0.78 }
 .inline-alert {
     margin-top: 10px;
@@ -1266,7 +1292,7 @@ time {
     gap: 8px;
     flex-wrap: wrap;
 }
-.target-name { font-weight: 600; font-size: 13px; color: var(--ink) }
+.target-name { overflow-wrap: anywhere; font-weight: 600; font-size: 13px; color: var(--ink) }
 .target-meta { display: flex; flex-wrap: wrap; gap: 3px }
 
 /* Segmented Controls */
@@ -1296,9 +1322,8 @@ time {
     box-shadow: 0 1px 2px rgba(22, 36, 54, 0.08);
 }
 .seg-btn.seg-off[aria-pressed=true] { color: var(--red) }
-.seg-btn.seg-keep[aria-pressed=true] { color: var(--ink-soft) }
 
-/* Device Settings Dialog */
+/* Shared dialogs */
 .dialog {
     padding: 0;
     border: 1px solid var(--line);
@@ -1443,6 +1468,80 @@ time {
     flex: none;
 }
 
+/* Read-only account configuration */
+body:has(.config-details[open]) { overflow: hidden }
+.config-details {
+    width: min(540px, 94vw);
+    max-height: 92dvh;
+    overflow: hidden;
+}
+.config-details[open] { display: flex; flex-direction: column }
+.config-details .dialog-head { align-items: center; padding: 12px 20px }
+.config-details .dialog-body { overflow-y: auto; gap: 18px; padding: 18px 20px }
+.config-details .drawer-foot { justify-content: flex-end }
+.details-account {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    overflow-wrap: anywhere;
+}
+.details-account strong { font-size: 18px; line-height: 1.4 }
+.config-details .inline-alert { margin: 0 }
+.config-details section .muted { font-size: 12px; margin-top: 6px }
+.details-tasks, .details-values {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    margin: 8px 0 0;
+}
+.details-tasks { padding: 0; gap: 8px; list-style: none }
+.details-tasks li {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 9px 0;
+    border-radius: 8px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 13px;
+}
+.details-tasks .is-on {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+}
+.details-tasks span { font-size: 12px }
+.details-values {
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px 0;
+}
+.details-values > div { padding: 0 16px }
+.details-values > div + div { border-left: 1px solid var(--line) }
+.details-values dt { color: var(--muted); font-size: 12px }
+.details-values dd { margin: 2px 0 0; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums }
+#details-resources dt::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--resource-color);
+}
+.details-values .gold { --resource-color: #e5a21b }
+.details-values .elixir { --resource-color: #c958ab }
+.details-values .dark_elixir { --resource-color: #51446e }
+.details-switches { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft) }
+.details-switches > div { display: flex; justify-content: space-between; padding: 7px 2px }
+.details-switches > div + div { border-top: 1px solid var(--line) }
+.details-switches dd { color: var(--muted); font-weight: 550 }
+.details-switches .is-on dd { color: var(--accent) }
+
 .accounts-dialog { width: min(680px, calc(100vw - 32px)); }
 .accounts-dialog .dialog-body {
     max-height: min(60vh, 480px);
@@ -1497,7 +1596,7 @@ time {
 
 .stats-overview {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     font-variant-numeric: tabular-nums;
 }
 .stats-overview > div {
@@ -1550,16 +1649,23 @@ time {
     .layout { grid-template-columns: 224px minmax(0, 1fr) }
     .history-layout { grid-template-columns: 224px minmax(0, 1fr) }
 }
+@media (min-width: 781px) and (max-width: 1120px) {
+    .stats-overview { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+    .stats-overview > div:nth-child(4) { border-left: none }
+    .stats-overview > div:nth-child(n+4) { border-top: 1px solid var(--line) }
+}
 @media (max-width: 880px) {
+    .local { display: none }
     .history-layout { grid-template-columns: 1fr }
     .records-list { max-height: 240px }
 }
 @media (max-width: 780px) {
     .topbar { padding: 0 12px; height: 54px; gap: 12px }
-    .local { display: none }
     .nav-link { padding: 0 10px; font-size: 13.5px }
     .layout { display: block }
     .sidebar { border-right: 0; border-bottom: 1px solid var(--line); padding: 12px }
+    #sidebar-toggle svg { transform: rotate(90deg) }
+    .sidebar-collapsed #sidebar-toggle svg { transform: rotate(-90deg) }
     .device-list { display: flex; overflow-x: auto; padding-bottom: 4px }
     .device-card { min-width: 190px; flex: none }
     .sidebar-foot, .discovery-msg:empty { display: none }
@@ -1568,7 +1674,6 @@ time {
     .launch-hint { margin-left: 0; width: 100% }
     .stats-overview { grid-template-columns: repeat(2, minmax(0, 1fr)) }
     .stats-overview > div:nth-child(odd) { border-left: none }
-    .stats-overview > div:last-child { grid-column: 1 / -1 }
     .stats-overview > div:nth-child(n+3) { border-top: 1px solid var(--line) }
     .stats-toolbar, .stats-reset { padding: 12px }
     .stats-filters button { padding: 7px 6px }
@@ -1584,9 +1689,17 @@ time {
     .stats-table th:first-child button { margin-left: 0 }
     .stats-track i { width: 9px }
 }
+@media (max-width: 680px) {
+    .topbar { height: auto; flex-wrap: wrap; gap: 4px; padding-top: 8px }
+    .main-nav { order: 1; width: 100%; height: 40px; justify-content: space-between }
+}
 @media (max-width: 580px) {
-    .topbar { height: auto; flex-direction: column; gap: 4px; padding-top: 8px }
-    .main-nav { width: 100%; height: 40px; justify-content: space-between }
+    .config-details .dialog-body { padding: 14px; gap: 14px }
+    .details-tasks li { flex-direction: column; gap: 1px; padding: 6px 0 }
+    .details-values > div { padding: 0 10px }
+    #details-resources { grid-auto-flow: row; padding: 4px 12px }
+    #details-resources > div { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-left: 0 }
+    #details-resources dd { margin: 0; font-size: 14px }
     .nav-link { padding: 0 4px; font-size: 13px; gap: 3px }
     .nav-live { padding: 2px 4px }
     .nav-live i { display: none }

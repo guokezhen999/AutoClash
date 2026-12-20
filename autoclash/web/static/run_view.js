@@ -1,6 +1,7 @@
 import {api, apiText, byId, copyText, downloadRunLog, element, formatDateTime, formatDuration} from './api.js';
 import {renderRunTable, renderTotalsChips, runTotals, updateRunRow} from './run_report.js';
-import {RUN_STATES, TASKS, runKindLabel, stateTone} from './state.js';
+import {accountLabel} from './account_names.js';
+import {RUN_STATES, TASK_LABELS, runKindLabel, stateTone} from './state.js';
 
 let follow = true;
 let textMode = false;
@@ -53,7 +54,7 @@ function formatInlineLine(data, name) {
     const time = new Date(data.timestamp).toLocaleTimeString('zh-CN', {hour12: false});
     const parts = [`[${time}]`];
     if (name) parts.push(`[${name}]`);
-    if (data.task) parts.push(`[${TASKS[data.task] || data.task}]`);
+    if (data.task) parts.push(`[${TASK_LABELS[data.task] || data.task}]`);
     if (data.state) parts.push(`[${data.state}]`);
     parts.push(data.message || '');
     return parts.join(' ');
@@ -266,10 +267,13 @@ export async function watch(runId, finished) {
 
         const line = element('div');
         line.dataset.state = data.state;
-        const label = [name, TASKS[data.task], data.message].filter(Boolean).join(' · ');
+        const label = element('span');
+        const message = [TASK_LABELS[data.task], data.message].filter(Boolean).join(' · ');
+        if (name) label.append(accountLabel(name, accountItem.village), message ? ' · ' : '');
+        label.append(message);
         line.append(
             element('time', new Date(data.timestamp).toLocaleTimeString('zh-CN', {hour12: false})),
-            element('span', label),
+            label,
         );
         logs.append(line);
         plainTextLines.push(formatInlineLine(data, name));

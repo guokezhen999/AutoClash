@@ -11,7 +11,7 @@ from autoclash.vision.battle_end import end_button_visible, exit_control, reward
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.opponent import inspect_opponent
-from autoclash.workflows.battle import BattleDisconnected, _collect_rewards, deploy_once
+from autoclash.workflows.battle import BattleDisconnected, _collect_rewards, deploy_once, finish_battle
 from autoclash.workflows.chest import dismiss_rating
 from autoclash.workflows.interrupt import MAX_RECONNECTS, handle_interrupt
 from autoclash.workflows.reconnect import reconnect
@@ -98,7 +98,7 @@ def _abort_battle(device, *, record=None, event_rewards=False):
 
 
 def search_opponent(device, minimums, templates, *, record=None, event_rewards=False,
-                    max_skips=None, on_skip=None, restart_after_deploy=False):
+                    max_skips=None, on_skip=None, restart_after_deploy=False, request_reinforcements=True):
     if not minimums or any(key not in RESOURCES or value < 0 for key, value in minimums.items()):
         raise ValueError('请指定至少一项非负资源门槛')
     if max_skips is not None and max_skips < 0:
@@ -178,6 +178,7 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                 deploy_once(
                                     device, frame, templates, record=record,
                                     event_rewards=event_rewards,
+                                    request_reinforcements=request_reinforcements,
                                     restart_after_deploy=restart_after_deploy,
                                 )
                             except MissingDeploymentArea:
@@ -220,6 +221,10 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                     return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot,
                                                 reason='掉线重连超时，未能回到家乡')
                                 if error.deployed:
+                                    try:
+                                        finish_battle(device, record, request_reinforcements=request_reinforcements)
+                                    except ValueError as failure:
+                                        return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(failure))
                                     return dict(status='DEPLOYED', phase='BATTLE', loot=loot)
                                 logger.info('下兵前掉线已重连回营，重新开始搜索对手')
                                 restart = True

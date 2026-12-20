@@ -1,13 +1,15 @@
 import {ICONS, api, byId, devicePath, element} from './api.js';
+import {accountName, initAccountNames} from './account_names.js';
 import {firstIssue, formatResolution, navigate, parseHash} from './state.js';
+import {renderSpecialView} from './special_view.js';
 import {renderConfigView, syncConfigControls} from './config_view.js';
 import {initLaunchBar, launchParams, syncLaunchBar, syncLaunchLive} from './launch_bar.js';
 import {hideDrawer, initDrawer} from './drawer.js';
 import {renderAccountDrawer} from './account_view.js';
-import {prefillBatchFromAccount, renderBatchDrawer, resetBatchForDevice} from './batch_view.js';
+import {prefillBatchFromAccount, renderBatchDrawer} from './batch_view.js';
 import {initRunView, liveSummary, renderRunView, watch} from './run_view.js';
 import {renderHistoryView} from './history_view.js';
-import {showStatistics} from './statistics_view.js';
+import {renderStatisticsRows, showStatistics} from './statistics_view.js';
 import {
     closeDeviceDialog, initDeviceDialog, isDeviceBusyAction,
     openDeviceDialog, syncDeviceDialog,
@@ -71,6 +73,28 @@ function syncNavLive(live) {
         }
     }
     syncLaunchLive(live);
+}
+
+function initSidebarToggle() {
+    const key = 'autoclash:sidebarCollapsed';
+    const button = byId('sidebar-toggle');
+    const content = byId('sidebar-content');
+    const setCollapsed = collapsed => {
+        byId('device-layout').classList.toggle('sidebar-collapsed', collapsed);
+        content.hidden = collapsed;
+        button.setAttribute('aria-expanded', String(!collapsed));
+        button.title = collapsed ? '展开 ADB 设备栏' : '收起 ADB 设备栏';
+        button.setAttribute('aria-label', button.title);
+    };
+    try {
+        setCollapsed(localStorage.getItem(key) === 'true');
+    } catch {}
+    button.onclick = () => {
+        setCollapsed(!content.hidden);
+        try {
+            localStorage.setItem(key, String(content.hidden));
+        } catch {}
+    };
 }
 
 function sidebar() {
@@ -157,6 +181,9 @@ function openHistory(runId = null) {
 
 function renderActiveView(force = false) {
     const activePage = route.page;
+    if (activePage !== 'config' || route.drawer || !current?.data.accounts.length) {
+        byId('config-details').close();
+    }
     for (const link of document.querySelectorAll('.nav-link')) {
         if (link.dataset.page === activePage) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
@@ -170,6 +197,7 @@ function renderActiveView(force = false) {
     const accounts = current.data.accounts;
     const {editLocked} = viewMeta();
     byId('view-config').hidden = activePage !== 'config';
+    byId('view-special').hidden = activePage !== 'special';
     byId('view-run').hidden = activePage !== 'run';
     byId('view-history').hidden = activePage !== 'history';
 
@@ -183,6 +211,7 @@ function renderActiveView(force = false) {
         route.accountId ?? '',
         route.runId ?? '',
         editLocked,
+        activePage === 'special' && current.pending > 0,
         accounts.length,
     ].join(':');
 
@@ -205,8 +234,7 @@ function renderActiveView(force = false) {
                 onSaveBatch: saveBatch,
                 onSelectAccount: openAccount,
                 onCopyToBatch: account => {
-                    prefillBatchFromAccount(account, accounts);
-                    if (current) current.info = `已将「${account.name}」的配置填入批量编辑，请选择目标账号并应用。`;
+                    prefillBatchFromAccount(account);
                     openBatch();
                 },
             });
@@ -223,6 +251,12 @@ function renderActiveView(force = false) {
                 onSaveBatch: saveBatch,
             });
         }
+    } else if (activePage === 'special') {
+        if (accounts.length && !current.specialIds) {
+            current.specialIds = new Set(accounts.filter(account => account.selected).map(account => account.id));
+        }
+        renderSpecialView(accounts, current.specialIds || new Set(), editLocked || current.pending > 0,
+            ids => act('cwl-medals', ids));
     } else if (activePage === 'run') {
         renderRunView(current.action);
     } else if (activePage === 'history') {
@@ -252,6 +286,7 @@ function renderActiveView(force = false) {
 
 function controls() {
     if (!current) {
+        byId('config-details').close();
         syncNavLive(null);
         return;
     }
@@ -291,7 +326,7 @@ function controls() {
         hint = '账号列表可能不完整，仅显示本次成功识别的账号。';
     }
 
-    const activeProblem = hasAccounts && !device.busy ? problem : null;
+    const activeProblem = route.page === 'config' && hasAccounts && !device.busy ? problem : null;
     const message = [fault || error || info, hint, activeProblem?.message].filter(Boolean).join(' ');
     const notice = byId('notice');
     byId('notice-text').textContent = message;
@@ -302,7 +337,7 @@ function controls() {
     const viewingProblem = route.page === 'config' && route.drawer === 'account'
         && route.accountId === activeProblem?.account.id;
     if (activeProblem && !viewingProblem) {
-        noticeAction.textContent = `设置 ${activeProblem.account.name} →`;
+        noticeAction.textContent = `设置 ${accountName(activeProblem.account)} →`;
         noticeAction.hidden = false;
         noticeAction.onclick = () => openAccount(activeProblem.account.id);
     } else {
@@ -383,7 +418,6 @@ async function select(device, info = '') {
     try {
         view.data = await api(`${view.path}/accounts`);
         if (current !== view) return;
-        resetBatchForDevice(device.serial, view.data.accounts);
         renderActiveView(true);
     } catch (error) {
         view.error = error.message;
@@ -476,7 +510,7 @@ async function connect(raw, fromForm = false) {
     }
 }
 
-async function act(kind) {
+async function act(kind, accountIds) {
     const view = current;
     if (!view || view.action || view.pending) return;
     view.action = true;
@@ -489,7 +523,9 @@ async function act(kind) {
             await api(`/runs/${view.device.run_id}/stop`, 'POST');
         } else {
             let body;
-            if (kind === 'runs') {
+            if (kind === 'cwl-medals') {
+                body = {scan_id: view.data.scan_id, config_version: view.data.config_version, account_ids: accountIds};
+            } else if (kind === 'runs') {
                 const params = launchParams(view.device.serial);
                 if (!params.ok) {
                     view.error = params.error;
@@ -521,6 +557,13 @@ async function act(kind) {
 }
 
 // Initialize modules
+initSidebarToggle();
+initAccountNames(() => {
+    if (route.page === 'config' || route.page === 'special') renderActiveView(true);
+    if (route.page === 'statistics') renderStatisticsRows();
+    controls();
+});
+
 initDrawer(() => {
     if (route.page === 'config' && route.drawer) openConfig();
     else hideDrawer();
@@ -548,6 +591,7 @@ initAccountsDialog({
     afterSave: (view, result) => {
         if (current !== view) return;
         view.data = result;
+        view.specialIds = null;
         view.fault = '';
         view.error = '';
         view.info = `已保存账号列表，共 ${result.accounts.length} 个账号。`;
@@ -556,7 +600,6 @@ initAccountsDialog({
             scan_state: result.scan_state,
             count: result.accounts.length,
         });
-        resetBatchForDevice(view.device.serial, result.accounts);
         if (route.drawer === 'account' && !result.accounts.some(item => item.id === route.accountId)) {
             openConfig();
         }

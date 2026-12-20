@@ -1,4 +1,5 @@
 import {element} from './api.js';
+import {accountLabel} from './account_names.js';
 import {RUN_STATES, TASKS} from './state.js';
 
 const RESOURCE_META = [
@@ -102,13 +103,13 @@ function buildAttacksCell(item) {
     return cell;
 }
 
-function buildRow(item, isScan, threshold) {
+function buildRow(item, kind, threshold) {
     const row = element('tr');
     row.dataset.ordinal = String(item.ordinal);
     if (item.status === 'running') row.classList.add('is-running');
 
     const nameCell = element('td', null, 'col-rt-account');
-    nameCell.append(element('span', item.target_name || `账号 #${item.ordinal}`, 'rt-name'));
+    nameCell.append(accountLabel(item.target_name || `账号 #${item.ordinal}`, item.village, 'rt-name'));
     row.append(nameCell);
 
     const statusCell = element('td', null, 'col-rt-status');
@@ -118,7 +119,12 @@ function buildRow(item, isScan, threshold) {
     statusCell.append(badge);
     row.append(statusCell);
 
-    if (isScan) return row;
+    if (kind === 'scan') return row;
+    if (kind === 'cwl_medals') {
+        const balance = item.tasks.find(task => task.task === 'cwl_medals')?.result?.cwl_medals;
+        row.append(element('td', formatNum(balance), 'col-rt-atk'));
+        return row;
+    }
 
     const byTask = new Map((item.tasks || []).map(task => [task.task, task]));
     for (const key of TASK_KEYS) {
@@ -138,20 +144,20 @@ export function renderRunTable(headEl, tbodyEl, run) {
     tbodyEl.replaceChildren();
     if (!run || !run.accounts?.length) return;
 
-    const isScan = run.kind === 'scan';
     const headerRow = element('tr');
-    const cols = isScan
-        ? [
-            {label: '账号', cls: 'col-rt-account'},
-            {label: '状态', cls: 'col-rt-status'},
-        ]
-        : [
-            {label: '账号', cls: 'col-rt-account'},
-            {label: '状态', cls: 'col-rt-status'},
+    const cols = [
+        {label: '账号', cls: 'col-rt-account'},
+        {label: '状态', cls: 'col-rt-status'},
+    ];
+    if (run.kind === 'cwl_medals') {
+        cols.push({label: '联赛奖章', cls: 'col-rt-atk'});
+    } else if (run.kind === 'run') {
+        cols.push(
             ...TASK_KEYS.map(key => ({label: TASKS[key], cls: 'col-rt-task'})),
             {label: '资源 金/水/黑', cls: 'col-rt-res'},
             {label: '进攻', cls: 'col-rt-atk'},
-        ];
+        );
+    }
     for (const col of cols) {
         headerRow.append(element('th', col.label, col.cls));
     }
@@ -159,7 +165,7 @@ export function renderRunTable(headEl, tbodyEl, run) {
 
     const threshold = run.skip_storage_ratio;
     for (const item of run.accounts) {
-        tbodyEl.append(buildRow(item, isScan, threshold));
+        tbodyEl.append(buildRow(item, run.kind, threshold));
     }
 }
 
@@ -167,7 +173,7 @@ export function updateRunRow(tbodyEl, item, run) {
     if (!tbodyEl || !item || !run) return;
     const existing = tbodyEl.querySelector(`tr[data-ordinal="${item.ordinal}"]`);
     if (!existing) return;
-    existing.replaceWith(buildRow(item, run.kind === 'scan', run.skip_storage_ratio));
+    existing.replaceWith(buildRow(item, run.kind, run.skip_storage_ratio));
 }
 
 export function renderTotalsChips(container, totals, run) {

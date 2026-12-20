@@ -22,7 +22,7 @@ def main():
     job = json.loads(sys.stdin.buffer.readline())
     threading.Thread(target=_watch_parent, daemon=True).start()
     from autoclash.device.adb_device import BASE_SIZE, AdbDevice
-    from autoclash.runner.adapters import execute, scan_accounts
+    from autoclash.runner.adapters import execute, execute_cwl_medals, scan_accounts
     from autoclash.runner.capture import CaptureRecorder
 
     serial = job['serial']
@@ -36,6 +36,10 @@ def main():
         if scan['state'] == 'PARTIAL':
             message += '，列表可能不完整'
         _send(status=scan['state'].lower(), message=message, scan=scan)
+    elif job['kind'] == 'cwl_medals':
+        status = execute_cwl_medals(device, job['queue'], _report, capture=capture,
+                                    account_directory=job.get('account_directory'))
+        _send(status=status, message='联赛奖章查看完成' if status == 'done' else '部分账号未能读取联赛奖章')
     else:
         status = execute(
             device, job['queue'], _report, capture=capture,
