@@ -21,7 +21,7 @@ from autoclash.device.discovery import (
 from autoclash.runner.capture import read_manifest
 from autoclash.runner.manager import Manager
 from autoclash.web.schemas import (
-    AccountsReplace, Connect, CwlMedalsStart, DonateStart, Migrate, Patch, Resolution, SaveScreenshots, ShopClaim, Start,
+    AccountsReplace, Connect, CwlMedalsStart, DonateStart, Migrate, Patch, Resolution, SaveScreenshots, ShopClaim, ShopToken, Start,
 )
 from autoclash.web.shop import Shop
 from autoclash.web.store import Conflict, Store
@@ -29,6 +29,7 @@ from autoclash.web.store import Conflict, Store
 
 DATA_DIR = Path.home() / 'Library/Application Support/AutoClash'
 CAPTURES_DIR = DATA_DIR / 'captures'
+SHOP_TOKEN_FILE = DATA_DIR / 'playwright_extension_token'
 STATIC = Path(__file__).with_name('static')
 _SAFE_NAME = re.compile(r'^[A-Za-z0-9._-]+$')
 
@@ -44,7 +45,7 @@ async def lifespan(app):
             raise RuntimeError('网页启动台已在运行') from error
         app.state.store = Store(DATA_DIR / 'launcher.sqlite3', captures_dir=CAPTURES_DIR)
         app.state.manager = Manager(app.state.store)
-        app.state.shop = Shop(app.state.store.db)
+        app.state.shop = Shop(app.state.store.db, token_path=SHOP_TOKEN_FILE)
         app.state.discovery = asyncio.Lock()
         try:
             yield
@@ -73,6 +74,8 @@ async def local_only(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request, error):
+    if request.url.path == '/api/shop/token':
+        return JSONResponse({'detail': '请输入有效的 Playwright 扩展令牌。'}, 422)
     if request.url.path.startswith('/api/shop/'):
         return JSONResponse({'detail': '请检查商城账号选择或记录页码。'}, 422)
     if request.url.path.endswith('/donate'):
@@ -213,6 +216,19 @@ async def store_page():
 @app.get('/api/shop/state')
 async def shop_state():
     return app.state.shop.state()
+
+
+@app.put('/api/shop/token')
+async def shop_set_token(body: ShopToken):
+    try:
+        return app.state.shop.set_token(body.token)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.delete('/api/shop/token')
+async def shop_clear_token():
+    return app.state.shop.clear_token()
 
 
 @app.post('/api/shop/scan', status_code=202)

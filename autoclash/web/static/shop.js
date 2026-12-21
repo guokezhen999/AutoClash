@@ -9,6 +9,7 @@ let state = {accounts: [], busy: true};
 let page = 1;
 let timer, revision = 0, historyRevision = 0;
 let submitting = false;
+let editingToken = false;
 const selected = new Set();
 const locked = () => submitting || state.busy;
 const filtered = () => {
@@ -45,6 +46,41 @@ function timeCell(a) {
     return element('td', formatDateTime(a.updated_at) || '—', 'time');
 }
 
+function renderToken() {
+    const panel = byId('token-panel');
+    if (!state.token_source) {
+        panel.hidden = true;
+        return;
+    }
+    panel.hidden = false;
+    const badge = byId('token-badge');
+    const meta = byId('token-meta');
+    if (state.token_source === 'saved') {
+        badge.textContent = '已绑定';
+        badge.className = 'badge online';
+        meta.textContent = state.token_hint + ' · 已保存在本机，自动免授权';
+    } else if (state.token_source === 'env') {
+        badge.textContent = '环境变量已配置';
+        badge.className = 'badge online';
+        meta.textContent = state.token_hint + ' · 来自启动终端，可在网页覆盖绑定';
+    } else {
+        badge.textContent = '未绑定';
+        badge.className = 'badge';
+        meta.textContent = '每次检测或领取需在 Chrome 手动点 Allow';
+    }
+    const showForm = state.token_source === 'none' || editingToken;
+    byId('token-form').hidden = !showForm;
+    byId('token-change').hidden = state.token_source === 'none' || editingToken;
+    byId('token-clear').hidden = !state.token_bound;
+    byId('token-cancel').hidden = state.token_source === 'none' || !editingToken;
+    const disabled = locked();
+    byId('token-input').disabled = disabled;
+    byId('token-save').disabled = disabled;
+    byId('token-cancel').disabled = disabled;
+    byId('token-change').disabled = disabled;
+    byId('token-clear').disabled = disabled;
+}
+
 function controls() {
     const rows = filtered();
     const count = rows.filter(a => selected.has(a.id)).length;
@@ -56,6 +92,7 @@ function controls() {
     byId('claim-label').textContent = selected.size ? '领取所选奖励 (' + selected.size + ')' : '领取所选奖励';
     byId('clear').disabled = byId('claim').disabled = locked() || !selected.size;
     byId('scan').disabled = locked();
+    renderToken();
 }
 
 function renderAccounts() {
@@ -172,6 +209,49 @@ async function start(kind) {
         schedule();
     }
 }
+
+async function updateToken(method, body) {
+    if (locked()) return;
+    ++revision;
+    clearTimeout(timer);
+    submitting = true;
+    controls();
+    showError('');
+    try {
+        const next = await api('/shop/token', method, body);
+        byId('token-input').value = '';
+        editingToken = false;
+        renderState(next);
+    } catch (e) {
+        showError(e.message);
+    } finally {
+        submitting = false;
+        controls();
+        schedule();
+    }
+}
+
+byId('token-change').onclick = () => {
+    editingToken = true;
+    renderToken();
+    byId('token-input').focus();
+};
+byId('token-cancel').onclick = () => {
+    editingToken = false;
+    byId('token-input').value = '';
+    showError('');
+    renderToken();
+};
+byId('token-form').onsubmit = e => {
+    e.preventDefault();
+    const token = byId('token-input').value.trim();
+    if (!token) {
+        showError('请先粘贴 Playwright 扩展令牌。');
+        return;
+    }
+    updateToken('PUT', {token});
+};
+byId('token-clear').onclick = () => updateToken('DELETE');
 
 byId('search').oninput = renderAccounts;
 byId('all').onchange = () => {

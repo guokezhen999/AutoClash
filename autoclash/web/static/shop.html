@@ -35,6 +35,23 @@
                 <button id="claim" class="primary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v11h16V10M2 6h20v4H2zM12 6v15M12 6C6 6 5 2 8 2c2 0 3 2 4 4Zm0 0c6 0 7-4 4-4-2 0-3 2-4 4Z"/></svg><span id="claim-label">领取所选奖励</span></button>
             </div>
         </header>
+        <section id="token-panel" class="panel token-panel" aria-labelledby="token-title" hidden>
+            <div class="token-bar">
+                <h2 id="token-title">Playwright 扩展令牌</h2>
+                <span id="token-badge" class="badge"></span>
+                <span id="token-meta" class="sub"></span>
+                <div class="token-actions">
+                    <button id="token-change" type="button" hidden>更换令牌</button>
+                    <button id="token-clear" type="button" class="danger-link" hidden>解除绑定</button>
+                </div>
+            </div>
+            <form id="token-form" class="token-form" hidden>
+                <input id="token-input" type="password" placeholder="粘贴 Playwright 扩展令牌，或 PLAYWRIGHT_MCP_EXTENSION_TOKEN=..." aria-label="Playwright 扩展令牌" autocomplete="off" spellcheck="false">
+                <button id="token-save" type="submit" class="primary">保存绑定</button>
+                <button id="token-cancel" type="button" hidden>取消</button>
+                <p class="token-tip">在 Chrome 点击 Playwright Extension 图标复制令牌并粘贴保存，绑定后检测与领取无需每次点击 Allow。令牌仅保存在本机。</p>
+            </form>
+        </section>
         <div id="auth" class="auth" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></svg>
             <span>Chrome 弹出授权窗口时，<strong>不要勾选任何标签页或标签组</strong>，看到 “Nothing selected” 后直接点 <strong>Allow</strong>。</span>

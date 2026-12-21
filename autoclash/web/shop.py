@@ -5,6 +5,7 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import signal
 import sys
 from datetime import datetime, timezone
@@ -15,6 +16,26 @@ from autoclash.web.store import Conflict
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE_SIZE = 20
+_TOKEN_RE = re.compile(r'[\x21-\x7e]+')
+
+
+def _normalize_token(raw):
+    value = (raw or '').strip()
+    if value.startswith('export '):
+        value = value[len('export '):].strip()
+    if value.startswith('PLAYWRIGHT_MCP_EXTENSION_TOKEN='):
+        value = value.split('=', 1)[1].strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1].strip()
+    if not value or len(value) > 512 or not _TOKEN_RE.fullmatch(value):
+        raise ValueError('令牌格式无效，请粘贴 Playwright 扩展中的令牌（不能包含空格或换行）。')
+    return value
+
+
+def _mask_token(token):
+    if not token:
+        return ''
+    return ('••••' + token[-4:]) if len(token) >= 8 else '••••'
 
 
 def _store_ready():
@@ -26,12 +47,14 @@ def now():
 
 
 class Shop:
-    def __init__(self, db):
+    def __init__(self, db, token_path=None):
         self.db = db
+        self.token_path = Path(token_path) if token_path else None
         self.task = None
         self.job = None
         self.current = None
         self.ids = {}
+        self._token = self._load_token()
         db.executescript('''
             CREATE TABLE IF NOT EXISTS shop_accounts (
                 id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -54,9 +77,61 @@ class Shop:
             WHERE a.position IS NOT NULL ORDER BY a.position''')
         return [dict(dict(r), items=json.loads(r['items'] or '[]')) for r in rows]
 
+    def _load_token(self):
+        if not self.token_path or not self.token_path.is_file():
+            return ''
+        try:
+            return _normalize_token(self.token_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            logging.warning('已忽略无效的 Playwright 扩展令牌文件：%s', self.token_path)
+            return ''
+
+    def _effective_token(self):
+        if self._token:
+            return self._token, 'saved'
+        env_token = os.environ.get('PLAYWRIGHT_MCP_EXTENSION_TOKEN', '').strip()
+        if env_token:
+            return env_token, 'env'
+        return '', 'none'
+
+    def set_token(self, raw_token):
+        if self.task is not None:
+            raise Conflict('商城任务正在运行，请等待结束后再修改令牌。')
+        token = _normalize_token(raw_token)
+        if self.token_path:
+            self.token_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            tmp = self.token_path.with_name(f'.{self.token_path.name}.{os.getpid()}.tmp')
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                    os.fchmod(handle.fileno(), 0o600)
+                    handle.write(token + '\n')
+                os.replace(tmp, self.token_path)
+            except Exception:
+                tmp.unlink(missing_ok=True)
+                raise
+        self._token = token
+        return self.state()
+
+    def clear_token(self):
+        if self.task is not None:
+            raise Conflict('商城任务正在运行，请等待结束后再清除令牌。')
+        if self.token_path:
+            self.token_path.unlink(missing_ok=True)
+        self._token = ''
+        return self.state()
+
     def state(self):
-        return dict(accounts=self.accounts(), job=self.job, busy=self.task is not None,
-                    manual=not bool(os.environ.get('PLAYWRIGHT_MCP_EXTENSION_TOKEN', '').strip()))
+        token, source = self._effective_token()
+        return dict(
+            accounts=self.accounts(),
+            job=self.job,
+            busy=self.task is not None,
+            manual=not bool(token),
+            token_source=source,
+            token_bound=bool(self._token),
+            token_hint=_mask_token(token),
+        )
 
     def history(self, account_id, page):
         where = 'WHERE h.account_id=?' if account_id else ''
@@ -145,10 +220,16 @@ class Shop:
         process = None
         error = '服务已停止，请核对商城状态。'
         try:
+            env = os.environ.copy()
+            token, _ = self._effective_token()
+            if token:
+                env['PLAYWRIGHT_MCP_EXTENSION_TOKEN'] = token
+            else:
+                env.pop('PLAYWRIGHT_MCP_EXTENSION_TOKEN', None)
             process = await asyncio.create_subprocess_exec(
                 sys.executable, '-m', 'autoclash.runner.store_worker', cwd=ROOT,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL, start_new_session=True, limit=1024 * 1024)
+                stderr=asyncio.subprocess.DEVNULL, env=env, start_new_session=True, limit=1024 * 1024)
             process.stdin.write(json.dumps(request).encode() + b'\n')
             await process.stdin.drain()
             process.stdin.close()

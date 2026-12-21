@@ -110,7 +110,7 @@ AutoClash/
 
 首次配置时，在当前 Chrome 中安装 [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)。Playwright 已包含在 `requirements.txt` 中，无需创建单独的虚拟环境。
 
-Web 服务仍使用 `.venv/bin/python -m autoclash.cli.web` 启动。默认手动授权。如果启动服务的终端已设置 `PLAYWRIGHT_MCP_EXTENSION_TOKEN`，商城进程会使用该令牌连接，网页不接收或保存令牌。
+Web 服务仍使用 `.venv/bin/python -m autoclash.cli.web` 启动。默认手动授权；也可在 [商城奖励](http://127.0.0.1:8000/store) 页面的「Playwright 扩展令牌」卡片中直接绑定、更换或解除绑定（令牌以 `0600` 权限保存在本机 `~/Library/Application Support/AutoClash/playwright_extension_token`）。若未在网页绑定，终端环境变量 `PLAYWRIGHT_MCP_EXTENSION_TOKEN` 仍可作为回退生效。
 
 也可以单独运行商城命令。把示例中的邮箱换成实际邮箱，去掉 `--preview` 后会实际领取。
 

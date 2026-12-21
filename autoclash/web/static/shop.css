@@ -3,6 +3,18 @@
 .shop h1 { font-size: 23px }
 .shop .page-head { margin-bottom: 20px }
 .shop .panel + .panel { margin-top: 22px }
+.shop .token-panel { margin-bottom: 16px }
+.token-bar { display: flex; align-items: center; flex-wrap: wrap; padding: 12px 20px; gap: 10px }
+.token-bar h2 { font-size: 14px; font-weight: 600 }
+.token-bar .sub { font-size: 12.5px; color: var(--muted) }
+.token-actions { margin-left: auto; display: flex; align-items: center; gap: 8px }
+.token-actions button { font-size: 12.5px; padding: 5px 11px }
+.danger-link { border: none; color: var(--red); background: transparent }
+.danger-link:hover:not(:disabled) { background: var(--red-soft) }
+.token-form { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--line); padding: 12px 20px }
+.token-form input { flex: 1 1 280px; min-width: 0; font-size: 13px }
+.token-form button { flex: none; font-size: 13px; padding: 7px 14px }
+.token-tip { flex-basis: 100%; font-size: 12px; color: var(--muted) }
 .shop svg { stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none }
 .auth, #progress, #error {
     display: flex;
@@ -50,6 +62,9 @@
 @media (max-width: 780px) {
     .shop { padding: 18px 12px 30px }
     .shop .section-head, .shop .section-foot { padding: 12px }
+    .token-bar, .token-form { padding: 12px }
+    .token-actions { margin-left: 0; width: 100% }
+    .token-form input { flex-basis: 100% }
     .shop .section-head input { width: 100% }
     .shop td, .shop th { padding: 10px 12px }
     .shop table { min-width: 660px }
