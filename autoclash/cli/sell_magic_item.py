@@ -7,11 +7,21 @@ from pathlib import Path
 import cv2
 
 from autoclash.device.adb_device import BASE_SIZE, AdbDevice, normalize_frame, parse_resolution
+from autoclash.vision.magic_item_catalog import SELL_ITEMS, normalize_sell_items
 from autoclash.vision.sell_magic_item import detect_sell_magic_item
 from autoclash.workflows.sell_magic_item import sell_magic_item
 
 
-def _run(device):
+def _parse_items(raw):
+    if raw is None:
+        return None
+    if raw.strip().lower() == 'all':
+        return tuple(SELL_ITEMS)
+    parts = [part.strip() for part in raw.split(',') if part.strip()]
+    return normalize_sell_items(parts)
+
+
+def _run(device, items):
     directory = Path('cache/test_runs') / datetime.now().strftime('sell_magic_item_%Y%m%d_%H%M%S_%f')
     directory.mkdir(parents=True)
     print(directory, flush=True)
@@ -23,7 +33,7 @@ def _run(device):
             print(json.dumps(entry), file=log)
 
     try:
-        result = sell_magic_item(device, record)
+        result = sell_magic_item(device, record, items=items)
     except (ValueError, RuntimeError, OSError, cv2.error) as error:
         result = {'state': 'FAILED', 'reason': str(error)}
     (directory / 'result.json').write_text(json.dumps(result, ensure_ascii=False, indent=2))
@@ -32,12 +42,17 @@ def _run(device):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='从家乡打开背包，依次出售资源药水、时光钟楼药水、壁垒之戒')
+    parser = argparse.ArgumentParser(description='从家乡打开背包，依次出售指定的魔法物品')
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument('-s', '--serial', help='连接设备并立即卖光这三种物品')
+    source.add_argument('-s', '--serial', help='连接设备并立即卖光选定物品')
     source.add_argument('--image', type=Path, help='离线截图或 PNG 目录')
+    parser.add_argument('--items', help='逗号分隔的物品 ID，或 all；留空运行默认三项、离线识别全部')
     parser.add_argument('--resolution', help='设备分辨率，如 1600x900 或 2560x1440，留空自动识别')
     args = parser.parse_args()
+    try:
+        items = _parse_items(args.items)
+    except ValueError as error:
+        parser.error(str(error))
     if args.image:
         paths = sorted(args.image.glob('*.png')) if args.image.is_dir() else [args.image]
         if not paths:
@@ -46,7 +61,7 @@ def main():
             frame = cv2.imread(str(path))
             if frame is None:
                 parser.error(f'无法读取截图: {path}')
-            print(json.dumps({'image': path.name, **detect_sell_magic_item(normalize_frame(frame))}))
+            print(json.dumps({'image': path.name, **detect_sell_magic_item(normalize_frame(frame), items=items)}))
         return
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
     try:
@@ -55,7 +70,7 @@ def main():
     except (ValueError, RuntimeError) as error:
         logging.error('%s', error)
         return 1
-    return _run(device)
+    return _run(device, items)
 
 
 if __name__ == '__main__':

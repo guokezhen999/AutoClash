@@ -5,16 +5,13 @@ from pathlib import Path
 import cv2
 
 from autoclash.vision.hud_ocr import is_home
+from autoclash.vision.magic_item_catalog import SELL_ITEMS, match_item_text
 from autoclash.vision.ocr import has_text, read_int, read_text
 from autoclash.vision.template import load_template, match_template
 
 
 TEMPLATE_DIR = Path(__file__).resolve().parents[2] / 'res/template/magic_item'
-ITEMS = {
-    'resource_potion': '资源药水',
-    'clock_tower_potion': '时光钟楼药水',
-    'wall_ring': '壁垒之戒',
-}
+ITEMS = {name: spec.label for name, spec in SELL_ITEMS.items()}
 
 
 def _template(name):
@@ -33,7 +30,7 @@ def _match(region, name, threshold, *, allow_gray=False, scales=(1.0,), max_diff
 
 
 def _stock_line(frame, target, name):
-    center = target[0] - (20 if name == 'wall_ring' else 6)
+    center = target[0] - SELL_ITEMS[name].sell.stock_dx
     line = target[1] + 66
     if line + 21 > 772:
         return None
@@ -55,7 +52,11 @@ def _stock_line(frame, target, name):
 
 def _stock(line, *, include_capacity=False):
     crop, left, width, parts = line
-    count = read_int(crop[:, :left], mode='auto', min_value=0)
+    x0 = max(0, parts[0][0] - 2)
+    x1 = min(left, parts[-1][0] + parts[-1][1] + 2)
+    count = read_int(crop[:, x0:x1], mode='auto', min_value=0)
+    if count is None:
+        count = read_int(crop[:, :left], mode='auto', min_value=0)
     if count is None and len(parts) == 2:
         digits = [read_int(crop[:, max(0, col - 1):col + span + 2], mode='auto', min_value=0, max_value=9)
                   for col, span in parts]
@@ -75,28 +76,30 @@ def item_count(frame, target, name):
     return count
 
 
-def _inventory(frame, include_counts):
+def _inventory(frame, include_counts, items=None):
+    target_items = tuple(SELL_ITEMS) if items is None else tuple(items)
     region = frame[169:772, 69:1531]
-    items = {}
-    for name in ITEMS:
-        threshold = 0.84 if name == 'wall_ring' else 0.90
+    found = {}
+    for name in target_items:
+        threshold = SELL_ITEMS[name].sell.threshold
         match = _match(region, name, threshold, allow_gray=True)
         if not match:
             continue
         (col, row), faded = match
         target = (col + 69, row + 169)
         line = _stock_line(frame, target, name)
-        items[name] = {'target': target, 'gray': faded, 'count_visible': line is not None}
+        found[name] = {'target': target, 'gray': faded, 'count_visible': line is not None}
         if include_counts and line is not None:
             count, capacity = _stock(line, include_capacity=True)
-            items[name].update(count=count, capacity=capacity)
-    return items
+            found[name].update(count=count, capacity=capacity)
+    return found
 
 
-def _confirmation_item(frame):
+def _confirmation_item(frame, items=None):
+    target_items = tuple(SELL_ITEMS) if items is None else tuple(items)
     region = frame[306:519, 506:734]
     matches = [
-        name for name in ITEMS
+        name for name in target_items
         if _match(region, name, 0.88, scales=(1.7, 1.9)) is not None
     ]
     return matches[0] if len(matches) == 1 else None
@@ -104,10 +107,7 @@ def _confirmation_item(frame):
 
 def _detail_item(frame):
     title = read_text(frame[91:125, 694:900], mode='auto', lang='chi_sim')
-    for name, label in ITEMS.items():
-        if title == label:
-            return name
-    return None
+    return match_item_text(title, SELL_ITEMS, exact=True)
 
 
 def _close_button(frame, col, row):
@@ -117,7 +117,7 @@ def _close_button(frame, col, row):
     return (col, row) if red > 330 and white > 115 else None
 
 
-def detect_sell_magic_item(frame, *, states=('HOME', 'CONFIRM', 'DETAIL', 'INVENTORY'), include_counts=True):
+def detect_sell_magic_item(frame, *, states=('HOME', 'CONFIRM', 'DETAIL', 'INVENTORY'), include_counts=True, items=None):
     if frame is None or frame.shape != (900, 1600, 3):
         return {'state': 'UNKNOWN'}
     if 'HOME' in states and is_home(frame):
@@ -126,7 +126,7 @@ def detect_sell_magic_item(frame, *, states=('HOME', 'CONFIRM', 'DETAIL', 'INVEN
             (col, row), _ = bag
             return {'state': 'HOME', 'target': (1269 + col, 775 + row)}
     if 'CONFIRM' in states and has_text(frame[219:278, 656:881], '出售魔法物品'):
-        item = _confirmation_item(frame)
+        item = _confirmation_item(frame, items=items)
         confirm = has_text(frame[575:631, 919:1025], '确定')
         return {'state': 'CONFIRM', 'item': item, 'target': (972, 603) if item and confirm else None}
     if 'DETAIL' in states and has_text(frame[713:763, 478:556], '出售'):
@@ -134,6 +134,6 @@ def detect_sell_magic_item(frame, *, states=('HOME', 'CONFIRM', 'DETAIL', 'INVEN
         return {'state': 'DETAIL', 'item': item, 'target': (517, 738) if item else None,
                 'close': _close_button(frame, 1236, 105)}
     if 'INVENTORY' in states and has_text(frame[103:138, 525:631], '魔法物品'):
-        return {'state': 'INVENTORY', 'items': _inventory(frame, include_counts),
+        return {'state': 'INVENTORY', 'items': _inventory(frame, include_counts, items=items),
                 'close': _close_button(frame, 1513, 111)}
     return {'state': 'UNKNOWN'}

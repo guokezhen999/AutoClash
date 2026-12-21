@@ -18,7 +18,11 @@ export function prefillBatchFromAccount(account) {
 function buildPayload() {
     const {selected, sell, buy, capital, home: enabled} = draft.switches;
     const home = {enabled};
-    const changes = {selected, sell, buy, capital, home};
+    const changes = {
+        selected, sell, buy, capital, home,
+        sell_items: [...(draft.sell_items || [])],
+        buy_items: [...(draft.buy_items || [])],
+    };
     for (const {key} of HOME_SWITCH_DEFS) home[key] = draft.switches[key];
     for (const [key, meta] of Object.entries(NUMBERS)) {
         const target = ACCOUNT_THRESHOLDS.includes(key) ? changes : home;
@@ -130,6 +134,10 @@ export function renderBatchDrawer(accounts, context) {
         },
         onNumber: (key, value) => {
             draft.numbers[key] = value;
+            updatePreview();
+        },
+        onItems: (key, items) => {
+            draft[key] = items;
             updatePreview();
         },
     });

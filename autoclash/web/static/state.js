@@ -43,6 +43,25 @@ export const HOME_SWITCH_DEFS = [
 ];
 export const MAX_INT = 2147483647;
 
+let magicItemCatalog = {sell: [], buy: []};
+
+export function setMagicItemCatalog(catalog) {
+    if (catalog && Array.isArray(catalog.sell) && Array.isArray(catalog.buy)) {
+        magicItemCatalog = catalog;
+    }
+}
+
+export function getMagicItemCatalog() {
+    return magicItemCatalog;
+}
+
+export function magicItemSummary(kind, ids) {
+    const list = magicItemCatalog[kind] || [];
+    const labels = new Map(list.map(item => [item.id, item.label]));
+    const selected = (ids || []).map(id => labels.get(id) || id);
+    return selected.length ? selected.join('、') : '未选择';
+}
+
 export function stateTone(status) {
     if (status === 'done' || status === 'full') return 'online';
     if (status === 'running') return 'busy';
@@ -100,6 +119,12 @@ export function accountIssue(account) {
     const home = account.home;
     if (account.selected && !account.sell && !account.buy && !account.capital && !home.enabled) {
         return '尚未开启任务，请勾选至少一项任务';
+    }
+    if (account.sell && !(account.sell_items?.length)) {
+        return '已开启出售，请至少选择一种要出售的魔法物品';
+    }
+    if (account.buy && !(account.buy_items?.length)) {
+        return '已开启购买，请至少选择一种要购买的魔法物品';
     }
     if (home.enabled && RESOURCES.every(key => home[key] == null)) {
         return '已开启家乡进攻，请至少填写一项资源门槛';

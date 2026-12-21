@@ -1,6 +1,6 @@
 import {ICONS, api, byId, devicePath, element} from './api.js';
 import {accountName, initAccountNames} from './account_names.js';
-import {firstIssue, formatResolution, navigate, parseHash} from './state.js';
+import {firstIssue, formatResolution, navigate, parseHash, setMagicItemCatalog} from './state.js';
 import {DEFAULT_SPECIAL_MODE, renderSpecialView, resolveSpecialMode} from './special_view.js';
 import {renderConfigView, syncConfigControls} from './config_view.js';
 import {initLaunchBar, launchParams, syncLaunchBar, syncLaunchLive} from './launch_bar.js';
@@ -380,9 +380,11 @@ function saveBatch(operations, redraw = true, options = {}) {
     if (!validOps.length) return;
 
     for (const {targets, changes} of validOps) {
-        const {home, ...other} = changes;
+        const {home, sell_items: sellItems, buy_items: buyItems, ...other} = changes;
         for (const account of targets) {
             Object.assign(account, other);
+            if (Array.isArray(sellItems)) account.sell_items = [...sellItems];
+            if (Array.isArray(buyItems)) account.buy_items = [...buyItems];
             if (home) Object.assign(account.home, home);
         }
     }
@@ -445,6 +447,7 @@ async function select(device, info = '') {
     try {
         view.data = await api(`${view.path}/accounts`);
         if (current !== view) return;
+        setMagicItemCatalog(view.data.magic_items);
         renderActiveView(true);
     } catch (error) {
         view.error = error.message;

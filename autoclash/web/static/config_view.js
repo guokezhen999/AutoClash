@@ -1,6 +1,6 @@
 import {byId, checkbox, element} from './api.js';
 import {accountName, accountSubtitle} from './account_names.js';
-import {HOME_SWITCH_DEFS, NUMBERS, RESOURCES, TASKS, accountIssue, buildToggleOps, getField} from './state.js';
+import {HOME_SWITCH_DEFS, NUMBERS, RESOURCES, TASKS, accountIssue, buildToggleOps, getField, magicItemSummary} from './state.js';
 
 const COLUMN_KEYS = ['selected', ...Object.keys(TASKS)];
 
@@ -60,6 +60,10 @@ function openDetails(account) {
         tasks.append(task);
     }
 
+    byId('details-magic').replaceChildren(
+        detailValue('出售物品', magicItemSummary('sell', account.sell_items), account.sell_items?.length ? 'is-on' : ''),
+        detailValue('购买物品', magicItemSummary('buy', account.buy_items), account.buy_items?.length ? 'is-on' : ''),
+    );
     byId('details-capital').replaceChildren(
         detailValue(NUMBERS.capital_donate_threshold.label, account.capital_donate_threshold == null
             ? '不捐献' : account.capital_donate_threshold.toLocaleString('zh-CN')),

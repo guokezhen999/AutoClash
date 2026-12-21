@@ -1,5 +1,7 @@
 import {checkbox, element} from './api.js';
-import {ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, getField} from './state.js';
+import {
+    ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, getField, getMagicItemCatalog,
+} from './state.js';
 
 export function settingsValues(account) {
     const switches = {};
@@ -11,10 +13,18 @@ export function settingsValues(account) {
         const source = ACCOUNT_THRESHOLDS.includes(key) ? account : account.home;
         numbers[key] = String(source[key] ?? '');
     }
-    return {switches, numbers};
+    return {
+        switches,
+        numbers,
+        sell_items: [...(account.sell_items || [])],
+        buy_items: [...(account.buy_items || [])],
+    };
 }
 
-export function renderSettings(container, {switches, numbers}, locked, {onSwitch, onNumber, batch = false}) {
+export function renderSettings(container, draft, locked, {onSwitch, onNumber, onItems, batch = false}) {
+    const {switches, numbers} = draft;
+    const catalog = getMagicItemCatalog();
+
     function section(title, ...controls) {
         const block = element('section', null, 'settings-section');
         const heading = element('div', null, 'settings-heading');
@@ -32,6 +42,29 @@ export function renderSettings(container, {switches, numbers}, locked, {onSwitch
         input.disabled = locked;
         row.append(input, label);
         return row;
+    }
+
+    function magicItemsSection(fieldKey, title, items, showPrice = false) {
+        const selected = new Set(draft[fieldKey] || []);
+        const block = section(title);
+        const list = element('div', null, 'magic-item-options');
+        for (const item of items) {
+            const row = element('label');
+            const input = checkbox(`${title} ${item.label}`, selected.has(item.id), value => {
+                if (value) selected.add(item.id);
+                else selected.delete(item.id);
+                const ordered = items.filter(entry => selected.has(entry.id)).map(entry => entry.id);
+                onItems?.(fieldKey, ordered);
+            });
+            input.disabled = locked;
+            row.append(input, element('span', item.label));
+            if (showPrice && item.price != null) {
+                row.append(element('small', `${item.price} 奖章`, 'item-price'));
+            }
+            list.append(row);
+        }
+        block.append(list);
+        return block;
     }
 
     function numberField(key) {
@@ -73,6 +106,9 @@ export function renderSettings(container, {switches, numbers}, locked, {onSwitch
     for (const [key, title] of Object.entries(TASKS)) taskList.append(toggle(key, title));
     tasks.append(taskList);
 
+    const sellItems = magicItemsSection('sell_items', '出售魔法物品', catalog.sell || [], false);
+    const buyItems = magicItemsSection('buy_items', '购买魔法物品', catalog.buy || [], true);
+
     const capital = section('都城设置');
     capital.append(numberField('capital_donate_threshold'));
 
@@ -93,5 +129,5 @@ export function renderSettings(container, {switches, numbers}, locked, {onSwitch
         battles.value = restart ? 1 : numbers.battles;
     }
     syncBattles(switches.restart_after_deploy);
-    container.replaceChildren(tasks, capital, home);
+    container.replaceChildren(tasks, sellItems, buyItems, capital, home);
 }

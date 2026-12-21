@@ -6,7 +6,7 @@ from autoclash.device.jitter import sleep_jitter
 from autoclash.runner.queue import RESOURCES, TASKS
 from autoclash.vision.battle import load_templates
 from autoclash.vision.home import read_home_resources, resources_exceed_ratio
-from autoclash.vision.sell_magic_item import ITEMS
+from autoclash.vision.magic_item_catalog import ITEM_LABELS
 from autoclash.workflows.account import detect_accounts, detect_current_account, switch_account
 from autoclash.workflows.buy_magic_item import buy_verified
 from autoclash.workflows.capital import DEFAULT_DONATE_THRESHOLD, raid_once
@@ -197,12 +197,15 @@ def _perform(device, task, account, report, capture=None, *, stats=None, on_erro
             result = dict(result, capital_attacks=stats['capital_attacks'])
         return 'done', f'已回营 · 突袭 {raids} 次', result
     record = capture.screen_recorder(account=name, task=task) if capture else None
-    result = {'sell': sell_magic_item, 'buy': buy_verified}[task](device, record=record, on_error=on_error)
-    summary = '、'.join(f'{ITEMS[key]} × {value}' for key, value in result['submitted'].items())
+    if task == 'sell':
+        result = sell_magic_item(device, record=record, items=account.get('sell_items'), on_error=on_error)
+    else:
+        result = buy_verified(device, record=record, items=account.get('buy_items'), on_error=on_error)
+    summary = '、'.join(f'{ITEM_LABELS[key]} × {value}' for key, value in result['submitted'].items())
     if result['state'] == 'UNVERIFIED':
         return 'unverified', f"奖章支出未核实：预计 {result['expected']}，实测 {result['spent']}", result
     if result['state'] != 'DONE':
-        missing = '、'.join(ITEMS[key] for key in result.get('skipped', []))
+        missing = '、'.join(ITEM_LABELS[key] for key in result.get('skipped', []))
         return 'failed', f'仅部分完成，未能确认：{missing}', result
     if task == 'buy':
         summary += f" · 花费 {result['spent']} 奖章"

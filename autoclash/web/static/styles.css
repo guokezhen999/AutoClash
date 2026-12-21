@@ -1180,9 +1180,11 @@ time {
 .settings-heading label { margin-left: auto }
 .settings-section h3 { font-size: 15px }
 .settings-section label { font-size: 13.5px; color: var(--ink-soft) }
-.task-options, .home-options, .field-grid { display: grid; gap: 12px }
+.task-options, .home-options, .magic-item-options, .field-grid { display: grid; gap: 12px }
 .task-options { grid-template-columns: repeat(4, 1fr) }
-.home-options { grid-template-columns: repeat(2, 1fr); margin-top: 4px }
+.home-options, .magic-item-options { grid-template-columns: repeat(2, 1fr); margin-top: 4px }
+.magic-item-options label { display: flex; align-items: center; gap: 6px }
+.item-price { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums }
 .field-grid { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr) }
 .settings-section .field-label {
     flex-direction: column;
@@ -1611,7 +1613,7 @@ body:has(.config-details[open]) { overflow: hidden }
     .drawer-body { padding: 0 14px 12px }
     .drawer-head { padding: 12px 14px }
     .drawer-titles .heading { flex-wrap: wrap; gap: 4px }
-    .field-grid, .task-options, .home-options { gap: 10px 8px }
+    .field-grid, .task-options, .home-options, .magic-item-options { gap: 10px 8px }
     .field-label input[type=number] { padding: 6px }
     .settings-section .field-label { font-size: 12px }
     .settings-section label { font-size: 13px }

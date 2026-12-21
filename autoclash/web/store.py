@@ -7,6 +7,9 @@ from uuid import uuid4
 
 from autoclash.device.adb_device import validate_resolution
 from autoclash.runner.queue import TASKS, build_queue
+from autoclash.vision.magic_item_catalog import (
+    BUY_ITEMS, DEFAULT_BUY_ITEMS, DEFAULT_SELL_ITEMS, SELL_ITEMS, magic_item_catalog_payload,
+)
 from autoclash.web import statistics
 from autoclash.web.schemas import CwlMedalsStart, DonateStart
 
@@ -49,9 +52,24 @@ def _format_log_line(timestamp, account_name, task, state, message):
     return ' '.join(parts)
 
 
+def _parse_items(raw, default, allowed):
+    if raw is None:
+        return list(default)
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return list(default)
+    if not isinstance(parsed, list):
+        return list(default)
+    seen = {item for item in parsed if isinstance(item, str) and item in allowed}
+    return [name for name in allowed if name in seen]
+
+
 def _account(row):
     return dict(id=row['id'], name=row['display_name'], village=row['village'], town_hall=row['town_hall'],
                 selected=bool(row['selected']), sell=bool(row['sell']), buy=bool(row['buy']),
+                sell_items=_parse_items(row['sell_items'], DEFAULT_SELL_ITEMS, SELL_ITEMS),
+                buy_items=_parse_items(row['buy_items'], DEFAULT_BUY_ITEMS, BUY_ITEMS),
                 capital=bool(row['capital']), skip_storage_ratio=row['skip_storage_ratio'],
                 capital_donate_threshold=row['capital_donate_threshold'],
                 home=dict(enabled=bool(row['home_enabled']),
@@ -77,7 +95,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS accounts (
                 id INTEGER PRIMARY KEY, serial TEXT, display_name TEXT, village TEXT, town_hall INTEGER,
                 scan_id TEXT, position INTEGER, selected INTEGER DEFAULT 0, sell INTEGER DEFAULT 0,
-                buy INTEGER DEFAULT 0, capital INTEGER DEFAULT 0, home_enabled INTEGER DEFAULT 0,
+                buy INTEGER DEFAULT 0, sell_items TEXT, buy_items TEXT,
+                capital INTEGER DEFAULT 0, home_enabled INTEGER DEFAULT 0,
                 skip_storage_ratio INTEGER, capital_donate_threshold INTEGER DEFAULT 25000,
                 battles INTEGER DEFAULT 1, max_skips INTEGER DEFAULT 0, gold INTEGER, elixir INTEGER,
                 dark_elixir INTEGER, event_rewards INTEGER DEFAULT 0,
@@ -122,6 +141,10 @@ class Store:
                 self.db.execute('ALTER TABLE accounts ADD COLUMN wall_threshold INTEGER')
             if 'wall_spend_percent' not in account_columns:
                 self.db.execute('ALTER TABLE accounts ADD COLUMN wall_spend_percent INTEGER NOT NULL DEFAULT 20')
+            if 'sell_items' not in account_columns:
+                self.db.execute('ALTER TABLE accounts ADD COLUMN sell_items TEXT')
+            if 'buy_items' not in account_columns:
+                self.db.execute('ALTER TABLE accounts ADD COLUMN buy_items TEXT')
             if 'capture_dir' not in run_columns:
                 self.db.execute('ALTER TABLE runs ADD COLUMN capture_dir TEXT')
             if 'skip_storage_ratio' not in run_columns:
@@ -171,7 +194,8 @@ class Store:
             raise KeyError('设备不存在')
         rows = self.db.execute('SELECT * FROM accounts WHERE serial=? AND scan_id=? ORDER BY position',
                                (serial, device['scan_id']))
-        return dict(device, accounts=[_account(row) for row in rows])
+        return dict(device, accounts=[_account(row) for row in rows],
+                    magic_items=magic_item_catalog_payload())
 
     def has_device(self, serial):
         return bool(self.db.execute('SELECT 1 FROM devices WHERE serial=?', (serial,)).fetchone())
@@ -276,13 +300,16 @@ class Store:
             for row in rows:
                 scan_id = target_scan_id if (create_preview and row['display_name'] in visible) else None
                 self.db.execute('''INSERT INTO accounts(
-                        serial,display_name,village,town_hall,scan_id,position,selected,sell,buy,capital,
+                        serial,display_name,village,town_hall,scan_id,position,selected,sell,buy,
+                        sell_items,buy_items,capital,
                         home_enabled,battles,max_skips,gold,elixir,dark_elixir,event_rewards,
                         donate_reinforcements,request_reinforcements,restart_after_deploy,wall_threshold,wall_spend_percent,
                         skip_storage_ratio,capital_donate_threshold)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(serial,display_name) DO UPDATE SET
-                        selected=excluded.selected,sell=excluded.sell,buy=excluded.buy,capital=excluded.capital,
+                        selected=excluded.selected,sell=excluded.sell,buy=excluded.buy,
+                        sell_items=excluded.sell_items,buy_items=excluded.buy_items,
+                        capital=excluded.capital,
                         home_enabled=excluded.home_enabled,battles=excluded.battles,max_skips=excluded.max_skips,
                         gold=excluded.gold,elixir=excluded.elixir,dark_elixir=excluded.dark_elixir,
                         event_rewards=excluded.event_rewards,
@@ -293,7 +320,8 @@ class Store:
                         capital_donate_threshold=excluded.capital_donate_threshold,
                         restart_after_deploy=excluded.restart_after_deploy''', (
                     target_serial, row['display_name'], row['village'], row['town_hall'], scan_id, row['position'],
-                    row['selected'], row['sell'], row['buy'], row['capital'], row['home_enabled'], row['battles'],
+                    row['selected'], row['sell'], row['buy'], row['sell_items'], row['buy_items'],
+                    row['capital'], row['home_enabled'], row['battles'],
                     row['max_skips'], row['gold'], row['elixir'], row['dark_elixir'], row['event_rewards'],
                     row['donate_reinforcements'], row['request_reinforcements'], row['restart_after_deploy'],
                     row['wall_threshold'], row['wall_spend_percent'],
@@ -327,6 +355,9 @@ class Store:
         fields = patch.changes.model_dump(exclude_unset=True)
         for key, value in fields.pop('home', {}).items():
             fields['home_enabled' if key == 'enabled' else key] = value
+        for key in ('sell_items', 'buy_items'):
+            if key in fields:
+                fields[key] = json.dumps(fields[key], ensure_ascii=False)
         assignments = ','.join(f'{key}=?' for key in fields)
         with self.db:
             self.db.executemany(f'UPDATE accounts SET {assignments} WHERE id=? AND serial=?',

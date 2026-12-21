@@ -6,8 +6,8 @@ import time
 import cv2
 
 from autoclash.device.jitter import sleep_jitter
-from autoclash.vision.buy_magic_item import PRICES, detect_buy_magic_item, medal_balance, remaining
-from autoclash.vision.sell_magic_item import ITEMS
+from autoclash.vision.buy_magic_item import detect_buy_magic_item, medal_balance, remaining
+from autoclash.vision.magic_item_catalog import BUY_ITEMS, normalize_buy_items
 from autoclash.workflows.interrupt import handle_interrupt
 from autoclash.workflows.sell_magic_item import _tap
 
@@ -22,13 +22,13 @@ SWIPE_JITTER = (20, 12)
 SWIPE_DURATION_JITTER = 60
 
 
-def _wait(device, states, record, *, recover_states=None):
+def _wait(device, states, record, *, recover_states=None, items=None):
     active_states = states
     deadline = time.monotonic() + 10
     counters = {}
     while time.monotonic() < deadline:
         frame = device.screenshot()
-        screen = detect_buy_magic_item(frame, include_counts=False)
+        screen = detect_buy_magic_item(frame, include_counts=False, items=items)
         if screen['state'] in active_states:
             if record:
                 record(screen, frame)
@@ -42,9 +42,9 @@ def _wait(device, states, record, *, recover_states=None):
     raise ValueError(f'等待 {active_states} 超时，最后识别结果：{screen}')
 
 
-def _open_shop(device, record):
+def _open_shop(device, record, *, items=None):
     states = ('HOME', 'SHOP', 'TABS')
-    view = _wait(device, states, record)
+    view = _wait(device, states, record, items=items)
     for _ in range(4):
         if view[1]['state'] == 'SHOP':
             return view
@@ -60,30 +60,28 @@ def _open_shop(device, record):
                     duration_jitter=SWIPE_DURATION_JITTER,
                 )
                 sleep_jitter(0.45, 0.10)
-                _, home = _wait(device, ('HOME',), record)
+                _, home = _wait(device, ('HOME',), record, items=items)
             if not home['target']:
                 raise ValueError('未找到商人帐篷')
             _tap(device, home['target'], jitter=TENT_JITTER)
-            view = _wait(device, ('SHOP', 'TABS'), record, recover_states=states)
+            view = _wait(device, ('SHOP', 'TABS'), record, recover_states=states, items=items)
             continue
         if view[1]['state'] == 'TABS':
             _tap(device, view[1]['target'], jitter=TAB_JITTER)
-            view = _wait(device, ('SHOP',), record, recover_states=states)
+            view = _wait(device, ('SHOP',), record, recover_states=states, items=items)
     raise ValueError(f'未能打开商人商店，最后识别结果：{view[1]}')
 
 
-def _find(device, view, name, record):
-    order = list(PRICES)
+def _find(device, view, name, target_items, record):
+    order = list(target_items)
     later = order[order.index(name) + 1:]
-    moved = True
-    for attempt in range(9):
-        card = view[1]['items'].get(name)
-        if card and (card['gray'] or card['count_visible']):
-            return view, card
-        if not moved or attempt == 8:
-            break
+    card = view[1]['items'].get(name)
+    if card and (card['gray'] or card['count_visible']):
+        return view, card
+    above = bool(card or any(other in view[1]['items'] for other in later))
+    reversed_once = False
+    for _ in range(9):
         before = view[0][144:844:6, 475:1375:6]
-        above = card or any(other in view[1]['items'] for other in later)
         start, end = (344, 513) if above else (669, 300)
         device.swipe(
             931, start, 931, end, 480,
@@ -91,73 +89,89 @@ def _find(device, view, name, record):
             duration_jitter=SWIPE_DURATION_JITTER,
         )
         sleep_jitter(0.2, 0.05)
-        view = _wait(device, ('SHOP',), record)
+        view = _wait(device, ('SHOP',), record, items=target_items)
+        card = view[1]['items'].get(name)
+        if card and (card['gray'] or card['count_visible']):
+            return view, card
         after = view[0][144:844:6, 475:1375:6]
         moved = cv2.mean(cv2.absdiff(before, after))[1] >= 5
+        if not moved:
+            if reversed_once:
+                break
+            above = not above
+            reversed_once = True
     return view, None
 
 
-def _buy(device, view, name, card, record):
+def _buy(device, view, name, card, target_items, record):
     if not card:
         return view, None
     if card['gray']:
         return view, 0
-    count = remaining(view[0], card['target'])
-    logger.info('%s 剩余购买次数：%s', ITEMS[name], count)
+    spec = BUY_ITEMS[name]
+    count = remaining(view[0], card['target'], max_value=spec.buy.max_count)
+    logger.info('%s 剩余购买次数：%s', spec.label, count)
     if card.get('covered') and count != 0:
         return view, None
     if not count:
         return view, count
     for _ in range(2):
         _tap(device, card['target'], jitter=CARD_JITTER)
-        _, confirm = _wait(device, ('CONFIRM',), record)
+        _, confirm = _wait(device, ('CONFIRM',), record, items=(name,))
         if confirm['item'] == name and confirm['target']:
             _tap(device, confirm['target'], jitter=CONFIRM_JITTER)
             for _ in range(count - 1):
                 _tap(device, card['target'], jitter=CARD_JITTER)
                 _tap(device, confirm['target'], jitter=CONFIRM_JITTER)
-            return _wait(device, ('SHOP',), record), count
+            return _wait(device, ('SHOP',), record, items=target_items), count
         _tap(device, confirm['close'], jitter=CLOSE_JITTER)
-        view = _wait(device, ('SHOP',), record)
+        view = _wait(device, ('SHOP',), record, items=target_items)
         card = view[1]['items'].get(name)
         if not card or card['gray']:
             break
     return view, None
 
 
-def buy_magic_item(device, record=None, *, on_error=None):
+def buy_magic_item(device, record=None, *, items=None, on_error=None):
+    target_items = normalize_buy_items(items)
+    if not target_items:
+        return {'state': 'DONE', 'submitted': {}}
     submitted = {}
     skipped = []
-    view = _open_shop(device, record)
+    view = _open_shop(device, record, items=target_items)
     try:
-        for name in PRICES:
-            view, card = _find(device, view, name, record)
-            view, count = _buy(device, view, name, card, record)
+        for name in target_items:
+            view, card = _find(device, view, name, target_items, record)
+            view, count = _buy(device, view, name, card, target_items, record)
             if count is None:
-                logger.warning('未能确认%s，跳过', ITEMS[name])
+                label = BUY_ITEMS[name].label
+                logger.warning('未能确认%s，跳过', label)
                 if on_error:
-                    on_error(f'未能确认{ITEMS[name]}', view[0])
+                    on_error(f'未能确认{label}', view[0])
                 skipped.append(name)
             submitted[name] = count or 0
     except (ValueError, RuntimeError, OSError, cv2.error) as error:
         if on_error:
             on_error(error)
-        _, screen = _wait(device, ('SHOP', 'CONFIRM', 'HOME'), record)
+        _, screen = _wait(device, ('SHOP', 'CONFIRM', 'HOME'), record, items=target_items)
         if screen['state'] == 'CONFIRM':
             _tap(device, screen['close'], jitter=CLOSE_JITTER)
-            _, screen = _wait(device, ('SHOP',), record)
+            _, screen = _wait(device, ('SHOP',), record, items=target_items)
         if screen['state'] == 'SHOP':
             _tap(device, screen['close'], jitter=CLOSE_JITTER)
-            _wait(device, ('HOME',), record)
+            _wait(device, ('HOME',), record, items=target_items)
         raise
     _tap(device, view[1]['close'], jitter=CLOSE_JITTER)
-    _wait(device, ('HOME',), record)
+    _wait(device, ('HOME',), record, items=target_items)
     if skipped:
         return {'state': 'PARTIAL', 'submitted': submitted, 'skipped': skipped}
     return {'state': 'DONE', 'submitted': submitted}
 
 
-def buy_verified(device, record=None, *, on_error=None):
+def buy_verified(device, record=None, *, items=None, on_error=None):
+    target_items = normalize_buy_items(items)
+    if not target_items:
+        return {'state': 'DONE', 'submitted': {}, 'expected': 0, 'spent': 0, 'raid_medals': None}
     balances = []
     last_shop = None
 
@@ -171,8 +185,8 @@ def buy_verified(device, record=None, *, on_error=None):
         if record:
             record(screen, frame)
 
-    result = buy_magic_item(device, observe, on_error=on_error)
-    expected = sum(PRICES[name] * count for name, count in result['submitted'].items())
+    result = buy_magic_item(device, observe, items=target_items, on_error=on_error)
+    expected = sum(BUY_ITEMS[name].buy.price * count for name, count in result['submitted'].items())
     spent = None
     if balances and None not in (balances[0], balances[-1]):
         spent = balances[0] - balances[-1]
