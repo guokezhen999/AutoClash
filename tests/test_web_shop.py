@@ -18,8 +18,7 @@ class ShopTest(unittest.IsolatedAsyncioTestCase):
 
     async def start_claim(self, ids):
         # No real subprocess or browser will start in these database tests.
-        with patch('autoclash.web.shop.PYTHON') as runtime, patch.object(self.shop, '_run') as run:
-            runtime.is_file.return_value = True
+        with patch('autoclash.web.shop._store_ready', return_value=True), patch.object(self.shop, '_run') as run:
             self.shop.start(ids)
             with self.assertRaises(Conflict):
                 self.shop.start()
@@ -55,8 +54,7 @@ class ShopTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_reject_stale_or_duplicate(self):
         self.shop.save_accounts(self.accounts[:1])
-        with patch('autoclash.web.shop.PYTHON') as runtime:
-            runtime.is_file.return_value = True
+        with patch('autoclash.web.shop._store_ready', return_value=True):
             for ids in ([], [1, 1], [1, 2], [999]):
                 with self.assertRaises(Conflict):
                     self.shop.start(ids)

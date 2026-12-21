@@ -1,0 +1,14 @@
+# Core vision & OCR
+opencv-python
+numpy
+pillow
+pytesseract
+pyobjc-framework-Vision; sys_platform == "darwin"
+pyobjc-framework-Quartz; sys_platform == "darwin"
+
+# Local web console
+fastapi==0.128.8
+uvicorn==0.39.0
+
+# Supercell Store automation
+playwright==1.66.1

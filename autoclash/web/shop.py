@@ -1,10 +1,12 @@
 """Local Supercell Store queue and durable, per-account redemption history."""
 
 import asyncio
+import importlib.util
 import json
 import logging
 import os
 import signal
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,8 +14,11 @@ from autoclash.web.store import Conflict
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PYTHON = ROOT / '.venv/bin/python'
 PAGE_SIZE = 20
+
+
+def _store_ready():
+    return importlib.util.find_spec('playwright') is not None
 
 
 def now():
@@ -77,8 +82,8 @@ class Shop:
     def start(self, selected=None):
         if self.task is not None:
             raise Conflict('商城任务正在运行，请等待结束。')
-        if not PYTHON.is_file():
-            raise Conflict('未找到商城 Python 环境，请按 README 安装 requirements-store.txt。')
+        if not _store_ready():
+            raise Conflict('未安装 Playwright，请按 README 安装 requirements.txt。')
         kind = 'scan' if selected is None else 'claim'
         accounts = []
         if kind == 'claim':
@@ -141,7 +146,7 @@ class Shop:
         error = '服务已停止，请核对商城状态。'
         try:
             process = await asyncio.create_subprocess_exec(
-                str(PYTHON), '-m', 'autoclash.runner.store_worker', cwd=ROOT,
+                sys.executable, '-m', 'autoclash.runner.store_worker', cwd=ROOT,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL, start_new_session=True, limit=1024 * 1024)
             process.stdin.write(json.dumps(request).encode() + b'\n')

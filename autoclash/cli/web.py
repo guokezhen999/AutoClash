@@ -8,7 +8,7 @@ def main():
         import uvicorn
         from autoclash.web.app import app
     except ImportError as error:
-        parser.error(f'{error}，请先运行 venv/bin/python -m pip install -r requirements-web.txt')
+        parser.error(f'{error}，请先运行 uv pip install --python .venv/bin/python -r requirements.txt')
     uvicorn.run(app, host='127.0.0.1', port=8000, workers=1, proxy_headers=False,
                 timeout_graceful_shutdown=1, access_log=False)
 
