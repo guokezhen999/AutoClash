@@ -667,29 +667,6 @@ label { cursor: pointer }
     font-size: 13.5px;
     font-weight: 550;
 }
-.special-toolbar-left,
-.special-toolbar-params,
-.special-inline-param {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-.special-inline-param {
-    gap: 6px;
-    font-size: 13px;
-    color: var(--ink-soft);
-}
-.special-inline-param input[type=number] {
-    width: 60px;
-    padding: 4px 7px;
-    font-size: 13px;
-    text-align: center;
-}
-.special-status.warn {
-    color: var(--amber);
-    font-weight: 550;
-}
 .special-accounts {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(235px, 100%), 1fr));

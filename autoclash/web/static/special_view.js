@@ -83,50 +83,9 @@ function buildAccountGrid(accounts, isChecked, locked, onToggle) {
     return {grid, items};
 }
 
-function renderHeadActions(headActions, {busy, action, locked, startLabel, onStart, onStop}) {
-    if (busy) {
-        const link = element('a', '查看当前运行 →', 'text-link');
-        link.href = '#/run';
-        const stopBtn = element('button', '立即停止', 'danger');
-        stopBtn.type = 'button';
-        stopBtn.disabled = action;
-        stopBtn.onclick = onStop;
-        headActions.replaceChildren(link, stopBtn);
-        return null;
-    }
-    const startBtn = element('button', startLabel, 'primary');
-    startBtn.type = 'button';
-    startBtn.disabled = locked;
-    startBtn.onclick = onStart;
-    headActions.replaceChildren(startBtn);
-    return startBtn;
-}
-
-function renderCwlMedals(content, sub, headActions, ctx) {
-    const {accounts, cwlIds, locked, busy, action, onLaunch, onStop} = ctx;
-    sub.replaceChildren('每个账号查询一次，结果保存在「');
-    const statsLink = element('a', '账号统计', 'text-link');
-    statsLink.href = '#/statistics';
-    sub.append(statsLink, '」。');
-
-    const startBtn = renderHeadActions(headActions, {
-        busy,
-        action,
-        locked: locked || !accounts.length,
-        startLabel: '查看联赛奖章',
-        onStart: () => onLaunch('cwl-medals', {
-            account_ids: accounts.filter(a => cwlIds.has(a.id)).map(a => a.id),
-        }),
-        onStop,
-    });
-
-    if (!accounts.length) {
-        content.replaceChildren(buildEmptyPanel());
-        return;
-    }
-
+function buildAccountsPanel({ariaLabel, accounts, isChecked, locked, footText, onToggle, onToggleAll}) {
     const panel = element('section', null, 'panel');
-    panel.setAttribute('aria-label', '查询账号');
+    panel.setAttribute('aria-label', ariaLabel);
 
     const toolbar = element('div', null, 'stats-toolbar');
     const allLabel = element('label');
@@ -136,57 +95,129 @@ function renderCwlMedals(content, sub, headActions, ctx) {
     const countLabel = element('span', '', 'muted');
     toolbar.append(allLabel, countLabel);
 
-    const {grid, items} = buildAccountGrid(
-        accounts,
-        account => cwlIds.has(account.id),
-        locked,
-        (account, checked) => {
-            if (checked) cwlIds.add(account.id);
-            else cwlIds.delete(account.id);
-            sync();
-        },
-    );
-
-    const foot = element('p', '依次切换账号，读取荣誉商店中的联赛奖章后返回家乡。查询不会购买商品或执行常规任务。', 'table-foot');
+    const {grid, items} = buildAccountGrid(accounts, isChecked, locked, onToggle);
+    const foot = element('p', footText, 'table-foot');
     panel.append(toolbar, grid, foot);
 
-    function sync() {
-        const count = accounts.filter(account => cwlIds.has(account.id)).length;
+    allCheck.onchange = () => {
+        const checked = allCheck.checked;
+        items.forEach(item => {
+            item.querySelector('input').checked = checked;
+        });
+        onToggleAll(checked);
+    };
+
+    function syncCount(count) {
         allCheck.checked = count > 0 && count === accounts.length;
         allCheck.indeterminate = count > 0 && count < accounts.length;
         allCheck.disabled = locked || !accounts.length;
         countLabel.textContent = `已选 ${count} / ${accounts.length} 个账号`;
-        if (startBtn) startBtn.disabled = locked || !count;
     }
 
-    allCheck.onchange = () => {
-        cwlIds.clear();
-        accounts.forEach((account, index) => {
-            if (allCheck.checked) cwlIds.add(account.id);
-            items[index].querySelector('input').checked = allCheck.checked;
-        });
-        sync();
-    };
+    return {panel, syncCount};
+}
 
-    content.replaceChildren(panel);
+function buildLaunchBar({busy, action, live, locked, startLabel, params = [], onStart, onStop}) {
+    const bar = element('div', null, `launch-bar${busy ? ' is-busy' : ''}`);
+    if (params.length) {
+        const paramsWrap = element('div', null, 'launch-params');
+        paramsWrap.append(...params);
+        bar.append(paramsWrap);
+    }
+    if (busy) {
+        const status = element('div', null, 'launch-busy');
+        let label = '任务运行中';
+        if (live?.status === 'running') {
+            label = live.kind === 'scan'
+                ? '正在检测账号…'
+                : `任务运行中 · ${live.finished} / ${live.total} 账号`;
+        }
+        const link = element('a', '查看当前运行 →', 'text-link');
+        link.href = '#/run';
+        status.append(element('i'), element('span', label), link);
+        bar.append(status);
+    }
+    const hint = element('span', '', 'launch-hint');
+    bar.append(hint);
+
+    const startBtn = element('button', null, 'primary');
+    startBtn.type = 'button';
+    startBtn.hidden = busy;
+    startBtn.disabled = locked;
+    startBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 4v16l14-8z"/></svg><span></span>';
+    startBtn.querySelector('span').textContent = startLabel;
+    startBtn.onclick = onStart;
+
+    const stopBtn = element('button', null, 'danger');
+    stopBtn.type = 'button';
+    stopBtn.hidden = !busy;
+    stopBtn.disabled = action;
+    stopBtn.innerHTML = '<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg><span>立即停止</span>';
+    stopBtn.onclick = onStop;
+
+    bar.append(startBtn, stopBtn);
+    return {bar, hint, startBtn};
+}
+
+function renderCwlMedals(content, sub, ctx) {
+    const {accounts, cwlIds, locked, busy, action, live, onLaunch, onStop} = ctx;
+    sub.replaceChildren('每个账号查询一次，结果保存在「');
+    const statsLink = element('a', '账号统计', 'text-link');
+    statsLink.href = '#/statistics';
+    sub.append(statsLink, '」。');
+
+    if (!accounts.length) {
+        content.replaceChildren(buildEmptyPanel());
+        return;
+    }
+
+    const {panel, syncCount} = buildAccountsPanel({
+        ariaLabel: '查询账号',
+        accounts,
+        isChecked: account => cwlIds.has(account.id),
+        locked,
+        footText: '依次切换账号，读取荣誉商店中的联赛奖章后返回家乡。查询不会购买商品或执行常规任务。',
+        onToggle: (account, checked) => {
+            if (checked) cwlIds.add(account.id);
+            else cwlIds.delete(account.id);
+            sync();
+        },
+        onToggleAll: checked => {
+            cwlIds.clear();
+            if (checked) accounts.forEach(account => cwlIds.add(account.id));
+            sync();
+        },
+    });
+
+    const launch = buildLaunchBar({
+        busy,
+        action,
+        live,
+        locked,
+        startLabel: '查看联赛奖章',
+        onStart: () => onLaunch('cwl-medals', {
+            account_ids: accounts.filter(a => cwlIds.has(a.id)).map(a => a.id),
+        }),
+        onStop,
+    });
+
+    function sync() {
+        const count = accounts.filter(account => cwlIds.has(account.id)).length;
+        syncCount(count);
+        launch.startBtn.disabled = locked || !count;
+        if (!busy) {
+            launch.hint.textContent = count ? `将查询 ${count} 个账号` : '请至少选择一个账号';
+            launch.hint.classList.toggle('warn', !count);
+        }
+    }
+
+    content.replaceChildren(panel, launch.bar);
     sync();
 }
 
-function renderDonate(content, sub, headActions, ctx) {
-    const {accounts, device, locked, busy, action, onLaunch, onStop} = ctx;
+function renderDonate(content, sub, ctx) {
+    const {accounts, device, locked, busy, action, live, onLaunch, onStop} = ctx;
     sub.textContent = '常驻捐兵，资源低于阈值时自动进攻补给，到达时长自动切换账号。';
-
-    const startBtn = renderHeadActions(headActions, {
-        busy,
-        action,
-        locked: locked || !accounts.length,
-        startLabel: '启动捐兵模式',
-        onStart: () => {
-            const payload = buildPayload();
-            if (payload) onLaunch('donate', payload);
-        },
-        onStop,
-    });
 
     if (!accounts.length) {
         content.replaceChildren(buildEmptyPanel());
@@ -200,21 +231,27 @@ function renderDonate(content, sub, headActions, ctx) {
         if (!(account.name in cfg.selected)) cfg.selected[account.name] = Boolean(account.selected);
     }
 
-    const panel = element('section', null, 'panel');
-    panel.setAttribute('aria-label', '捐兵账号');
+    const {panel, syncCount} = buildAccountsPanel({
+        ariaLabel: '捐兵账号',
+        accounts,
+        isChecked: account => Boolean(cfg.selected[account.name]),
+        locked,
+        footText: '常驻捐兵页，圣水或黑油低于阈值时自动进攻补给，到达时长自动切换下一账号。',
+        onToggle: (account, checked) => {
+            cfg.selected[account.name] = checked;
+            persist();
+            sync();
+        },
+        onToggleAll: checked => {
+            accounts.forEach(account => {
+                cfg.selected[account.name] = checked;
+            });
+            persist();
+            sync();
+        },
+    });
 
-    const toolbar = element('div', null, 'stats-toolbar');
-    const leftGroup = element('div', null, 'special-toolbar-left');
-    const allLabel = element('label');
-    const allCheck = element('input');
-    allCheck.type = 'checkbox';
-    allLabel.append(allCheck, '全选账号');
-    const statusLabel = element('span', '', 'muted special-status');
-    leftGroup.append(allLabel, statusLabel);
-
-    const paramsGroup = element('div', null, 'special-toolbar-params');
-
-    const durationWrap = element('label', null, 'special-inline-param');
+    const durationParam = element('label', null, 'param');
     const durationInput = element('input');
     durationInput.type = 'number';
     durationInput.min = '1';
@@ -228,9 +265,9 @@ function renderDonate(content, sub, headActions, ctx) {
         persist();
         sync();
     };
-    durationWrap.append(element('span', '单号时长'), durationInput, element('span', '分'));
+    durationParam.append(element('span', '单号时长'), durationInput, element('span', '分'));
 
-    const thresholdWrap = element('label', null, 'special-inline-param');
+    const thresholdParam = element('label', null, 'param');
     const thresholdInput = element('input');
     thresholdInput.type = 'number';
     thresholdInput.min = '1';
@@ -245,24 +282,21 @@ function renderDonate(content, sub, headActions, ctx) {
         persist();
         sync();
     };
-    thresholdWrap.append(element('span', '资源低于'), thresholdInput, element('span', '% 进攻'));
+    thresholdParam.append(element('span', '资源低于'), thresholdInput, element('span', '% 进攻'));
 
-    paramsGroup.append(durationWrap, thresholdWrap);
-    toolbar.append(leftGroup, paramsGroup);
-
-    const {grid, items} = buildAccountGrid(
-        accounts,
-        account => Boolean(cfg.selected[account.name]),
+    const launch = buildLaunchBar({
+        busy,
+        action,
+        live,
         locked,
-        (account, checked) => {
-            cfg.selected[account.name] = checked;
-            persist();
-            sync();
+        startLabel: '启动捐兵模式',
+        params: [durationParam, thresholdParam],
+        onStart: () => {
+            const payload = buildPayload();
+            if (payload) onLaunch('donate', payload);
         },
-    );
-
-    const foot = element('p', '常驻捐兵页，圣水或黑油低于阈值时自动进攻补给，到达时长自动切换下一账号。', 'table-foot');
-    panel.append(toolbar, grid, foot);
+        onStop,
+    });
 
     function buildPayload() {
         const duration = parsePositiveInt(cfg.durationMinutes);
@@ -282,43 +316,37 @@ function renderDonate(content, sub, headActions, ctx) {
 
     function sync() {
         const count = accounts.filter(account => cfg.selected[account.name]).length;
-        allCheck.checked = count > 0 && count === accounts.length;
-        allCheck.indeterminate = count > 0 && count < accounts.length;
-        allCheck.disabled = locked || !accounts.length;
+        syncCount(count);
 
         const duration = parsePositiveInt(cfg.durationMinutes);
         const threshold = parseThreshold(cfg.resourceThreshold);
+        thresholdParam.classList.toggle('is-on', threshold.ok && threshold.value != null);
 
-        let warn = false;
-        let text = `已选 ${count} / ${accounts.length} 个账号`;
-        if (count && !duration) {
-            text = '单号时长需为正整数';
-            warn = true;
-        } else if (count && !threshold.ok) {
-            text = threshold.error;
-            warn = true;
+        const valid = Boolean(buildPayload());
+        launch.startBtn.disabled = locked || !valid;
+        if (!busy) {
+            let warn = false;
+            let text = `将运行 ${count} 个账号`;
+            if (!count) {
+                text = '请至少选择一个账号';
+                warn = true;
+            } else if (!duration) {
+                text = '单号时长需为正整数';
+                warn = true;
+            } else if (!threshold.ok) {
+                text = threshold.error;
+                warn = true;
+            }
+            launch.hint.textContent = text;
+            launch.hint.classList.toggle('warn', warn);
         }
-        statusLabel.textContent = text;
-        statusLabel.classList.toggle('warn', warn);
-
-        if (startBtn) startBtn.disabled = locked || !buildPayload();
     }
 
-    allCheck.onchange = () => {
-        accounts.forEach((account, index) => {
-            cfg.selected[account.name] = allCheck.checked;
-            items[index].querySelector('input').checked = allCheck.checked;
-        });
-        persist();
-        sync();
-    };
-
-    content.replaceChildren(panel);
+    content.replaceChildren(panel, launch.bar);
     sync();
 }
 
-function renderComingSoon(content, sub, headActions, _ctx, mode) {
-    headActions.replaceChildren();
+function renderComingSoon(content, sub, _ctx, mode) {
     sub.textContent = mode.description;
     const panel = element('section', null, 'panel placeholder special-coming-soon');
     panel.append(
@@ -361,7 +389,6 @@ export function renderSpecialView(ctx) {
     const select = byId('special-mode');
     const content = byId('special-content');
     const sub = byId('special-sub');
-    const headActions = byId('special-head-actions');
 
     if (select.options.length !== SPECIAL_MODES.length) {
         select.replaceChildren(...SPECIAL_MODES.map(item => {
@@ -373,5 +400,5 @@ export function renderSpecialView(ctx) {
     select.value = mode.id;
     select.onchange = () => ctx.onSelectMode?.(select.value);
 
-    mode.render(content, sub, headActions, ctx, mode);
+    mode.render(content, sub, ctx, mode);
 }
