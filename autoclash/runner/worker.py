@@ -22,7 +22,7 @@ def main():
     job = json.loads(sys.stdin.buffer.readline())
     threading.Thread(target=_watch_parent, daemon=True).start()
     from autoclash.device.adb_device import BASE_SIZE, AdbDevice
-    from autoclash.runner.adapters import execute, execute_cwl_medals, scan_accounts
+    from autoclash.runner.adapters import execute, execute_cwl_medals, execute_donate, scan_accounts
     from autoclash.runner.capture import CaptureRecorder
 
     serial = job['serial']
@@ -42,6 +42,11 @@ def main():
         status = execute_cwl_medals(device, job['queue'], _report, capture=capture,
                                     account_directory=job.get('account_directory'))
         _send(status=status, message='联赛奖章查看完成' if status == 'done' else '部分账号未能读取联赛奖章')
+    elif job['kind'] == 'donate':
+        status = execute_donate(device, job['queue'], _report, capture=capture,
+                                account_directory=job.get('account_directory'),
+                                loop_count=job.get('loop_count'))
+        _send(status=status, message='捐兵模式已完成' if status == 'done' else '捐兵模式结束，部分账号出现异常')
     else:
         status = execute(
             device, job['queue'], _report, capture=capture,

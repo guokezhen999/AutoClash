@@ -8,10 +8,10 @@ from uuid import uuid4
 from autoclash.device.adb_device import validate_resolution
 from autoclash.runner.queue import TASKS, build_queue
 from autoclash.web import statistics
-from autoclash.web.schemas import CwlMedalsStart
+from autoclash.web.schemas import CwlMedalsStart, DonateStart
 
 
-RUN_LABELS = {'run': '任务运行', 'scan': '账号检测', 'cwl_medals': '查看联赛奖章'}
+RUN_LABELS = {'run': '任务运行', 'scan': '账号检测', 'cwl_medals': '查看联赛奖章', 'donate': '捐兵专用'}
 # devices.save_screenshots 旧值 0 / 1 分别表示关闭和保留关键画面。
 _ERRORS_ONLY = 2
 
@@ -437,6 +437,22 @@ class Store:
                                       ordinal=len(queue) + 1, tasks=[kind]))
             if len(queue) != len(ids):
                 raise Conflict('所选账号不在当前设备的账号列表中，请刷新页面')
+        elif isinstance(start, DonateStart):
+            kind = 'donate'
+            loop_count = start.loop_count
+            by_id = {entry.account_id: entry for entry in start.accounts}
+            for account in data['accounts']:
+                entry = by_id.get(account['id'])
+                if entry is not None:
+                    queue.append(dict(
+                        account,
+                        ordinal=len(queue) + 1,
+                        tasks=[kind],
+                        duration_minutes=entry.duration_minutes,
+                        resource_threshold=start.resource_threshold,
+                    ))
+            if len(queue) != len(by_id):
+                raise Conflict('所选账号不在当前设备的账号列表中，请刷新页面')
         elif start:
             kind = 'run'
             loop_count = start.loop_count
@@ -469,6 +485,13 @@ class Store:
                                     [(run_id, ordinal, task, 'queued') for task in account['tasks']])
             if kind == 'cwl_medals':
                 start_message = f'查看 {len(queue)} 个账号的联赛奖章，仅执行一轮'
+            elif kind == 'donate':
+                tags = ['无限循环' if loop_count is None else f'共 {loop_count} 轮']
+                if start.resource_threshold is not None:
+                    tags.append(f'资源低于 {start.resource_threshold}% 时进攻')
+                else:
+                    tags.append('不自动进攻')
+                start_message = f'捐兵模式 · {len(queue)} 个账号（{"，".join(tags)}）'
             elif start:
                 tags = []
                 if loop_count is None:
@@ -483,7 +506,7 @@ class Store:
         resolution = self.get_resolution(serial)
         # Match the current village against all saved names, including unselected lookalikes.
         directory = ([dict(name=a['name'], village=a['village']) for a in data['accounts']]
-                     if kind == 'cwl_medals' else None)
+                     if kind in ('cwl_medals', 'donate') else None)
         return dict(run_id=run_id, kind=kind, serial=serial, queue=queue, account_directory=directory,
                     loop_count=loop_count,
                     resolution=list(resolution) if resolution else None,
@@ -599,10 +622,14 @@ class Store:
             item['village'] = snapshot.get('village')
             for field in ('skip_storage_ratio', 'capital_donate_threshold'):
                 item[field] = snapshot.get(field, run[field])
+            item['duration_minutes'] = snapshot.get('duration_minutes')
+            item['resource_threshold'] = snapshot.get('resource_threshold')
             item['resources'] = json.loads(item['resources']) if item['resources'] else None
             item['home_attacks'] = item['home_attacks'] or 0
             item['capital_attacks'] = item['capital_attacks'] or 0
             run['accounts'].append(item)
+        if run['kind'] == 'donate' and run['accounts']:
+            run['resource_threshold'] = run['accounts'][0].get('resource_threshold')
         for row in self.db.execute('SELECT * FROM run_tasks WHERE run_id=? ORDER BY rowid', (run_id,)):
             task = dict(row)
             if task['result']:

@@ -51,7 +51,7 @@ def recover_home(device, task, *, record=None):
             screen = detect_buy_magic_item(frame, include_counts=False)
         elif task == 'cwl_medals':
             screen = {'state': 'SHOP', 'close': shop_close(frame)}
-        elif task == 'home':
+        elif task in ('home', 'donate'):
             screen = detect_reinforcement(frame)
         elif task is None:
             screen = detect_account_screen(frame, read_cards=False)

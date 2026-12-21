@@ -1,7 +1,7 @@
 import {ICONS, api, byId, devicePath, element} from './api.js';
 import {accountName, initAccountNames} from './account_names.js';
 import {firstIssue, formatResolution, navigate, parseHash} from './state.js';
-import {renderSpecialView} from './special_view.js';
+import {DEFAULT_SPECIAL_MODE, renderSpecialView, resolveSpecialMode} from './special_view.js';
 import {renderConfigView, syncConfigControls} from './config_view.js';
 import {initLaunchBar, launchParams, syncLaunchBar, syncLaunchLive} from './launch_bar.js';
 import {hideDrawer, initDrawer} from './drawer.js';
@@ -34,6 +34,7 @@ let revision = 0;
 
 let route = parseHash();
 let lastAccountId = route.accountId;
+let lastSpecialMode = route.specialMode || DEFAULT_SPECIAL_MODE;
 let renderedStateKey = '';
 
 function deviceStateLabel(device) {
@@ -203,16 +204,20 @@ function renderActiveView(force = false) {
     byId('view-history').hidden = activePage !== 'history';
 
     const specialLocked = locked || !accounts.length || current.pending > 0;
+    const specialMode = resolveSpecialMode(route.specialMode || lastSpecialMode).id;
     const drawerKind = activePage === 'config' ? route.drawer : null;
     if (!drawerKind || !accounts.length) hideDrawer();
 
     const stateKey = [
         current.device.serial,
         activePage,
+        activePage === 'special' ? specialMode : '',
         drawerKind || '',
         route.accountId ?? '',
         editLocked,
         activePage === 'special' && specialLocked,
+        activePage === 'special' && Boolean(current.device.busy),
+        activePage === 'special' && current.action,
         accounts.length,
     ].join(':');
 
@@ -253,11 +258,30 @@ function renderActiveView(force = false) {
             });
         }
     } else if (activePage === 'special') {
+        lastSpecialMode = specialMode;
+        if (route.specialMode !== specialMode) {
+            navigate({page: 'special', specialMode}, true);
+            route = parseHash();
+        }
         if (accounts.length && !current.specialIds) {
             current.specialIds = new Set(accounts.filter(account => account.selected).map(account => account.id));
         }
-        renderSpecialView(accounts, current.specialIds || new Set(), specialLocked,
-            ids => act('cwl-medals', ids));
+        renderSpecialView({
+            accounts,
+            device: current.device,
+            mode: specialMode,
+            locked: specialLocked,
+            busy: Boolean(current.device.busy),
+            action: Boolean(current.action),
+            live: liveSummary(),
+            cwlIds: current.specialIds || new Set(),
+            onSelectMode: nextMode => {
+                lastSpecialMode = nextMode;
+                go({page: 'special', specialMode: nextMode});
+            },
+            onLaunch: (endpoint, payload) => act(endpoint, payload),
+            onStop: () => act('stop'),
+        });
     } else if (activePage === 'run') {
         renderRunView(current.action);
     } else if (activePage === 'history') {
@@ -456,8 +480,8 @@ async function refresh() {
             const runChanged = previous.run_id !== device.run_id || previous.busy !== device.busy;
             const configChanged = current.data.config_version !== device.config_version
                 || current.data.scan_state !== device.scan_state;
-            // 仅运行状态变化时保留配置页正在输入的内容和批量编辑草稿。
-            if ((!current.fault && configChanged) || (runChanged && route.page !== 'config')) {
+            // 仅运行状态变化时保留配置页与特殊功能页正在输入的内容和草稿。
+            if ((!current.fault && configChanged) || (runChanged && route.page !== 'config' && route.page !== 'special')) {
                 await select(device);
             } else {
                 current.device = device;
@@ -517,7 +541,7 @@ async function connect(raw, fromForm = false) {
     }
 }
 
-async function act(kind, accountIds) {
+async function act(kind, payload) {
     const view = current;
     if (!view || view.action) return;
     if (kind !== 'stop' && (view.device.busy || view.pending)) return;
@@ -531,9 +555,7 @@ async function act(kind, accountIds) {
             await api(`/runs/${view.device.run_id}/stop`, 'POST');
         } else {
             let body;
-            if (kind === 'cwl-medals') {
-                body = {scan_id: view.data.scan_id, config_version: view.data.config_version, account_ids: accountIds};
-            } else if (kind === 'runs') {
+            if (kind === 'runs') {
                 const params = launchParams(view.device.serial);
                 if (!params.ok) {
                     view.error = params.error;
@@ -543,6 +565,12 @@ async function act(kind, accountIds) {
                     scan_id: view.data.scan_id,
                     config_version: view.data.config_version,
                     loop_count: params.loop_count,
+                };
+            } else if (payload && typeof payload === 'object') {
+                body = {
+                    scan_id: view.data.scan_id,
+                    config_version: view.data.config_version,
+                    ...payload,
                 };
             }
             const result = await api(`${view.path}/${kind}`, 'POST', body);
@@ -678,6 +706,7 @@ window.addEventListener('hashchange', () => {
     route = parseHash();
     navigate(route, true);
     if (route.accountId != null) lastAccountId = route.accountId;
+    if (route.specialMode) lastSpecialMode = route.specialMode;
     if (route.page !== prevPage) window.scrollTo(0, 0);
     renderActiveView(true);
     controls();

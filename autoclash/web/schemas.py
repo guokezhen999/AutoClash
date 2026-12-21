@@ -74,6 +74,24 @@ class CwlMedalsStart(AccountSelection):
     account_ids: list[Positive] = Field(min_length=1)
 
 
+class DonateAccount(StrictModel):
+    account_id: Positive
+    duration_minutes: Positive
+
+
+class DonateStart(AccountSelection):
+    accounts: list[DonateAccount] = Field(min_length=1)
+    resource_threshold: Optional[Percent] = None
+    loop_count: Optional[Positive] = None
+
+    @model_validator(mode='after')
+    def check_unique_accounts(self):
+        ids = [item.account_id for item in self.accounts]
+        if len(ids) != len(set(ids)):
+            raise ValueError('账号列表包含重复项')
+        return self
+
+
 class Start(AccountSelection):
     loop_count: Optional[Positive] = 1
 

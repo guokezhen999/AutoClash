@@ -1,4 +1,5 @@
 import logging
+import time
 from functools import lru_cache
 
 from autoclash.device.jitter import sleep_jitter
@@ -11,6 +12,7 @@ from autoclash.workflows.buy_magic_item import buy_verified
 from autoclash.workflows.capital import DEFAULT_DONATE_THRESHOLD, raid_once
 from autoclash.workflows.cwl_medal import check_cwl_medals
 from autoclash.workflows.launcher import recover_home, wait_home
+from autoclash.workflows.reinforcement import donate_loop
 from autoclash.workflows.search_opponent import search_opponent
 from autoclash.workflows.sell_magic_item import sell_magic_item
 from autoclash.workflows.upgrade_wall import upgrade_walls
@@ -99,7 +101,7 @@ def _format_resources(resources):
 
 
 def _home(device, settings, report, *, account_name=None, capture=None,
-          skip_storage_ratio=None, stats=None):
+          skip_storage_ratio=None, stats=None, deadline=None):
     minimums = {key: settings[key] for key in RESOURCES if settings[key] is not None}
     restart = bool(settings.get('restart_after_deploy'))
     total = 1 if restart else settings['battles']
@@ -126,6 +128,8 @@ def _home(device, settings, report, *, account_name=None, capture=None,
         report('running', f'换人 {count}/{maximum}', progress)
 
     for number in range(1, total + 1):
+        if deadline is not None and time.monotonic() >= deadline:
+            break
         if threshold is not None:
             frame = upgrade_walls(device, stats.get('resources'), threshold,
                                   settings['wall_spend_percent'], record=wall_record)
@@ -162,7 +166,7 @@ def _home(device, settings, report, *, account_name=None, capture=None,
         final_details['home_attacks'] = stats['home_attacks']
         if stats.get('resources') is not None:
             final_details['resources'] = stats['resources']
-    return 'done', f'完成 {total} 场家乡进攻', final_details
+    return 'done', f"完成 {progress['completed_battles']} 场家乡进攻", final_details
 
 
 def _perform(device, task, account, report, capture=None, *, stats=None, on_error=None):
@@ -316,6 +320,152 @@ def execute_cwl_medals(device, queue, emit, capture=None, *, account_directory=N
                 raise ValueError('无法安全恢复家乡，已终止该设备任务')
         finally:
             logger.removeHandler(handler)
+    return 'partial' if partial else 'done'
+
+
+def execute_donate(device, queue, emit, capture=None, *, account_directory=None, loop_count=None):
+    if loop_count is not None and loop_count < 1:
+        raise ValueError('循环次数必须为正整数或无限循环')
+    partial = False
+    account_stats = {
+        account['ordinal']: {'home_attacks': 0, 'donations': 0, 'donation_taps': 0, 'resources': None}
+        for account in queue
+    }
+    ordered, active_name = _prepare_queue(device, queue, emit, capture, account_directory)
+    resource_labels = {'gold': '金币', 'elixir': '圣水', 'dark_elixir': '黑油'}
+    cycle = 0
+    multi_round = loop_count is None or loop_count > 1
+    while loop_count is None or cycle < loop_count:
+        cycle += 1
+        if multi_round:
+            label = f'第 {cycle} 轮' if loop_count is None else f'第 {cycle}/{loop_count} 轮'
+            emit('log', f'开始{label}捐兵循环')
+        for account in ordered:
+            ordinal = account['ordinal']
+            name = account['name']
+            duration_minutes = account['duration_minutes']
+            threshold = account.get('resource_threshold')
+            already_here = active_name == name
+            task = None
+            stats = account_stats[ordinal]
+
+            def report(state, message, details=None):
+                emit(state, message, ordinal=ordinal, task=task, details=details)
+
+            def merged_details(extra=None):
+                base = {
+                    'donations': stats['donations'],
+                    'donation_taps': stats['donation_taps'],
+                    'home_attacks': stats['home_attacks'],
+                }
+                if stats.get('resources') is not None:
+                    base['resources'] = stats['resources']
+                if extra:
+                    base.update(extra)
+                return base
+
+            report('running', f'当前已在 {name}，准备捐兵' if already_here else f'切换至 {name}')
+            logger = logging.getLogger('autoclash.workflows')
+            logger.setLevel(logging.INFO)
+            handler = WorkflowLog(report)
+            logger.addHandler(handler)
+            on_error = _error_recorder(device, capture, account=name, task='switch')
+            try:
+                home_frame = _enter_account(device, name, already_here, report, capture, on_error)
+                active_name = name
+                resources = _read_home_snapshot(device, home_frame)
+                stats['resources'] = resources
+                last_ratios = None
+                if resources is not None:
+                    last_ratios = tuple(
+                        round((resources.get(key) or {}).get('ratio'))
+                        if (resources.get(key) or {}).get('ratio') is not None else None
+                        for key in RESOURCES
+                    )
+                    report('log', f'当前资源：{_format_resources(resources)}', merged_details())
+
+                task = 'donate'
+                on_error = _error_recorder(device, capture, account=name, task=task)
+                record = capture.screen_recorder(account=name, task=task) if capture else None
+                deadline = time.monotonic() + duration_minutes * 60
+                report('running', f'开始捐兵（计划 {duration_minutes} 分钟）', merged_details())
+
+                home_settings = dict(
+                    account['home'],
+                    wall_threshold=None,
+                    donate_reinforcements=False,
+                    request_reinforcements=False,
+                )
+                if all(home_settings[key] is None for key in RESOURCES):
+                    home_settings['elixir'] = 0
+                effective_skip_ratio = account.get('skip_storage_ratio')
+                if effective_skip_ratio is not None and threshold is not None:
+                    effective_skip_ratio = max(effective_skip_ratio, threshold)
+
+                def on_resources(fresh):
+                    nonlocal last_ratios
+                    stats['resources'] = fresh
+                    ratios = tuple(
+                        round((fresh.get(key) or {}).get('ratio'))
+                        if (fresh.get(key) or {}).get('ratio') is not None else None
+                        for key in RESOURCES
+                    )
+                    if ratios != last_ratios:
+                        last_ratios = ratios
+                        report('log', f'当前资源：{_format_resources(fresh)}', merged_details())
+
+                def on_donated(donate_stats):
+                    stats['donations'] += donate_stats['requests']
+                    stats['donation_taps'] += donate_stats['taps']
+                    report(
+                        'running',
+                        f"已捐兵 {stats['donations']} 次（点击卡片 {stats['donation_taps']} 次）",
+                        merged_details(),
+                    )
+
+                def on_need_farm(low_keys, _res):
+                    low_text = '、'.join(resource_labels.get(key, key) for key in low_keys)
+                    report('running', f'{low_text}低于阈值 {threshold}%，开始家乡进攻补充资源', merged_details())
+
+                    def farm_report(state, msg, details=None):
+                        report(state, msg, merged_details(details))
+
+                    state, msg, details = _home(
+                        device, home_settings, farm_report, account_name=name, capture=capture,
+                        skip_storage_ratio=effective_skip_ratio, stats=stats, deadline=deadline,
+                    )
+                    report('log', f'补资源进攻结束：{msg}', merged_details(details))
+                    return state
+
+                donate_loop(
+                    device,
+                    deadline=deadline,
+                    resource_threshold=threshold,
+                    on_resources=on_resources,
+                    on_need_farm=on_need_farm,
+                    on_donated=on_donated,
+                    record=record,
+                )
+                summary = f"运行满 {duration_minutes} 分钟 · 捐兵 {stats['donations']} 次 · 补资源进攻 {stats['home_attacks']} 次"
+                report('done', summary, merged_details())
+                emit('done', summary, ordinal=ordinal)
+            except Exception as error:
+                partial = True
+                active_name = None
+                message = str(error)[:500] or '执行异常'
+                on_error(message)
+                if task:
+                    report('failed', message, merged_details())
+                emit('failed' if task else 'skipped', message, ordinal=ordinal)
+                recover_record = capture.screen_recorder(account=name, task=task or 'switch') if capture else None
+                if not recover_home(device, task, record=recover_record):
+                    raise ValueError('无法安全恢复家乡，已终止该设备任务')
+                emit('log', '已确认回到家乡', ordinal=ordinal)
+            finally:
+                logger.removeHandler(handler)
+        if multi_round:
+            label = f'第 {cycle} 轮' if loop_count is None else f'第 {cycle}/{loop_count} 轮'
+            emit('log', f'{label}捐兵循环结束')
     return 'partial' if partial else 'done'
 
 

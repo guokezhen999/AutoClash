@@ -149,20 +149,15 @@
                 <section id="view-special" class="page" aria-labelledby="special-title" hidden>
                     <header class="page-head">
                         <div class="page-title">
-                            <h1 id="special-title">特殊功能</h1>
-                            <p class="page-sub"><span>每个账号查询一次，结果保存在「<a class="text-link" href="#/statistics">账号统计</a>」。</span></p>
+                            <div class="heading">
+                                <h1 id="special-title">特殊功能</h1>
+                                <select id="special-mode" class="special-mode-select" aria-label="选择特殊功能模式"></select>
+                            </div>
+                            <p class="page-sub" id="special-sub"></p>
                         </div>
-                        <button type="button" class="primary" id="special-start" disabled>查看联赛奖章</button>
+                        <div class="page-actions" id="special-head-actions"></div>
                     </header>
-                    <section class="panel" aria-label="查询账号">
-                        <div class="stats-toolbar">
-                            <label><input type="checkbox" id="special-all">全选账号</label>
-                            <span class="muted" id="special-count"></span>
-                        </div>
-                        <div class="special-accounts" id="special-accounts"></div>
-                        <div class="placeholder" id="special-empty">请先在<a class="text-link" href="#/config">运行配置</a>中检测或添加账号。</div>
-                        <p class="table-foot">依次切换账号，读取荣誉商店中的联赛奖章后返回家乡。查询不会购买商品或执行常规任务。</p>
-                    </section>
+                    <div id="special-content" class="page-stack"></div>
                 </section>
 
                 <!-- 当前运行 -->

@@ -4,6 +4,7 @@ export const TASKS = {sell: '出售', buy: '购买', capital: '都城', home: '�
 export const TASK_LABELS = {
     ...TASKS,
     cwl_medals: '联赛奖章',
+    donate: '捐兵专用',
     scan: '检测账号',
     account: '识别账号',
     switch: '切换账号',
@@ -50,7 +51,11 @@ export function stateTone(status) {
     return '';
 }
 
-export const runKindLabel = kind => ({scan: '检测账号', cwl_medals: '查看联赛奖章'}[kind] || '任务运行');
+export const runKindLabel = kind => ({
+    scan: '检测账号',
+    cwl_medals: '查看联赛奖章',
+    donate: '捐兵专用',
+}[kind] || '任务运行');
 
 export function formatResolution(device) {
     return device?.resolution_width && device?.resolution_height
@@ -117,17 +122,18 @@ export function firstIssue(accounts) {
 //   #/config                → 运行配置
 //   #/config/account/<id>   → 运行配置 + 单账号抽屉
 //   #/config/batch          → 运行配置 + 批量编辑抽屉
-//   #/special               → 特殊功能
+//   #/special[/<mode>]      → 特殊功能
 //   #/run                   → 当前运行
 //   #/history[/<runId>]     → 历史记录
 // Legacy: #/tasks, #/batch, #/account/<id>, #/records/<id>
 const RUN_ID = /^[A-Za-z0-9_-]+$/;
 const ACCOUNT_ID = /^\d+$/;
+const SPECIAL_MODE = /^[a-z0-9-]+$/;
 
 export function parseHash() {
     const raw = window.location.hash.replace(/^#\/?/, '').trim();
     const [head, first, second] = raw.split('/').filter(Boolean);
-    const base = {page: 'config', drawer: null, accountId: null, runId: null};
+    const base = {page: 'config', drawer: null, accountId: null, runId: null, specialMode: null};
     const accountId = value => (ACCOUNT_ID.test(value || '') ? Number(value) : null);
 
     if (head === 'config') {
@@ -137,7 +143,9 @@ export function parseHash() {
     }
     if (head === 'batch') return {...base, drawer: 'batch'};
     if (head === 'account') return {...base, drawer: 'account', accountId: accountId(first)};
-    if (head === 'special') return {...base, page: 'special'};
+    if (head === 'special') {
+        return {...base, page: 'special', specialMode: SPECIAL_MODE.test(first || '') ? first : null};
+    }
     if (head === 'run') return {...base, page: 'run'};
     if (head === 'statistics') return {...base, page: 'statistics'};
     if (head === 'history' || head === 'records') {
@@ -147,7 +155,9 @@ export function parseHash() {
 }
 
 export function routeHash(route) {
-    if (route.page === 'special') return '#/special';
+    if (route.page === 'special') {
+        return route.specialMode ? `#/special/${route.specialMode}` : '#/special';
+    }
     if (route.page === 'run') return '#/run';
     if (route.page === 'statistics') return '#/statistics';
     if (route.page === 'history') return route.runId ? `#/history/${route.runId}` : '#/history';
@@ -159,7 +169,7 @@ export function routeHash(route) {
 }
 
 export function navigate(route, replace = false) {
-    const target = routeHash({page: 'config', drawer: null, accountId: null, runId: null, ...route});
+    const target = routeHash({page: 'config', drawer: null, accountId: null, runId: null, specialMode: null, ...route});
     if (window.location.hash === target) return false;
     if (replace) {
         window.history.replaceState(null, '', target);

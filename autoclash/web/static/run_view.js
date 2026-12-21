@@ -259,6 +259,19 @@ export async function watch(runId, finished) {
                 accountItem.capital_attacks = data.details.capital_attacks;
                 changed = true;
             }
+            if (typeof data.details.donations === 'number' || typeof data.details.donation_taps === 'number') {
+                const donateTask = accountItem.tasks?.find(task => task.task === 'donate');
+                if (donateTask) {
+                    donateTask.result = donateTask.result || {};
+                    if (typeof data.details.donations === 'number') {
+                        donateTask.result.donations = data.details.donations;
+                    }
+                    if (typeof data.details.donation_taps === 'number') {
+                        donateTask.result.donation_taps = data.details.donation_taps;
+                    }
+                    changed = true;
+                }
+            }
             if (changed) {
                 updateRunRow(byId('run-rows'), accountItem, run);
                 renderTotalsChips(byId('run-totals'), runTotals(run), run);

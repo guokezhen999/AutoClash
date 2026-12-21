@@ -662,6 +662,34 @@ label { cursor: pointer }
     border-top: 1px solid var(--line);
 }
 
+.special-mode-select {
+    padding: 4px 10px;
+    font-size: 13.5px;
+    font-weight: 550;
+}
+.special-toolbar-left,
+.special-toolbar-params,
+.special-inline-param {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.special-inline-param {
+    gap: 6px;
+    font-size: 13px;
+    color: var(--ink-soft);
+}
+.special-inline-param input[type=number] {
+    width: 60px;
+    padding: 4px 7px;
+    font-size: 13px;
+    text-align: center;
+}
+.special-status.warn {
+    color: var(--amber);
+    font-weight: 550;
+}
 .special-accounts {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(235px, 100%), 1fr));
@@ -677,6 +705,13 @@ label { cursor: pointer }
 .special-accounts label:has(:checked) { border-color: var(--accent-border); background: var(--accent-soft) }
 .special-accounts label:has(:focus-visible) { outline: 2px solid var(--accent) }
 .special-accounts label > span { min-width: 0 }
+.special-coming-soon {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 44px 20px;
+}
 
 /* Sticky Launch Bar */
 .launch-bar {

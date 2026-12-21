@@ -21,7 +21,7 @@ from autoclash.device.discovery import (
 from autoclash.runner.capture import read_manifest
 from autoclash.runner.manager import Manager
 from autoclash.web.schemas import (
-    AccountsReplace, Connect, CwlMedalsStart, Migrate, Patch, Resolution, SaveScreenshots, ShopClaim, Start,
+    AccountsReplace, Connect, CwlMedalsStart, DonateStart, Migrate, Patch, Resolution, SaveScreenshots, ShopClaim, Start,
 )
 from autoclash.web.shop import Shop
 from autoclash.web.store import Conflict, Store
@@ -75,6 +75,8 @@ async def local_only(request: Request, call_next):
 async def invalid_request(request, error):
     if request.url.path.startswith('/api/shop/'):
         return JSONResponse({'detail': '请检查商城账号选择或记录页码。'}, 422)
+    if request.url.path.endswith('/donate'):
+        return JSONResponse({'detail': '捐兵设置无效，请检查所选账号、单号运行时长（正整数分钟）、资源补给阈值（1~100%）和循环次数'}, 422)
     return JSONResponse({'detail': '设置无效，请检查任务开关、场数、换人次数、资源门槛、满仓跳过比例或都城捐币阈值'}, 422)
 
 
@@ -401,6 +403,11 @@ async def start(serial: str, body: Start):
 
 @app.post('/api/devices/{serial}/cwl-medals', status_code=202)
 async def cwl_medals(serial: str, body: CwlMedalsStart):
+    return await _launch(serial, body)
+
+
+@app.post('/api/devices/{serial}/donate', status_code=202)
+async def donate(serial: str, body: DonateStart):
     return await _launch(serial, body)
 
 

@@ -152,3 +152,14 @@ def resources_exceed_ratio(resources, max_ratio):
     if dark_ratio is not None:
         ratios.append(dark_ratio)
     return all(ratio >= max_ratio for ratio in ratios)
+
+
+def resources_below_ratio(resources, min_ratio, *, keys=('elixir', 'dark_elixir')):
+    """Return resource keys whose present bar ratio is strictly below `min_ratio` percent."""
+    if not resources or min_ratio is None:
+        return []
+    return [
+        key for key in keys
+        if (resources.get(key) or {}).get('ratio') is not None
+        and resources[key]['ratio'] < min_ratio
+    ]

@@ -16,11 +16,14 @@ export function runTotals(run) {
     let measured = 0;
     let homeAttacks = 0;
     let capitalAttacks = 0;
+    let donations = 0;
     for (const item of accounts) {
         if (!['running', 'queued', 'cancelled'].includes(item.status)) finished++;
         if (item.resources) measured++;
         homeAttacks += Number(item.home_attacks || 0);
         capitalAttacks += Number(item.capital_attacks || 0);
+        const donateResult = item.tasks?.find(task => task.task === 'donate')?.result;
+        donations += Number(donateResult?.donations || 0);
     }
     return {
         total: accounts.length,
@@ -28,6 +31,7 @@ export function runTotals(run) {
         measured,
         homeAttacks,
         capitalAttacks,
+        donations,
         totalAttacks: homeAttacks + capitalAttacks,
     };
 }
@@ -125,6 +129,23 @@ function buildRow(item, kind) {
         row.append(element('td', formatNum(balance), 'col-rt-atk'));
         return row;
     }
+    if (kind === 'donate') {
+        const durText = item.duration_minutes != null ? `${item.duration_minutes} 分钟` : '—';
+        row.append(element('td', durText, 'col-rt-atk'));
+        const donateResult = item.tasks.find(task => task.task === 'donate')?.result;
+        const donations = Number(donateResult?.donations || 0);
+        const taps = Number(donateResult?.donation_taps || 0);
+        const donateTd = element('td', donations ? `${donations} 次` : '0', 'col-rt-atk');
+        if (taps) donateTd.title = `捐兵 ${donations} 次 · 点击卡片 ${taps} 次`;
+        row.append(donateTd);
+        const resCell = element('td', null, 'col-rt-res');
+        resCell.append(buildResourceBars(item.resources, item.skip_storage_ratio));
+        row.append(resCell);
+        const homeAtk = Number(item.home_attacks || 0);
+        const atkTd = element('td', homeAtk ? `${homeAtk} 次` : '0', 'col-rt-atk');
+        row.append(atkTd);
+        return row;
+    }
 
     const byTask = new Map((item.tasks || []).map(task => [task.task, task]));
     for (const key of TASK_KEYS) {
@@ -155,6 +176,13 @@ export function renderRunTable(headEl, tbodyEl, run) {
     ];
     if (run.kind === 'cwl_medals') {
         cols.push({label: '联赛奖章', cls: 'col-rt-atk'});
+    } else if (run.kind === 'donate') {
+        cols.push(
+            {label: '计划时长', cls: 'col-rt-atk'},
+            {label: '捐兵', cls: 'col-rt-atk'},
+            {label: '资源 金/水/黑', cls: 'col-rt-res'},
+            {label: '补资源进攻', cls: 'col-rt-atk'},
+        );
     } else if (run.kind === 'run') {
         cols.push(
             ...TASK_KEYS.map(key => ({label: TASKS[key], cls: 'col-rt-task'})),
@@ -181,7 +209,20 @@ export function updateRunRow(tbodyEl, item, run) {
 
 export function renderTotalsChips(container, totals, run) {
     container.replaceChildren();
-    if (!run || run.kind !== 'run') return;
+    if (!run) return;
+    if (run.kind === 'donate') {
+        container.append(
+            element('span', `捐兵 ${totals.donations} 次`, 'chip chip-accent'),
+            element('span', `补资源进攻 ${totals.homeAttacks} 次`, 'chip'),
+        );
+        if (run.resource_threshold != null) {
+            container.append(element('span', `补给阈值 < ${run.resource_threshold}%`, 'chip chip-muted'));
+        } else {
+            container.append(element('span', '不自动进攻', 'chip chip-muted'));
+        }
+        return;
+    }
+    if (run.kind !== 'run') return;
     container.append(
         element('span', `家乡 ${totals.homeAttacks} 次`, 'chip'),
         element('span', `都城 ${totals.capitalAttacks} 次`, 'chip'),
