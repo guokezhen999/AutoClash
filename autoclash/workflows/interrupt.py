@@ -6,6 +6,7 @@ from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.chest import detect_chest
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.league import detect_league_dialog
+from autoclash.vision.raid_weekend import detect_raid_weekend_dialog
 from autoclash.vision.rating import detect_rating_dialog
 from autoclash.vision.update import detect_update_dialog
 from autoclash.vision.welcome import detect_welcome_back
@@ -16,6 +17,7 @@ from autoclash.workflows.welcome import MAX_WELCOME_TAPS
 logger = logging.getLogger(__name__)
 MAX_UPDATE_TAPS = 3
 MAX_LEAGUE_TAPS = 3
+MAX_RAID_WEEKEND_TAPS = 3
 MAX_CHEST_ROUNDS = 5
 MAX_RECONNECTS = 3
 DISMISS_JITTER = (60, 20)
@@ -47,6 +49,20 @@ def dismiss_league_dialog(device, *, frame=None, record=None):
     logger.info('识别到联赛页面，点击关闭：%s', target)
     if record:
         record({'state': 'LEAGUE_DIALOG', 'target': target}, current)
+    device.tap(*target, jitter=CLOSE_JITTER)
+    sleep_jitter(0.45, 0.12)
+    return True
+
+
+def dismiss_raid_weekend_dialog(device, *, frame=None, record=None):
+    """Tap the top-right close button once if the raid weekend results dialog is visible."""
+    current = device.screenshot() if frame is None else frame
+    target = detect_raid_weekend_dialog(current)
+    if target is None:
+        return False
+    logger.info('识别到突袭周末战绩弹窗，点击关闭：%s', target)
+    if record:
+        record({'state': 'RAID_WEEKEND_DIALOG', 'target': target}, current)
     device.tap(*target, jitter=CLOSE_JITTER)
     sleep_jitter(0.45, 0.12)
     return True
@@ -91,6 +107,18 @@ def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reco
         device.tap(*league_target, jitter=CLOSE_JITTER)
         sleep_jitter(0.45, 0.12)
         return 'LEAGUE_DIALOG'
+
+    raid_weekend_target = detect_raid_weekend_dialog(frame)
+    if raid_weekend_target is not None:
+        counts['raid_weekend'] = counts.get('raid_weekend', 0) + 1
+        if counts['raid_weekend'] > MAX_RAID_WEEKEND_TAPS:
+            raise ValueError('点击突袭周末战绩弹窗关闭按钮后页面未关闭')
+        logger.info('识别到突袭周末战绩弹窗，点击关闭：%s', raid_weekend_target)
+        if record:
+            record({'state': 'RAID_WEEKEND_DIALOG', 'target': raid_weekend_target}, frame)
+        device.tap(*raid_weekend_target, jitter=CLOSE_JITTER)
+        sleep_jitter(0.45, 0.12)
+        return 'RAID_WEEKEND_DIALOG'
 
     welcome_target = detect_welcome_back(frame)
     if welcome_target is not None:

@@ -293,6 +293,11 @@ def deploy_once(device, frame, templates, *, rng=None, record=None, event_reward
 
 def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
     rng = rng if rng is not None else random.SystemRandom()
+    frame = _prepare_field(device, rng, record)
+    state = inspect_opponent(frame)['state']
+    if state not in ('OPPONENT_PREVIEW', 'IN_BATTLE'):
+        _check_disconnect(frame, deployed=False)
+        raise ValueError('无法确认战斗界面，停止选兵')
     cards = battle_cards(frame, templates)
     troops = [name for name, card in cards.items() if card.kind == UnitType.TROOP]
     heroes = [name for name, card in cards.items() if card.kind == UnitType.HERO]
@@ -301,7 +306,7 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
     order = troops + heroes + machines
     if not order:
         raise ValueError('未识别到可部署的兵种、英雄或攻城机器')
-    in_battle = inspect_opponent(frame)['state'] == 'IN_BATTLE'
+    in_battle = state == 'IN_BATTLE'
     if in_battle:
         if heroes and all(cards[name].gray for name in heroes):
             logger.info('所有英雄技能均不可用，停止操作')
@@ -312,10 +317,6 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
                if not (unit_deployed(frame, cards[name]) if in_battle else cards[name].gray)]
     if not pending:
         return False
-    frame = _prepare_field(device, rng, record)
-    if inspect_opponent(frame)['state'] not in ('OPPONENT_PREVIEW', 'IN_BATTLE'):
-        _check_disconnect(frame, deployed=False)
-        raise ValueError('无法确认战斗界面，停止选兵')
     device.tap(*pending[0][1].center, jitter=CARD_JITTER, rng=rng)
     area_tap = None
     for attempt in range(MAX_AREA_TAPS + 1):

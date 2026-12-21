@@ -37,7 +37,7 @@ class SearchOpponentTest(unittest.TestCase):
                                       max_skips=limit, on_skip=self.skips.append)
 
     def test_missing_required_resource_skips_on_first_read(self):
-        result = self.search(preview(200, None), {'state': 'SEARCHING'}, preview(200), preview(200))
+        result = self.search(preview(200, None), {'state': 'SEARCHING'}, preview(200))
         self.assertEqual(result['status'], 'DEPLOYED')
         self.assertEqual(self.skips, [1])
         self.assertEqual(self.device.tap.call_args_list[3:], [call(1490, 656, jitter=search.BUTTON_JITTER)])
@@ -50,18 +50,27 @@ class SearchOpponentTest(unittest.TestCase):
         self.assertEqual(self.device.tap.call_count, 3)
         self.deploy.assert_not_called()
 
-    def test_unstable_reads_skip_instead_of_deploying(self):
-        result = self.search(preview(200), preview(201), preview(202), {'state': 'IN_BATTLE'})
-        self.assertEqual(result['status'], 'IN_BATTLE')
-        self.assertEqual(self.skips, [1])
-        self.deploy.assert_not_called()
+    def test_first_preview_is_actionable_after_transient_battle_detection(self):
+        result = self.search(preview(10), {'state': 'IN_BATTLE'}, preview(20), preview(200))
+        self.assertEqual(result['status'], 'DEPLOYED')
+        self.assertEqual(self.skips, [1, 2])
+        self.assertEqual(self.device.screenshot.call_count, 7)
+        self.deploy.assert_called_once()
+
+    def test_already_in_preview_uses_current_frame(self):
+        self.inspect.side_effect = [preview(200)]
+        result = search.search_opponent(self.device, {'gold': 100}, {})
+        self.assertEqual(result['status'], 'DEPLOYED')
+        self.device.screenshot.assert_called_once()
+        self.device.tap.assert_not_called()
 
     def test_retry_unchanged_preview_after_delay(self):
-        self.search(preview(10), preview(10), *[preview(10) for _ in range(7)], {'state': 'IN_BATTLE'})
+        self.search(*[preview(10) for _ in range(9)], {'state': 'HOME'})
         self.assertEqual(self.skips, [1, 2])
         self.deploy.assert_not_called()
 
-    def test_no_blind_tap_after_preview_ends(self):
-        self.search(preview(200), {'state': 'IN_BATTLE'})
+    def test_no_blind_tap_or_deadline_reset_while_preview_is_missing(self):
+        result = self.search(*[{'state': 'IN_BATTLE'}] * 140)
+        self.assertEqual(result, {'status': 'TIMEOUT', 'phase': 'PREVIEW'})
         self.assertEqual(self.device.tap.call_count, 3)
         self.deploy.assert_not_called()

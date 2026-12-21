@@ -21,7 +21,6 @@ logger = logging.getLogger(__name__)
 RESOURCES = ('gold', 'elixir', 'dark_elixir')
 MAX_ABORT_RETRIES = 3
 NEXT_RETRY_DELAY = 3.0
-MAX_LOOT_READS = 3
 ATTACK_JITTER = (18, 14)
 BUTTON_JITTER = (24, 12)
 END_JITTER = (18, 10)
@@ -116,33 +115,29 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
         ('PREVIEW', 'OPPONENT_PREVIEW', None, None, 60),
     )
     while True:
-        skipped = candidate = None
+        skipped = None
         last_skip_at = 0.0
-        loot_reads = 0
         restart = False
         for phase, expected, target, target_jitter, timeout in steps:
-            if candidate is not None and phase != 'PREVIEW':
-                continue
             deadline = time.monotonic() + timeout
             while time.monotonic() < deadline:
                 frame = device.screenshot()
                 if frame is None or frame.shape != (900, 1600, 3):
                     return dict(status='UNSUPPORTED_SIZE', phase=phase)
-                observation = inspect_opponent(frame, include_loot=True, previous=candidate)
+                observation = inspect_opponent(frame, include_loot=True)
                 state = observation['state']
                 if state == 'OPPONENT_PREVIEW':
+                    if phase != 'PREVIEW':
+                        phase, expected, target, target_jitter, timeout = steps[-1]
+                        deadline = time.monotonic() + timeout
                     multiplier = Decimal(str(observation['multiplier']))
                     observation['minimums'] = {
                         key: math.ceil(value * multiplier) for key, value in minimums.items()
                     }
-                if state == 'OPPONENT_PREVIEW' and phase != 'PREVIEW':
-                    if record:
-                        record('PREVIEW', observation, frame)
-                    candidate = observation
-                    break
                 if record:
                     record(phase, observation, frame)
-                if state == 'IN_BATTLE':
+                # The red end button also appears while the next opponent loads.
+                if state == 'IN_BATTLE' and phase != 'PREVIEW':
                     return dict(status='IN_BATTLE', phase=phase)
                 if state == 'HOME' and phase in ('CONFIRM', 'PREVIEW'):
                     return dict(status='RETURNED_HOME', phase=phase)
@@ -160,9 +155,6 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                     return dict(status='TIMEOUT', phase=phase)
                 if state == 'SEARCHING':
                     skipped = None
-                    loot_reads = 0
-                if state != 'OPPONENT_PREVIEW':
-                    candidate = None
                 if state == expected:
                     if target is None:
                         loot = observation.get('loot') or {}
@@ -173,27 +165,15 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             if handle_interrupt(device, frame, record=interrupt_record, counters=interrupt_counters) is not None:
                                 restart = True
                                 break
-                            candidate = None
                             sleep_jitter(0.45, 0.12)
                             continue
                         if unchanged and time.monotonic() - last_skip_at < NEXT_RETRY_DELAY:
-                            candidate = None
                             sleep_jitter(0.45, 0.12)
                             continue
-                        loot_reads += 1
-                        stable = candidate is not None and all(
-                            candidate['loot'].get(key) == loot.get(key) for key in minimums
-                        )
                         if unchanged:
                             logger.info('点击后资源未变化，重试换人')
                         elif missing:
                             logger.info('未读到所需资源 %s，跳过当前对手', ', '.join(missing))
-                        elif not stable and loot_reads < MAX_LOOT_READS:
-                            candidate = observation
-                            sleep_jitter(0.45, 0.12)
-                            continue
-                        elif not stable:
-                            logger.info('连续 %d 次资源读数不稳定，跳过当前对手', loot_reads)
                         elif all(loot[key] >= value for key, value in observation['minimums'].items()):
                             try:
                                 deploy_once(
@@ -213,12 +193,10 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                     logger.info('未检测到可部署区域，存在搜索按钮，继续搜索下一个')
                                     device.tap(*after['next_button'], jitter=BUTTON_JITTER)
                                     last_skip_at = time.monotonic()
-                                    loot_reads = 0
                                     skip_count += 1
                                     if on_skip:
                                         on_skip(skip_count)
                                     skipped = after.get('loot') or loot
-                                    candidate = None
                                     deadline = time.monotonic() + timeout
                                     sleep_jitter(0.45, 0.12)
                                     continue
@@ -262,12 +240,10 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             return dict(status='LIMIT', phase='PREVIEW', loot=loot, skip_count=skip_count)
                         device.tap(*observation['next_button'], jitter=BUTTON_JITTER)
                         last_skip_at = time.monotonic()
-                        loot_reads = 0
                         skip_count += 1
                         if on_skip:
                             on_skip(skip_count)
                         skipped = loot
-                        candidate = None
                         deadline = time.monotonic() + timeout
                         sleep_jitter(0.45, 0.12)
                         continue
