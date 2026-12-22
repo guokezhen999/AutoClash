@@ -1456,6 +1456,72 @@ body:has(.config-details[open]) { overflow: hidden }
 .details-switches dd { color: var(--muted); font-weight: 550 }
 .details-switches .is-on dd { color: var(--accent) }
 
+.advanced-search-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface-subtle);
+}
+.advanced-search-bar.is-on {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+}
+.advanced-search-info {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+.advanced-search-summary {
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+.advanced-search-bar.is-on .advanced-search-summary { color: var(--accent) }
+.advanced-search-bar .row-edit-btn { flex: none }
+.advanced-search-dialog { width: min(540px, 92vw) }
+.advanced-search-dialog .drawer-foot { justify-content: flex-end }
+.adv-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-subtle);
+}
+.adv-line.is-on {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+}
+.adv-line.is-inactive .adv-expr { opacity: 0.55 }
+.adv-expr {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ink);
+}
+.adv-op {
+    color: var(--muted);
+    font-weight: 400;
+}
+.adv-num {
+    width: 124px;
+    padding: 5px 8px;
+    font-size: 13.5px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    background: var(--surface);
+}
+.adv-num-sm { width: 98px }
+.adv-num-md { width: 100px }
+
 .accounts-dialog { width: min(680px, calc(100vw - 32px)); }
 .accounts-dialog .dialog-body {
     max-height: min(60vh, 480px);

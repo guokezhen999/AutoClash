@@ -1,6 +1,8 @@
+import {openAdvancedSearchDialog} from './advanced_search_dialog.js';
 import {checkbox, element} from './api.js';
 import {
-    ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS, getField, getMagicItemCatalog,
+    ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS,
+    advancedSearchSummary, getField, getMagicItemCatalog, hasConfiguredAdvancedRules, normalizeAdvancedSearch,
 } from './state.js';
 
 export function settingsValues(account) {
@@ -16,12 +18,13 @@ export function settingsValues(account) {
     return {
         switches,
         numbers,
+        advanced_search: normalizeAdvancedSearch(account.home.advanced_search),
         sell_items: [...(account.sell_items || [])],
         buy_items: [...(account.buy_items || [])],
     };
 }
 
-export function renderSettings(container, draft, locked, {onSwitch, onNumber, onItems, batch = false}) {
+export function renderSettings(container, draft, locked, {onSwitch, onNumber, onItems, onAdvanced, batch = false}) {
     const {switches, numbers} = draft;
     const catalog = getMagicItemCatalog();
 
@@ -112,12 +115,76 @@ export function renderSettings(container, draft, locked, {onSwitch, onNumber, on
     const capital = section('都城设置');
     capital.append(numberField('capital_donate_threshold'));
 
+    let currentAdvanced = normalizeAdvancedSearch(draft.advanced_search);
+    const advBar = element('div', null, 'advanced-search-bar');
+    const advLeft = element('div', null, 'advanced-search-info');
+    const advToggleRow = element('label');
+    const advSummary = element('span', '', 'advanced-search-summary');
+    const advBtn = element('button', '设置', 'row-edit-btn');
+    advBtn.type = 'button';
+    advBtn.disabled = locked;
+    advBtn.setAttribute('aria-haspopup', 'dialog');
+
+    const advCheckbox = checkbox('启用高级条件', currentAdvanced.enabled, value => {
+        if (!value) {
+            const next = {...currentAdvanced, enabled: false};
+            syncAdvancedBar(next);
+            onAdvanced?.(next);
+            return;
+        }
+        if (hasConfiguredAdvancedRules(currentAdvanced)) {
+            const next = {...currentAdvanced, enabled: true};
+            syncAdvancedBar(next);
+            onAdvanced?.(next);
+            return;
+        }
+        openAdvancedSearchDialog({
+            value: currentAdvanced,
+            locked,
+            forceEnable: true,
+            submitLabel: batch ? '确定' : '保存',
+            onSave: next => {
+                syncAdvancedBar(next);
+                onAdvanced?.(next);
+            },
+            onCancel: () => {
+                advCheckbox.checked = false;
+            },
+        });
+    });
+    advCheckbox.disabled = locked;
+
+    function syncAdvancedBar(value) {
+        currentAdvanced = normalizeAdvancedSearch(value);
+        advCheckbox.checked = currentAdvanced.enabled;
+        advSummary.textContent = advancedSearchSummary(currentAdvanced);
+        advBar.classList.toggle('is-on', currentAdvanced.enabled);
+    }
+
+    advBtn.onclick = () => {
+        openAdvancedSearchDialog({
+            value: currentAdvanced,
+            locked,
+            submitLabel: batch ? '确定' : '保存',
+            onSave: next => {
+                syncAdvancedBar(next);
+                onAdvanced?.(next);
+            },
+        });
+    };
+
+    advToggleRow.append(advCheckbox, '启用高级条件');
+    advLeft.append(advToggleRow, advSummary);
+    advBar.append(advLeft, advBtn);
+    syncAdvancedBar(currentAdvanced);
+
     const home = section('家乡进攻设置');
     const options = element('div', null, 'home-options');
     for (const {key, label} of HOME_SWITCH_DEFS) options.append(toggle(key, label));
     home.append(
         fields(['battles', 'max_skips', 'skip_storage_ratio']),
         fields(RESOURCES),
+        advBar,
         fields(['wall_threshold', 'wall_spend_percent']),
         options,
     );

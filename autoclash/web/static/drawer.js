@@ -16,7 +16,7 @@ export function initDrawer(onClose) {
     byId('drawer-close').onclick = requestClose;
     window.addEventListener('keydown', event => {
         if (event.key !== 'Escape' || byId('drawer').hidden) return;
-        if (!byId('lightbox').hidden || byId('device-dialog').open) return;
+        if (!byId('lightbox').hidden || document.querySelector('dialog[open]')) return;
         requestClose();
     });
 }

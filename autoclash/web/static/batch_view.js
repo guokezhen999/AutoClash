@@ -2,7 +2,9 @@ import {byId, checkbox, element} from './api.js';
 import {accountLabel, accountName} from './account_names.js';
 import {setDrawerHeader, showDrawer} from './drawer.js';
 import {renderSettings, settingsValues} from './settings_form.js';
-import {ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS} from './state.js';
+import {
+    ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, advancedSearchIssue, normalizeAdvancedSearch,
+} from './state.js';
 
 let draft = null;
 let copySourceId = null;
@@ -38,6 +40,9 @@ function buildPayload() {
         }
         target[key] = parsed;
     }
+    const advError = advancedSearchIssue(draft.advanced_search);
+    if (advError) return {error: advError};
+    home.advanced_search = normalizeAdvancedSearch(draft.advanced_search);
     return {changes};
 }
 
@@ -138,6 +143,10 @@ export function renderBatchDrawer(accounts, context) {
         },
         onItems: (key, items) => {
             draft[key] = items;
+            updatePreview();
+        },
+        onAdvanced: next => {
+            draft.advanced_search = normalizeAdvancedSearch(next);
             updatePreview();
         },
     });

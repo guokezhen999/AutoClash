@@ -1,6 +1,9 @@
 import {byId, checkbox, element} from './api.js';
 import {accountName, accountSubtitle} from './account_names.js';
-import {HOME_SWITCH_DEFS, NUMBERS, RESOURCES, TASKS, accountIssue, buildToggleOps, getField, magicItemSummary} from './state.js';
+import {
+    HOME_SWITCH_DEFS, NUMBERS, RESOURCES, TASKS,
+    accountIssue, advancedSearchSummary, buildToggleOps, getField, hasActiveAdvancedSearch, magicItemSummary,
+} from './state.js';
 
 const COLUMN_KEYS = ['selected', ...Object.keys(TASKS)];
 
@@ -83,6 +86,13 @@ function openDetails(account) {
     byId('details-resources').replaceChildren(...RESOURCES.map(key =>
         detailValue(NUMBERS[key].label, home[key]?.toLocaleString('zh-CN') ?? '不限', key)
     ));
+    byId('details-advanced').replaceChildren(
+        detailValue(
+            '高级搜索条件',
+            advancedSearchSummary(home.advanced_search, {forDetails: true}),
+            hasActiveAdvancedSearch(home.advanced_search) ? 'is-on' : '',
+        ),
+    );
 
     byId('details-edit').onclick = () => {
         dialog.close();

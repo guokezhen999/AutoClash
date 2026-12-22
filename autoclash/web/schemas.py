@@ -1,4 +1,4 @@
-from typing import Annotated, Optional
+from typing import Annotated, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -8,10 +8,41 @@ from autoclash.vision.magic_item_catalog import normalize_buy_items, normalize_s
 Count = Annotated[int, Field(ge=0, le=2**31 - 1)]
 Positive = Annotated[Count, Field(gt=0)]
 Percent = Annotated[int, Field(ge=1, le=100)]
+NonNegFactor = Annotated[Union[int, float], Field(ge=0, le=2**31 - 1, allow_inf_nan=False)]
 
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
+
+
+class WeightedCondition(StrictModel):
+    enabled: bool = False
+    dark_weight: Optional[NonNegFactor] = None
+    threshold: Optional[Count] = None
+
+    @model_validator(mode='after')
+    def check_complete(self):
+        if self.enabled and (self.dark_weight is None or self.threshold is None):
+            raise ValueError('启用条件 1 时请填写黑油系数 k 和总资源阈值')
+        return self
+
+
+class ComboCondition(StrictModel):
+    enabled: bool = False
+    gold_elixir_threshold: Optional[Count] = None
+    dark_elixir_threshold: Optional[Count] = None
+
+    @model_validator(mode='after')
+    def check_complete(self):
+        if self.enabled and (self.gold_elixir_threshold is None or self.dark_elixir_threshold is None):
+            raise ValueError('启用条件 2 时请填写金+水阈值和黑油阈值')
+        return self
+
+
+class AdvancedSearch(StrictModel):
+    enabled: bool = False
+    weighted: WeightedCondition = Field(default_factory=WeightedCondition)
+    combo: ComboCondition = Field(default_factory=ComboCondition)
 
 
 class Home(StrictModel):
@@ -21,6 +52,7 @@ class Home(StrictModel):
     gold: Optional[Count] = None
     elixir: Optional[Count] = None
     dark_elixir: Optional[Count] = None
+    advanced_search: AdvancedSearch = Field(default_factory=AdvancedSearch)
     wall_threshold: Optional[Percent] = None
     wall_spend_percent: Percent = 20
     event_rewards: bool = False
@@ -52,7 +84,10 @@ class Changes(StrictModel):
 
     @model_validator(mode='after')
     def check_fields(self):
-        if not (self.model_fields_set - {'home'} or self.home.model_fields_set):
+        home_fields = set(self.home.model_fields_set)
+        adv_set = 'advanced_search' in home_fields and bool(self.home.advanced_search.model_fields_set)
+        other_home_fields = home_fields - {'advanced_search'}
+        if not (self.model_fields_set - {'home'} or other_home_fields or adv_set):
             raise ValueError('请选择要修改的字段')
         return self
 

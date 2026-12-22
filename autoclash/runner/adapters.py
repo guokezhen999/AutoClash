@@ -3,7 +3,7 @@ import time
 from functools import lru_cache
 
 from autoclash.device.jitter import sleep_jitter
-from autoclash.runner.queue import RESOURCES, TASKS
+from autoclash.runner.queue import RESOURCES, TASKS, has_active_advanced_search, normalize_advanced_search
 from autoclash.vision.battle import load_templates
 from autoclash.vision.home import read_home_resources, resources_exceed_ratio
 from autoclash.vision.magic_item_catalog import ITEM_LABELS
@@ -103,6 +103,7 @@ def _format_resources(resources):
 def _home(device, settings, report, *, account_name=None, capture=None,
           skip_storage_ratio=None, stats=None, deadline=None):
     minimums = {key: settings[key] for key in RESOURCES if settings[key] is not None}
+    advanced_search = normalize_advanced_search(settings.get('advanced_search'))
     restart = bool(settings.get('restart_after_deploy'))
     total = 1 if restart else settings['battles']
     maximum = settings['max_skips']
@@ -145,7 +146,8 @@ def _home(device, settings, report, *, account_name=None, capture=None,
                                  event_rewards=settings['event_rewards'], on_skip=skipped,
                                  donate_reinforcements=settings.get('donate_reinforcements', False),
                                  request_reinforcements=settings.get('request_reinforcements', True),
-                                 restart_after_deploy=restart)
+                                 restart_after_deploy=restart,
+                                 advanced_search=advanced_search)
         if result['status'] == 'LIMIT':
             return 'limit', f'换人达到上限，已回营，本轮完成 {number - 1}/{total} 场', progress
         if result['status'] != 'DEPLOYED':
@@ -399,7 +401,8 @@ def execute_donate(device, queue, emit, capture=None, *, account_directory=None,
                     donate_reinforcements=False,
                     request_reinforcements=False,
                 )
-                if all(home_settings[key] is None for key in RESOURCES):
+                if (all(home_settings[key] is None for key in RESOURCES)
+                        and not has_active_advanced_search(home_settings.get('advanced_search'))):
                     home_settings['elixir'] = 0
                 effective_skip_ratio = account.get('skip_storage_ratio')
                 if effective_skip_ratio is not None and threshold is not None:

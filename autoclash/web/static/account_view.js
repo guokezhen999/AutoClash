@@ -35,6 +35,7 @@ function renderDetail(account, locked) {
             save(ACCOUNT_THRESHOLDS.includes(key) ? change : {home: change});
         },
         onItems: (key, items) => save({[key]: items}),
+        onAdvanced: next => save({home: {advanced_search: next}}),
     });
 
     const copy = element('button', '复制到批量编辑', 'plain copy-settings');

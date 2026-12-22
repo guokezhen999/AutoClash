@@ -115,6 +115,84 @@ export function buildToggleOps(targets, key, mode) {
     return [];
 }
 
+function cleanNonNegNumber(value, allowFloat = false) {
+    if (value == null || typeof value === 'boolean' || value === '') return null;
+    const num = Number(value);
+    if (!Number.isFinite(num) || num < 0 || num > MAX_INT) return null;
+    if (!allowFloat && !Number.isInteger(num)) return null;
+    return num;
+}
+
+export function normalizeAdvancedSearch(raw) {
+    const data = raw && typeof raw === 'object' ? raw : {};
+    const weighted = data.weighted && typeof data.weighted === 'object' ? data.weighted : {};
+    const combo = data.combo && typeof data.combo === 'object' ? data.combo : {};
+    return {
+        enabled: Boolean(data.enabled),
+        weighted: {
+            enabled: Boolean(weighted.enabled),
+            dark_weight: cleanNonNegNumber(weighted.dark_weight, true),
+            threshold: cleanNonNegNumber(weighted.threshold, false),
+        },
+        combo: {
+            enabled: Boolean(combo.enabled),
+            gold_elixir_threshold: cleanNonNegNumber(combo.gold_elixir_threshold, false),
+            dark_elixir_threshold: cleanNonNegNumber(combo.dark_elixir_threshold, false),
+        },
+    };
+}
+
+export function hasConfiguredAdvancedRules(raw) {
+    const adv = normalizeAdvancedSearch(raw);
+    const weightedOk = adv.weighted.enabled && adv.weighted.dark_weight != null && adv.weighted.threshold != null;
+    const comboOk = adv.combo.enabled && adv.combo.gold_elixir_threshold != null && adv.combo.dark_elixir_threshold != null;
+    return weightedOk || comboOk;
+}
+
+export function hasActiveAdvancedSearch(raw) {
+    const adv = normalizeAdvancedSearch(raw);
+    return adv.enabled && hasConfiguredAdvancedRules(adv);
+}
+
+export function advancedSearchIssue(raw) {
+    const adv = normalizeAdvancedSearch(raw);
+    if (!adv.enabled) return '';
+    if (adv.weighted.enabled && (adv.weighted.dark_weight == null || adv.weighted.threshold == null)) {
+        return '高级条件 1 参数不完整';
+    }
+    if (adv.combo.enabled && (adv.combo.gold_elixir_threshold == null || adv.combo.dark_elixir_threshold == null)) {
+        return '高级条件 2 参数不完整';
+    }
+    if (!adv.weighted.enabled && !adv.combo.enabled) {
+        return '已启用高级条件，请至少勾选并填写一项高级条件';
+    }
+    return '';
+}
+
+export function formatAdvancedRules(raw) {
+    const adv = normalizeAdvancedSearch(raw);
+    const rules = [];
+    if (adv.weighted.enabled && adv.weighted.dark_weight != null && adv.weighted.threshold != null) {
+        rules.push(`金+水+黑×${adv.weighted.dark_weight} > ${adv.weighted.threshold.toLocaleString('zh-CN')}`);
+    }
+    if (adv.combo.enabled && adv.combo.gold_elixir_threshold != null && adv.combo.dark_elixir_threshold != null) {
+        const ge = adv.combo.gold_elixir_threshold.toLocaleString('zh-CN');
+        const de = adv.combo.dark_elixir_threshold.toLocaleString('zh-CN');
+        rules.push(`金+水 > ${ge} 且 黑 > ${de}`);
+    }
+    return rules;
+}
+
+export function advancedSearchSummary(raw, {forDetails = false} = {}) {
+    const adv = normalizeAdvancedSearch(raw);
+    const rules = formatAdvancedRules(adv);
+    if (adv.enabled) {
+        return rules.length ? rules.join('；') : '已启用（未配置规则）';
+    }
+    if (forDetails) return '关闭';
+    return rules.length ? `未启用（已配置 ${rules.length} 项）` : '未配置';
+}
+
 export function accountIssue(account) {
     const home = account.home;
     if (account.selected && !account.sell && !account.buy && !account.capital && !home.enabled) {
@@ -126,8 +204,12 @@ export function accountIssue(account) {
     if (account.buy && !(account.buy_items?.length)) {
         return '已开启购买，请至少选择一种要购买的魔法物品';
     }
-    if (home.enabled && RESOURCES.every(key => home[key] == null)) {
-        return '已开启家乡进攻，请至少填写一项资源门槛';
+    if (home.enabled) {
+        const advError = advancedSearchIssue(home.advanced_search);
+        if (advError) return advError;
+        if (RESOURCES.every(key => home[key] == null) && !hasActiveAdvancedSearch(home.advanced_search)) {
+            return '已开启家乡进攻，请至少填写一项资源门槛或启用高级条件';
+        }
     }
     return '';
 }

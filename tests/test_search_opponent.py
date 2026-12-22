@@ -74,3 +74,171 @@ class SearchOpponentTest(unittest.TestCase):
         self.assertEqual(result, {'status': 'TIMEOUT', 'phase': 'PREVIEW'})
         self.assertEqual(self.device.tap.call_count, 3)
         self.deploy.assert_not_called()
+
+    def _preview_full(self, gold, elixir, dark, multiplier=1):
+        return dict(state='OPPONENT_PREVIEW', next_button=(1490, 656), multiplier=multiplier,
+                    loot=dict(gold=gold, elixir=elixir, dark_elixir=dark))
+
+    def test_weighted_rule_deploys_above_threshold_and_skips_equal(self):
+        adv = {
+            'enabled': True,
+            'weighted': {'enabled': True, 'dark_weight': 10.5, 'threshold': 1000},
+            'combo': {'enabled': False},
+        }
+        # 500 + 395 + 10 * 10.5 = 1000 (equal -> skip), next 501 + 395 + 10 * 10.5 = 1001 (deploy)
+        self.inspect.side_effect = [
+            self._preview_full(500, 395, 10),
+            {'state': 'SEARCHING'},
+            self._preview_full(501, 395, 10),
+        ]
+        result = search.search_opponent(self.device, {}, {}, max_skips=5, on_skip=self.skips.append,
+                                        advanced_search=adv)
+        self.assertEqual(result['status'], 'DEPLOYED')
+        self.assertEqual(self.skips, [1])
+        self.deploy.assert_called_once()
+
+    def test_weighted_rule_zero_k_ignores_missing_dark_elixir(self):
+        adv = {
+            'enabled': True,
+            'weighted': {'enabled': True, 'dark_weight': 0, 'threshold': 500},
+            'combo': {'enabled': False},
+        }
+        self.inspect.side_effect = [self._preview_full(300, 201, None)]
+        result = search.search_opponent(self.device, {}, {}, advanced_search=adv)
+        self.assertEqual(result['status'], 'DEPLOYED')
+        self.deploy.assert_called_once()
+
+    def test_weighted_rule_positive_k_deploys_when_gold_plus_elixir_exceeds_even_without_dark(self):
+        adv = {
+            'enabled': True,
+            'weighted': {'enabled': True, 'dark_weight': 10, 'threshold': 500},
+            'combo': {'enabled': False},
+        }
+        self.inspect.side_effect = [self._preview_full(300, 201, None)]
+        result = search.search_opponent(self.device, {}, {}, advanced_search=adv)
+        self.assertEqual(result['status'], 'DEPLOYED')
+        self.deploy.assert_called_once()
+
+    def test_weighted_rule_scales_threshold_only_not_k(self):
+        adv = {
+            'enabled': True,
+            'weighted': {'enabled': True, 'dark_weight': 10, 'threshold': 1000},
+            'combo': {'enabled': False},
+        }
+        # multiplier=2 => threshold becomes 2000, k stays 10.
+        # 500 + 500 + 100 * 10 = 2000 -> skip; 501 + 500 + 100 * 10 = 2001 -> deploy
+        self.inspect.side_effect = [
+            self._preview_full(500, 500, 100, multiplier=2),
+            {'state': 'SEARCHING'},
+            self._preview_full(501, 500, 100, multiplier=2),
+        ]
+        result = search.search_opponent(self.device, {}, {}, max_skips=5, on_skip=self.skips.append,
+                                        advanced_search=adv)
+        self.assertEqual(result['status'], 'DEPLOYED')
+        self.assertEqual(self.skips, [1])
+
+    def test_combo_rule_strict_bounds_and_missing_dark_skips(self):
+        adv = {
+            'enabled': True,
+            'weighted': {'enabled': False},
+            'combo': {'enabled': True, 'gold_elixir_threshold': 1000, 'dark_elixir_threshold': 50},
+        }
+        self.inspect.side_effect = [
+            self._preview_full(1000, 100, None),   # missing dark -> skip
+            {'state': 'SEARCHING'},
+            self._preview_full(500, 500, 60),      # gold+elixir == 1000 -> skip
+            {'state': 'SEARCHING'},
+            self._preview_full(600, 500, 50),      # dark == 50 -> skip
+            {'state': 'SEARCHING'},
+            self._preview_full(600, 401, 51),      # passes -> deploy
+        ]
+        result = search.search_opponent(self.device, {}, {}, max_skips=5, on_skip=self.skips.append,
+                                        advanced_search=adv)
+        self.assertEqual(result['status'], 'DEPLOYED')
+        self.assertEqual(self.skips, [1, 2, 3])
+
+    def test_combo_rule_scales_thresholds_with_multiplier(self):
+        adv = {
+            'enabled': True,
+            'weighted': {'enabled': False},
+            'combo': {'enabled': True, 'gold_elixir_threshold': 1000, 'dark_elixir_threshold': 50},
+        }
+        # multiplier=2 => ge > 2000, dark > 100
+        self.inspect.side_effect = [
+            self._preview_full(1000, 1000, 120, multiplier=2),
+            {'state': 'SEARCHING'},
+            self._preview_full(1000, 1001, 100, multiplier=2),
+            {'state': 'SEARCHING'},
+            self._preview_full(1000, 1001, 101, multiplier=2),
+        ]
+        result = search.search_opponent(self.device, {}, {}, max_skips=5, on_skip=self.skips.append,
+                                        advanced_search=adv)
+        self.assertEqual(result['status'], 'DEPLOYED')
+        self.assertEqual(self.skips, [1, 2])
+
+    def test_or_semantics_normal_passes_even_when_dark_missing_for_combo(self):
+        adv = {
+            'enabled': True,
+            'weighted': {'enabled': False},
+            'combo': {'enabled': True, 'gold_elixir_threshold': 999999, 'dark_elixir_threshold': 9999},
+        }
+        self.inspect.side_effect = [self._preview_full(200, 200, None)]
+        result = search.search_opponent(self.device, {'gold': 100, 'elixir': 100}, {},
+                                        advanced_search=adv)
+        self.assertEqual(result['status'], 'DEPLOYED')
+        self.deploy.assert_called_once()
+
+    def test_or_semantics_advanced_passes_when_normal_fails(self):
+        adv = {
+            'enabled': True,
+            'weighted': {'enabled': True, 'dark_weight': 100, 'threshold': 5000},
+            'combo': {'enabled': False},
+        }
+        self.inspect.side_effect = [self._preview_full(10, 10, 100)]
+        result = search.search_opponent(self.device, {'gold': 500000}, {}, advanced_search=adv)
+        self.assertEqual(result['status'], 'DEPLOYED')
+        self.deploy.assert_called_once()
+
+    def test_both_advanced_rules_enabled_either_passes(self):
+        adv = {
+            'enabled': True,
+            'weighted': {'enabled': True, 'dark_weight': 1, 'threshold': 999999},
+            'combo': {'enabled': True, 'gold_elixir_threshold': 500, 'dark_elixir_threshold': 10},
+        }
+        self.inspect.side_effect = [self._preview_full(300, 300, 11)]
+        result = search.search_opponent(self.device, {}, {}, advanced_search=adv)
+        self.assertEqual(result['status'], 'DEPLOYED')
+        self.deploy.assert_called_once()
+
+    def test_disabled_advanced_rules_are_ignored(self):
+        adv = {
+            'enabled': False,
+            'weighted': {'enabled': True, 'dark_weight': 100, 'threshold': 1},
+            'combo': {'enabled': True, 'gold_elixir_threshold': 1, 'dark_elixir_threshold': 1},
+        }
+        self.inspect.side_effect = [self._preview_full(10, 10, 10)]
+        result = search.search_opponent(self.device, {'gold': 500}, {}, max_skips=0, advanced_search=adv)
+        self.assertEqual(result['status'], 'LIMIT')
+        self.deploy.assert_not_called()
+
+    def test_invalid_advanced_search_raises(self):
+        with self.assertRaises(ValueError):
+            search.search_opponent(self.device, {}, {})
+        with self.assertRaises(ValueError):
+            search.search_opponent(self.device, {'gold': 100}, {}, advanced_search={'enabled': True})
+        with self.assertRaises(ValueError):
+            search.search_opponent(
+                self.device, {}, {},
+                advanced_search={
+                    'enabled': True,
+                    'weighted': {'enabled': True, 'dark_weight': True, 'threshold': 100},
+                },
+            )
+        with self.assertRaises(ValueError):
+            search.search_opponent(
+                self.device, {}, {},
+                advanced_search={
+                    'enabled': True,
+                    'combo': {'enabled': True, 'gold_elixir_threshold': 100, 'dark_elixir_threshold': None},
+                },
+            )

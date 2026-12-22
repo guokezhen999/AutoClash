@@ -141,7 +141,7 @@ function viewMeta() {
     const busyUi = loading || action || isDeviceBusyAction() || isAccountsDialogBusy();
     const unavailable = !online || busyUi || Boolean(fault);
     const locked = unavailable || device.busy;
-    const editLocked = unavailable || !hasAccounts;
+    const editLocked = busyUi || Boolean(fault) || !hasAccounts;
     const emptyMessage = loading
         ? '正在读取账号…'
         : device.busy
@@ -348,7 +348,9 @@ function controls() {
 
     let hint = '';
     if (!online) {
-        hint = discoveryError || (device.state === 'unauthorized' ? '请在设备上允许 USB 调试。' : '设备未连接，请检查 ADB 连接。');
+        hint = discoveryError || (device.state === 'unauthorized'
+            ? '请在设备上允许 USB 调试（当前仍可修改配置）。'
+            : '设备未连接，当前仍可修改配置，连接 ADB 后即可启动任务。');
     } else if (data.scan_state === 'partial') {
         hint = '账号列表可能不完整，仅显示本次成功识别的账号。';
     }

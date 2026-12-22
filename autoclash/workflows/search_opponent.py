@@ -98,11 +98,102 @@ def _abort_battle(device, *, record=None, event_rewards=False):
     raise ValueError('放弃战斗后未确认回到家乡')
 
 
+def _is_valid_non_neg_number(value, *, allow_float=False):
+    if value is None or isinstance(value, bool):
+        return False
+    if allow_float:
+        return isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+    return isinstance(value, int) and value >= 0
+
+
+def _prepare_advanced_search(advanced_search):
+    if not advanced_search or not advanced_search.get('enabled'):
+        return None
+    weighted = advanced_search.get('weighted') or {}
+    combo = advanced_search.get('combo') or {}
+    active = {}
+    if weighted.get('enabled'):
+        dark_weight = weighted.get('dark_weight')
+        threshold = weighted.get('threshold')
+        if not (_is_valid_non_neg_number(dark_weight, allow_float=True) and _is_valid_non_neg_number(threshold)):
+            raise ValueError('高级条件 1（金+水+黑×k > 阈值）参数无效')
+        active['weighted'] = {'dark_weight': dark_weight, 'threshold': threshold}
+    if combo.get('enabled'):
+        ge = combo.get('gold_elixir_threshold')
+        de = combo.get('dark_elixir_threshold')
+        if not (_is_valid_non_neg_number(ge) and _is_valid_non_neg_number(de)):
+            raise ValueError('高级条件 2（金+水 > 阈值1 且 黑 > 阈值2）参数无效')
+        active['combo'] = {'gold_elixir_threshold': ge, 'dark_elixir_threshold': de}
+    if not active:
+        raise ValueError('已启用高级条件，请至少启用一项高级规则')
+    return active
+
+
+def _scale_advanced_search(active_advanced, multiplier):
+    if not active_advanced:
+        return None
+    scaled = {}
+    if 'weighted' in active_advanced:
+        rule = active_advanced['weighted']
+        scaled['weighted'] = {
+            'dark_weight': rule['dark_weight'],
+            'threshold': math.ceil(Decimal(str(rule['threshold'])) * multiplier),
+        }
+    if 'combo' in active_advanced:
+        rule = active_advanced['combo']
+        scaled['combo'] = {
+            'gold_elixir_threshold': math.ceil(Decimal(str(rule['gold_elixir_threshold'])) * multiplier),
+            'dark_elixir_threshold': math.ceil(Decimal(str(rule['dark_elixir_threshold'])) * multiplier),
+        }
+    return scaled
+
+
+def _evaluate_loot(loot, scaled_minimums, scaled_advanced):
+    if scaled_minimums:
+        normal_missing = [key for key in scaled_minimums if loot.get(key) is None]
+        if not normal_missing and all(loot[key] >= value for key, value in scaled_minimums.items()):
+            return True, [], 'normal'
+    gold = loot.get('gold')
+    elixir = loot.get('elixir')
+    dark = loot.get('dark_elixir')
+    if scaled_advanced and 'weighted' in scaled_advanced:
+        rule = scaled_advanced['weighted']
+        k = Decimal(str(rule['dark_weight']))
+        threshold = Decimal(rule['threshold'])
+        if gold is not None and elixir is not None:
+            if k == 0:
+                if Decimal(gold) + Decimal(elixir) > threshold:
+                    return True, [], 'weighted'
+            elif dark is not None:
+                if Decimal(gold) + Decimal(elixir) + Decimal(dark) * k > threshold:
+                    return True, [], 'weighted'
+            elif Decimal(gold) + Decimal(elixir) > threshold:
+                return True, [], 'weighted'
+    if scaled_advanced and 'combo' in scaled_advanced:
+        rule = scaled_advanced['combo']
+        if gold is not None and elixir is not None and dark is not None:
+            if gold + elixir > rule['gold_elixir_threshold'] and dark > rule['dark_elixir_threshold']:
+                return True, [], 'combo'
+    needed = set(scaled_minimums.keys()) if scaled_minimums else set()
+    if scaled_advanced and 'weighted' in scaled_advanced:
+        needed.update(('gold', 'elixir'))
+        if Decimal(str(scaled_advanced['weighted']['dark_weight'])) > 0:
+            needed.add('dark_elixir')
+    if scaled_advanced and 'combo' in scaled_advanced:
+        needed.update(('gold', 'elixir', 'dark_elixir'))
+    missing = [key for key in RESOURCES if key in needed and loot.get(key) is None]
+    return False, missing, None
+
+
 def search_opponent(device, minimums, templates, *, record=None, event_rewards=False,
                     max_skips=None, on_skip=None, restart_after_deploy=False, request_reinforcements=True,
-                    donate_reinforcements=False):
-    if not minimums or any(key not in RESOURCES or value < 0 for key, value in minimums.items()):
+                    donate_reinforcements=False, advanced_search=None):
+    minimums = dict(minimums or {})
+    if any(key not in RESOURCES or isinstance(value, bool) or value < 0 for key, value in minimums.items()):
         raise ValueError('请指定至少一项非负资源门槛')
+    active_advanced = _prepare_advanced_search(advanced_search)
+    if not minimums and not active_advanced:
+        raise ValueError('请指定至少一项非负资源门槛或启用高级条件')
     if max_skips is not None and max_skips < 0:
         raise ValueError('最大换人次数不能为负数')
     skip_count = 0
@@ -134,6 +225,9 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                     observation['minimums'] = {
                         key: math.ceil(value * multiplier) for key, value in minimums.items()
                     }
+                    scaled_advanced = _scale_advanced_search(active_advanced, multiplier)
+                    if scaled_advanced:
+                        observation['advanced_conditions'] = scaled_advanced
                 if record:
                     record(phase, observation, frame)
                 # The red end button also appears while the next opponent loads.
@@ -159,8 +253,10 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                     if target is None:
                         loot = observation.get('loot') or {}
                         unchanged = loot == skipped
-                        missing = [key for key in minimums if loot.get(key) is None]
-                        if (unchanged or missing) and detect_disconnect(frame) is not None:
+                        matched, missing, matched_reason = _evaluate_loot(
+                            loot, observation['minimums'], observation.get('advanced_conditions'),
+                        )
+                        if (unchanged or (not matched and missing)) and detect_disconnect(frame) is not None:
                             interrupt_record = (lambda s, img: record(phase, s, img)) if record else None
                             if handle_interrupt(device, frame, record=interrupt_record, counters=interrupt_counters) is not None:
                                 restart = True
@@ -172,9 +268,11 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             continue
                         if unchanged:
                             logger.info('点击后资源未变化，重试换人')
-                        elif missing:
-                            logger.info('未读到所需资源 %s，跳过当前对手', ', '.join(missing))
-                        elif all(loot[key] >= value for key, value in observation['minimums'].items()):
+                        elif matched:
+                            if matched_reason == 'weighted':
+                                logger.info('满足高级条件 1（金+水+黑×k > 阈值），开始进攻')
+                            elif matched_reason == 'combo':
+                                logger.info('满足高级条件 2（金+水 > 阈值1 且 黑 > 阈值2），开始进攻')
                             try:
                                 deploy_once(
                                     device, frame, templates, record=record,
@@ -235,6 +333,8 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             except ValueError as error:
                                 return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(error))
                             return dict(status='DEPLOYED', phase='BATTLE', loot=loot)
+                        elif missing:
+                            logger.info('未读到所需资源 %s，跳过当前对手', ', '.join(missing))
                         if max_skips is not None and skip_count >= max_skips:
                             exit_preview(device)
                             return dict(status='LIMIT', phase='PREVIEW', loot=loot, skip_count=skip_count)
