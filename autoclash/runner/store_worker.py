@@ -5,7 +5,7 @@ import sys
 
 from playwright.sync_api import Error
 
-from autoclash.cli.store_accounts import extension_token, read_accounts, store_window
+from autoclash.cli.workflows.store_accounts import extension_token, read_accounts, store_window
 from autoclash.workflows.store_reward import claim_all, open_rewards, select_account, sign_in
 
 

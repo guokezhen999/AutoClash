@@ -115,8 +115,8 @@ Web 服务仍使用 `.venv/bin/python -m autoclash.cli.web` 启动。默认手�
 也可以单独运行商城命令。把示例中的邮箱换成实际邮箱，去掉 `--preview` 后会实际领取。
 
 ```bash
-.venv/bin/python -m autoclash.cli.store_accounts --manual --show-email
-.venv/bin/python -m autoclash.cli.store_reward 'name@example.com' --manual --preview
+.venv/bin/python -m autoclash.cli.workflows.store_accounts --manual --show-email
+.venv/bin/python -m autoclash.cli.workflows.store_reward 'name@example.com' --manual --preview
 ```
 
 ## 命令行工具（CLI）
@@ -145,11 +145,11 @@ export ANDROID_SERIAL=127.0.0.1:16384  # 也可在子命令前用 -s 指定
 ### 2. 检测与切换账号
 
 ```bash
-.venv/bin/python -m autoclash.cli.detect_accounts --image cache/switch_account
-.venv/bin/python -m autoclash.cli.detect_accounts -s "$ANDROID_SERIAL"
+.venv/bin/python -m autoclash.cli.workflows.detect_accounts --image cache/switch_account
+.venv/bin/python -m autoclash.cli.workflows.detect_accounts -s "$ANDROID_SERIAL"
 
-.venv/bin/python -m autoclash.cli.switch_account --image cache/switch_account MyHome36
-.venv/bin/python -m autoclash.cli.switch_account -s "$ANDROID_SERIAL" MyHome36
+.venv/bin/python -m autoclash.cli.workflows.switch_account --image cache/switch_account MyHome36
+.venv/bin/python -m autoclash.cli.workflows.switch_account -s "$ANDROID_SERIAL" MyHome36
 ```
 
 - 按左上角头像 → 设置 → 切换按钮打开 Supercell ID 列表，滚屏读取直至出现「登录 Supercell ID」。
@@ -160,23 +160,23 @@ export ANDROID_SERIAL=127.0.0.1:16384  # 也可在子命令前用 -s 指定
 
 ```bash
 # 离线单帧识别
-.venv/bin/python -m autoclash.cli.home --image cache/home_live.png
-.venv/bin/python -m autoclash.cli.opponent --image cache/search_menu.png
-.venv/bin/python -m autoclash.cli.battle --image cache/battle_reference.png
-.venv/bin/python -m autoclash.cli.reinforcement --image cache/pipeline/reinforce
-.venv/bin/python -m autoclash.cli.reinforcement --image cache/pipeline/require
-.venv/bin/python -m autoclash.cli.upgrade_wall --image cache/pipeline/upgrade_wall
+.venv/bin/python -m autoclash.cli.inspect.home --image cache/home_live.png
+.venv/bin/python -m autoclash.cli.inspect.opponent --image cache/search_menu.png
+.venv/bin/python -m autoclash.cli.workflows.battle --image cache/battle_reference.png
+.venv/bin/python -m autoclash.cli.workflows.reinforcement --image cache/pipeline/reinforce
+.venv/bin/python -m autoclash.cli.workflows.reinforcement --image cache/pipeline/require
+.venv/bin/python -m autoclash.cli.workflows.upgrade_wall --image cache/pipeline/upgrade_wall
 
 # 在家乡单独执行一次城墙升级，会消耗资源。省略 --execute 时只识别当前画面。
-.venv/bin/python -m autoclash.cli.upgrade_wall -s "$ANDROID_SERIAL" --execute --threshold 85 --spend 20
+.venv/bin/python -m autoclash.cli.workflows.upgrade_wall -s "$ANDROID_SERIAL" --execute --threshold 85 --spend 20
 
 # 战斗（默认只识别卡槽，加 --execute 才实际下兵）
-.venv/bin/python -m autoclash.cli.battle -s "$ANDROID_SERIAL" --execute
-.venv/bin/python -m autoclash.cli.battle -s "$ANDROID_SERIAL" --execute --event-rewards --restart-after-deploy
+.venv/bin/python -m autoclash.cli.workflows.battle -s "$ANDROID_SERIAL" --execute
+.venv/bin/python -m autoclash.cli.workflows.battle -s "$ANDROID_SERIAL" --execute --event-rewards --restart-after-deploy
 
 # 搜索并进攻（默认只读，加 --execute 且至少指定一项资源门槛才执行）
-.venv/bin/python -m autoclash.cli.search -s "$ANDROID_SERIAL" --gold 800000 --elixir 800000 --execute
-.venv/bin/python -m autoclash.cli.search -s "$ANDROID_SERIAL" --dark-elixir 8000 --restart-after-deploy --execute
+.venv/bin/python -m autoclash.cli.workflows.search -s "$ANDROID_SERIAL" --gold 800000 --elixir 800000 --execute
+.venv/bin/python -m autoclash.cli.workflows.search -s "$ANDROID_SERIAL" --dark-elixir 8000 --restart-after-deploy --execute
 ```
 
 - **下兵顺序**：先缩小视野并识别可部署区域，随机选定一侧，依次部署 `兵种 → 英雄（随机顺序） → 攻城机器`，随后从画面中心向外对禁放区施放可自动投放的法术（`图腾法术`、`克隆法术`、`狂暴法术`），最后按随机间隔释放英雄技能。
@@ -191,12 +191,12 @@ export ANDROID_SERIAL=127.0.0.1:16384  # 也可在子命令前用 -s 指定
 
 ```bash
 # 出售：依次卖光资源药水、时光钟楼药水、壁垒之戒
-.venv/bin/python -m autoclash.cli.sell_magic_item --image cache/sell_magic_items
-.venv/bin/python -m autoclash.cli.sell_magic_item -s "$ANDROID_SERIAL"
+.venv/bin/python -m autoclash.cli.workflows.sell_magic_item --image cache/sell_magic_items
+.venv/bin/python -m autoclash.cli.workflows.sell_magic_item -s "$ANDROID_SERIAL"
 
 # 购买：定位商人帐篷，用突袭奖章依次购买时光钟楼药水、资源药水、壁垒之戒
-.venv/bin/python -m autoclash.cli.buy_magic_item --image cache/buy_magic_items
-.venv/bin/python -m autoclash.cli.buy_magic_item -s "$ANDROID_SERIAL"
+.venv/bin/python -m autoclash.cli.workflows.buy_magic_item --image cache/buy_magic_items
+.venv/bin/python -m autoclash.cli.workflows.buy_magic_item -s "$ANDROID_SERIAL"
 ```
 
 两者均在详情/弹窗首次核对物品名称、数量或奖章单价后，复用坐标高速连续点击剩余次数；灰色不可用项自动跳过，完成后关闭面板返回家乡。
@@ -206,16 +206,16 @@ export ANDROID_SERIAL=127.0.0.1:16384  # 也可在子命令前用 -s 指定
 命令行仅输出当前账号的读数。要批量切号并保存到账号统计，请使用网页的「特殊功能」。
 
 ```bash
-.venv/bin/python -m autoclash.cli.cwl_medal --image cache/cwl_medal
-.venv/bin/python -m autoclash.cli.cwl_medal -s "$ANDROID_SERIAL"
+.venv/bin/python -m autoclash.cli.workflows.cwl_medal --image cache/cwl_medal
+.venv/bin/python -m autoclash.cli.workflows.cwl_medal -s "$ANDROID_SERIAL"
 ```
 
 ### 5. 都城突袭
 
 ```bash
-.venv/bin/python -m autoclash.cli.capital --image cache/capital_battle
-.venv/bin/python -m autoclash.cli.capital -s "$ANDROID_SERIAL"
-.venv/bin/python -m autoclash.cli.capital -s "$ANDROID_SERIAL" --execute
+.venv/bin/python -m autoclash.cli.workflows.capital --image cache/capital_battle
+.venv/bin/python -m autoclash.cli.workflows.capital -s "$ANDROID_SERIAL"
+.venv/bin/python -m autoclash.cli.workflows.capital -s "$ANDROID_SERIAL" --execute
 ```
 
 - 默认只读识别，`--execute` 支持从家乡、部落都城、「下次突袭」弹窗、都城结算页或突袭地图启动，单次运行最多连续消耗 6 次突袭机会。
@@ -225,12 +225,12 @@ export ANDROID_SERIAL=127.0.0.1:16384  # 也可在子命令前用 -s 指定
 
 ```bash
 # 掉线重连检测（加 --reload 确认后点击重载并等待回营）
-.venv/bin/python -m autoclash.cli.reconnect -s "$ANDROID_SERIAL"
-.venv/bin/python -m autoclash.cli.reconnect -s "$ANDROID_SERIAL" --reload
+.venv/bin/python -m autoclash.cli.workflows.reconnect -s "$ANDROID_SERIAL"
+.venv/bin/python -m autoclash.cli.workflows.reconnect -s "$ANDROID_SERIAL" --reload
 
 # 评分弹窗与敲宝箱（默认只读，加 --execute 执行点击）
-.venv/bin/python -m autoclash.cli.chest --image cache/chest
-.venv/bin/python -m autoclash.cli.chest -s "$ANDROID_SERIAL" --execute
+.venv/bin/python -m autoclash.cli.workflows.chest --image cache/chest
+.venv/bin/python -m autoclash.cli.workflows.chest -s "$ANDROID_SERIAL" --execute
 ```
 
 有次数槽的宝箱按剩余次数连点。彩虹宝箱（`CHEST_SINGLE_TAP`）通过中央宝石锁扣识别，只点一次箱体，等到奖励页出现「继续」再点击。开箱动画期间不会补点。
@@ -238,7 +238,7 @@ export ANDROID_SERIAL=127.0.0.1:16384  # 也可在子命令前用 -s 指定
 ### 7. 离线检查下兵区域
 
 ```bash
-.venv/bin/python -m autoclash.cli.deployment
+.venv/bin/python -m autoclash.cli.inspect.deployment
 ```
 
 默认读取 `cache/datasets/deployment/raw/` 下的 PNG，并在 `cache/datasets/deployment/results/` 生成叠加标注图与 `report.json`（可用 `--input`、`--output`、`--samples`、`--seed` 自定义）。
@@ -262,8 +262,8 @@ export ANDROID_SERIAL=127.0.0.1:16384  # 也可在子命令前用 -s 指定
 新增模板后建议先离线验证匹配位置、相似度与数量识别：
 
 ```bash
-.venv/bin/python -m autoclash.cli.battle --image cache/battle_reference.png
-.venv/bin/python -m autoclash.cli.capital --image cache/capital_battle
+.venv/bin/python -m autoclash.cli.workflows.battle --image cache/battle_reference.png
+.venv/bin/python -m autoclash.cli.workflows.capital --image cache/capital_battle
 ```
 
 ---

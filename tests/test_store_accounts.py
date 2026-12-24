@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from autoclash.cli.store_accounts import connection_page
+from autoclash.cli.workflows.store_accounts import connection_page
 
 
 class ConnectionPageTest(unittest.TestCase):

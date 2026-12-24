@@ -25,6 +25,10 @@
       "id": "destroy_gold_mine",
       "label": "摧毁金矿",
       "icon": "destroy_gold_mine.png",
+      "icons": [
+        "destroy_gold_mine.png",
+        "destroy_gold_mine_2.png"
+      ],
       "threshold": 0.82,
       "default": true
     },

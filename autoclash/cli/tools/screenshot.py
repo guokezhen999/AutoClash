@@ -1,3 +1,7 @@
+"""交互式选择或连接 ADB 设备，并按 Enter 键连续截屏保存到指定目录。
+.venv/bin/python -m autoclash.cli.tools.screenshot <输出目录> [-s <序列号或端口>]
+"""
+
 import argparse
 from datetime import datetime
 import os

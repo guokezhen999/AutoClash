@@ -13,6 +13,11 @@ from fastapi import HTTPException
 from fastapi.responses import FileResponse
 import numpy as np
 
+from autoclash.cli.tools.clan_games_crop import (
+    detect_board_layout,
+    parse_crop_items,
+    save_cropped_tasks,
+)
 from autoclash.runner.queue import build_queue
 from autoclash.vision.clan_games import detect_clan_games, parse_score_text
 from autoclash.vision.clan_games_catalog import (
@@ -29,7 +34,7 @@ from autoclash.web.store import Store
 from autoclash.workflows import clan_games as cg_workflow
 
 
-PIPELINE_DIR = Path(__file__).resolve().parents[1] / 'cache/pipeline/clan_competition'
+PIPELINE_DIR = Path(__file__).resolve().parents[1] / 'cache/pipeline/clan_games'
 
 
 class ClanGamesCatalogTests(unittest.TestCase):
@@ -70,8 +75,11 @@ class ClanGamesCatalogTests(unittest.TestCase):
         self.assertEqual(catalog['destroy_elixir_collector'].label, '拆除圣水收集器')
         for spec in catalog.values():
             self.assertTrue(spec.icon_path.is_file())
-            img = cv2.imread(str(spec.icon_path))
-            self.assertEqual(img.shape[:2], (100, 100))
+            for path in (spec.icon_paths or (spec.icon_path,)):
+                self.assertTrue(path.is_file())
+                img = cv2.imread(str(path))
+                self.assertEqual(img.shape[:2], (100, 100))
+        self.assertEqual(len(catalog['destroy_gold_mine'].icon_paths), 2)
         self.assertEqual(default_clan_games_tasks(), tuple(expected_ids))
 
     def test_extensible_catalog_supports_manifest_and_auto_discovery(self):
@@ -225,6 +233,24 @@ class ClanGamesVisionTests(unittest.TestCase):
                     'dark_elixir_challenge',
                     'winning_streak',
                     'destroy_elixir_collector',
+                ],
+            )
+
+        gold_variant_path = PIPELINE_DIR / '20261224_132206_078069.png'
+        if gold_variant_path.is_file():
+            board7 = detect_clan_games(cv2.imread(str(gold_variant_path)))
+            self.assertEqual(board7['state'], 'BOARD')
+            self.assertEqual(
+                [c['task_id'] for c in board7['cards']],
+                [
+                    None,
+                    'destroy_dark_elixir_drill',
+                    None,
+                    'destroy_elixir_collector',
+                    'destroy_gold_mine',
+                    None,
+                    'dark_elixir_challenge',
+                    None,
                 ],
             )
 
@@ -588,6 +614,81 @@ class ClanGamesStoreAndApiTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as ctx:
             asyncio.run(clan_games_task_icon('does_not_exist'))
         self.assertEqual(ctx.exception.status_code, 404)
+
+
+class ClanGamesCropCliTests(unittest.TestCase):
+    def test_parse_crop_items_formats(self):
+        self.assertEqual(
+            parse_crop_items(['2,4', '拆除圣水收集器']),
+            [{'row': 2, 'col': 4, 'id': None, 'label': '拆除圣水收集器'}],
+        )
+        self.assertEqual(
+            parse_crop_items(['(1,4)', '摧毁建筑'], explicit_id='destroy_buildings'),
+            [{'row': 1, 'col': 4, 'id': 'destroy_buildings', 'label': '摧毁建筑'}],
+        )
+        self.assertEqual(
+            parse_crop_items(['(1,3)摧毁暗黑重油钻井', '1,4=gold_hunter:金币猎手']),
+            [
+                {'row': 1, 'col': 3, 'id': None, 'label': '摧毁暗黑重油钻井'},
+                {'row': 1, 'col': 4, 'id': 'gold_hunter', 'label': '金币猎手'},
+            ],
+        )
+
+    @unittest.skipUnless(PIPELINE_DIR.is_dir(), 'Reference clan_games screenshots not present')
+    def test_crop_top_and_bottom_layouts_and_variant(self):
+        top_path = PIPELINE_DIR / '20261224_132619_125814.png'
+        bottom_path = PIPELINE_DIR / '20261224_132624_068377.png'
+        if not (top_path.is_file() and bottom_path.is_file()):
+            self.skipTest('Reference top/bottom layout screenshots not present')
+
+        top_img = cv2.imread(str(top_path))
+        bottom_img = cv2.imread(str(bottom_path))
+        self.assertEqual(detect_board_layout(top_img)[0], 'top')
+        self.assertEqual(detect_board_layout(bottom_img)[0], 'bottom')
+
+        tmp_root = Path('/tmp/autoclash_test_cg_crop_cli')
+        shutil.rmtree(tmp_root, ignore_errors=True)
+        try:
+            res1 = save_cropped_tasks(
+                top_path,
+                parse_crop_items(['1,1=destroy_mortar:摧毁迫击炮', '(2,4)拆除圣水收集器']),
+                root=tmp_root,
+            )
+            self.assertEqual([r['layout'] for r in res1], ['top', 'top'])
+            self.assertEqual([r['action'] for r in res1], ['created', 'created'])
+
+            res2 = save_cropped_tasks(
+                bottom_path,
+                parse_crop_items(['2,1', '摧毁金矿'], explicit_id='destroy_gold_mine'),
+                root=tmp_root,
+            )
+            self.assertEqual(res2[0]['layout'], 'bottom')
+            self.assertEqual(res2[0]['size'], [100, 100])
+
+            # Adding a second variant to an existing task by Chinese label
+            res3 = save_cropped_tasks(
+                bottom_path,
+                parse_crop_items(['2,3', '摧毁金矿']),
+                root=tmp_root,
+                variant=True,
+            )
+            self.assertEqual(res3[0]['action'], 'added_variant')
+            self.assertTrue(res3[0]['icon'].endswith('destroy_gold_mine_2.png'))
+
+            catalog = load_clan_games_catalog(tmp_root)
+            self.assertEqual(len(catalog), 3)
+            self.assertEqual(len(catalog['destroy_gold_mine'].icon_paths), 2)
+
+            # Verify cropped templates match cleanly on both top and bottom screenshots
+            det_top = detect_clan_games(top_img, catalog=catalog)
+            self.assertEqual(det_top['cards'][0]['task_id'], 'destroy_mortar')
+            self.assertEqual(det_top['cards'][7]['task_id'], '拆除圣水收集器')
+
+            det_bottom = detect_clan_games(bottom_img, catalog=catalog)
+            self.assertEqual(det_bottom['cards'][3]['task_id'], '拆除圣水收集器')
+            self.assertEqual(det_bottom['cards'][4]['task_id'], 'destroy_gold_mine')
+        finally:
+            shutil.rmtree(tmp_root, ignore_errors=True)
 
 
 if __name__ == '__main__':

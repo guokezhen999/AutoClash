@@ -1,3 +1,7 @@
+"""识别部落都城相关页面，并在指定 --execute 时自动执行都城突袭。
+.venv/bin/python -m autoclash.cli.workflows.capital -s <序列号> [--execute] | --image <路径>
+"""
+
 import argparse
 import logging
 from pathlib import Path
@@ -5,7 +9,13 @@ import random
 
 import cv2
 
-from autoclash.device.adb_device import BASE_SIZE, AdbDevice, normalize_frame, parse_resolution
+from autoclash.cli._common import (
+    RESOLUTION_HELP,
+    collect_image_paths,
+    configure_logging,
+    create_device,
+    load_frame,
+)
 from autoclash.vision.capital import (
     balloon, capital_army, capital_coins, capital_peak_entry, capital_state, districts,
     next_raid_close_point, raid_chances, raid_points, return_home_button, selected_percent,
@@ -54,33 +64,30 @@ def inspect_frame(frame):
 def main():
     parser = argparse.ArgumentParser(description='都城突袭，默认只读识别')
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument('-s', '--serial')
-    source.add_argument('--image', type=Path, help='离线识别截图或截图目录')
-    parser.add_argument('--resolution', help='设备分辨率，如 1600x900 或 2560x1440，留空自动识别')
+    source.add_argument('-s', '--serial', help='ADB 设备序列号')
+    source.add_argument('--image', type=Path, help='离线识别截图或 PNG 目录')
+    parser.add_argument('--resolution', help=RESOLUTION_HELP)
     parser.add_argument('--donate-threshold', type=int, default=DEFAULT_DONATE_THRESHOLD,
                         help=f'每次都城进攻前，都城币超过该阈值则先捐献（默认 {DEFAULT_DONATE_THRESHOLD}，设为 0 关闭）')
     parser.add_argument('--execute', action='store_true', help='执行突袭，结算回到地图后有剩余次数则继续进攻')
     args = parser.parse_args()
     if args.image and args.execute:
-        parser.error('离线识别不能指定 --execute')
+        parser.error('--image 只能用于只读识别')
     if args.donate_threshold < 0:
         parser.error('--donate-threshold 不能为负数')
     donate_threshold = args.donate_threshold or None
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
+    configure_logging()
     try:
         if args.image:
-            paths = sorted(args.image.glob('*.png')) if args.image.is_dir() else [args.image]
-            if not paths:
-                raise ValueError('目录内没有 PNG 截图')
-            for path in paths:
-                print(path.name, inspect_frame(normalize_frame(cv2.imread(str(path)))))
+            for path in collect_image_paths(args.image):
+                print(path.name, inspect_frame(load_frame(path)))
         else:
-            device = AdbDevice(args.serial, resolution=parse_resolution(args.resolution), logical_size=BASE_SIZE)
+            device = create_device(args.serial, resolution=args.resolution)
             if args.execute:
                 print(raid_once(device, donate_threshold=donate_threshold))
             else:
                 print(inspect_frame(device.screenshot()))
-    except (ValueError, RuntimeError) as error:
+    except (ValueError, RuntimeError, OSError, cv2.error) as error:
         logging.error('%s', error)
         return 1
     return 0

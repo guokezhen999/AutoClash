@@ -1,4 +1,6 @@
-"""Claim or preview one account's Supercell Store reward track."""
+"""切换到指定 Supercell 商城账号，并预览或领取「奖励之路」全部待领奖励。
+.venv/bin/python -m autoclash.cli.workflows.store_reward <昵称或邮箱> [--preview] [--manual] [--json]
+"""
 
 import argparse
 import json
@@ -6,7 +8,7 @@ import sys
 
 from playwright.sync_api import Error
 
-from autoclash.cli.store_accounts import extension_token, read_accounts, store_window
+from autoclash.cli.workflows.store_accounts import extension_token, read_accounts, store_window
 from autoclash.workflows.store_reward import claim_all, open_rewards, select_account, sign_in
 
 
@@ -58,4 +60,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    raise SystemExit(main())

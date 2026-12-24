@@ -18,6 +18,7 @@ class ClanGamesTaskSpec:
     label: str
     icon_name: str
     icon_path: Path
+    icon_paths: tuple[Path, ...] = ()
     threshold: float = DEFAULT_THRESHOLD
     default: bool = False
     order: int = 0
@@ -77,12 +78,29 @@ def load_clan_games_catalog(root: Path | None = None) -> dict[str, ClanGamesTask
                 continue
             task_id = str(entry.get('id') or '').strip()
             label = str(entry.get('label') or task_id).strip()
-            icon_name = str(entry.get('icon') or f'{task_id}.png').strip()
+            raw_icons = entry.get('icons')
+            icon_names: list[str] = []
+            primary_name = str(entry.get('icon') or '').strip()
+            if primary_name:
+                icon_names.append(primary_name)
+            if isinstance(raw_icons, list):
+                for item in raw_icons:
+                    name = str(item or '').strip()
+                    if name and name not in icon_names:
+                        icon_names.append(name)
+            if not icon_names and task_id:
+                icon_names.append(f'{task_id}.png')
             if not task_id or task_id in specs:
                 continue
-            icon_path = _resolve_icon_path(tasks_dir, icon_name)
-            if icon_path is None:
+            resolved: list[tuple[str, Path]] = []
+            for name in icon_names:
+                path = _resolve_icon_path(tasks_dir, name)
+                if path is not None:
+                    resolved.append((name, path))
+            if not resolved:
                 continue
+            icon_name, icon_path = resolved[0]
+            icon_paths = tuple(path for _, path in resolved)
             threshold = float(entry.get('threshold', DEFAULT_THRESHOLD))
             aliases = tuple(
                 str(alias).strip()
@@ -95,12 +113,14 @@ def load_clan_games_catalog(root: Path | None = None) -> dict[str, ClanGamesTask
                 label=label,
                 icon_name=icon_name,
                 icon_path=icon_path,
+                icon_paths=icon_paths,
                 threshold=threshold,
                 default=bool(entry.get('default', False)),
                 order=int(entry.get('order', order)),
                 ocr_aliases=aliases,
             )
-            used_icons.add(icon_name)
+            for name, _ in resolved:
+                used_icons.add(name)
 
     if tasks_dir.is_dir():
         for png in sorted(tasks_dir.glob('*.png')):
@@ -110,11 +130,13 @@ def load_clan_games_catalog(root: Path | None = None) -> dict[str, ClanGamesTask
             if not task_id or task_id in specs:
                 continue
             order += 10
+            resolved_path = png.resolve()
             specs[task_id] = ClanGamesTaskSpec(
                 id=task_id,
                 label=task_id,
                 icon_name=png.name,
-                icon_path=png.resolve(),
+                icon_path=resolved_path,
+                icon_paths=(resolved_path,),
                 threshold=DEFAULT_THRESHOLD,
                 default=False,
                 order=order,

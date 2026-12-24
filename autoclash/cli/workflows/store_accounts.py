@@ -1,4 +1,6 @@
-"""Read the Supercell Store account chooser using the installed Playwright Extension."""
+"""通过 Playwright 扩展在独立 Chrome 窗口列出 Supercell 商城可选账号（不切换账号）。
+.venv/bin/python -m autoclash.cli.workflows.store_accounts [--manual] [--show-email] [--json]
+"""
 
 import argparse
 import getpass
@@ -69,7 +71,7 @@ def read_accounts(page):
 
 @contextmanager
 def store_window(token):
-    launcher = Path(__file__).resolve().with_name('chrome_new_window.sh')
+    launcher = Path(__file__).resolve().parents[1] / 'tools' / 'chrome_new_window.sh'
     if not os.access(launcher, os.X_OK):
         raise ValueError('无法执行 Chrome 新窗口启动脚本，请检查文件权限。')
     endpoint = 'extension://chrome?' + urlencode({'executablePath': str(launcher)})
@@ -140,4 +142,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    raise SystemExit(main())

@@ -185,10 +185,11 @@ def _detect_cards(frame, *, target_tasks=None, include_points=True, catalog=None
 
     templates = []
     for spec in specs.values():
-        try:
-            templates.append((spec, load_template(spec.icon_path, color=True)))
-        except FileNotFoundError:
-            continue
+        for icon_path in (spec.icon_paths or (spec.icon_path,)):
+            try:
+                templates.append((spec, load_template(icon_path, color=True)))
+            except FileNotFoundError:
+                continue
 
     cards = []
     for idx in range(1, count):
