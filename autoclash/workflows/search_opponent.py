@@ -11,7 +11,13 @@ from autoclash.vision.battle_end import end_button_visible, exit_control, reward
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.opponent import inspect_opponent
-from autoclash.workflows.battle import BattleDisconnected, _collect_rewards, deploy_once, finish_battle
+from autoclash.workflows.battle import (
+    BattleDisconnected,
+    BattleReturnedHome,
+    _collect_rewards,
+    deploy_once,
+    finish_battle,
+)
 from autoclash.workflows.chest import dismiss_rating
 from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
 from autoclash.workflows.reconnect import reconnect
@@ -328,6 +334,21 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                     return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot,
                                                 reason=f'连续放弃 {MAX_ABORT_RETRIES} 次后仍未检测到可部署区域')
                                 logger.info('已放弃并返回家乡，重新开始家乡进攻流程（%d/%d）',
+                                            abort_count, MAX_ABORT_RETRIES)
+                                restart = True
+                                break
+                            except BattleReturnedHome as error:
+                                if error.deployed:
+                                    try:
+                                        finish_battle(device, record, request_reinforcements=request_reinforcements,
+                                                      donate_reinforcements=donate_reinforcements)
+                                    except ValueError as failure:
+                                        return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(failure))
+                                    return dict(status='DEPLOYED', phase='BATTLE', loot=loot)
+                                abort_count += 1
+                                if abort_count > MAX_ABORT_RETRIES:
+                                    return dict(status='RETURNED_HOME', phase='BATTLE', loot=loot)
+                                logger.info('战斗中检测到已回到家乡且未下兵，重新开始家乡进攻流程（%d/%d）',
                                             abort_count, MAX_ABORT_RETRIES)
                                 restart = True
                                 break

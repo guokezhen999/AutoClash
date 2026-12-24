@@ -121,13 +121,13 @@ def inspect_opponent(frame, *, include_loot=False, previous=None):
         return preview
     if cv2.mean(cv2.inRange(frame[::8, ::8], (218,) * 3, (255,) * 3))[0] > 185:
         return {'state': 'SEARCHING'}
+    if is_home(frame):
+        return {'state': 'HOME'}
     end_button = crop(25, 678, 200, 729)
     if cv2.countNonZero(cv2.inRange(end_button, (0, 0, 175), (120, 120, 255))) >= 0.65 * end_button.shape[0] * end_button.shape[1]:
         return {'state': 'IN_BATTLE'}
     if has_text(crop(192, 629, 299, 664), '搜索对手'):
         return {'state': 'SEARCH_MENU'}
-    if is_home(frame):
-        return {'state': 'HOME'}
     if has_text(crop(1369, 775, 1488, 828), '进攻', exact=False):
         return {'state': 'ARMY_CONFIRM'}
     return {'state': 'UNKNOWN'}

@@ -12,7 +12,7 @@ from autoclash.cli._common import RESOLUTION_HELP, configure_logging, create_dev
 from autoclash.vision.battle import ARMY_DIR, battle_cards, card_count, load_templates
 from autoclash.vision.battle_end import event_currency, exit_control, reward_layout
 from autoclash.vision.opponent import inspect_opponent
-from autoclash.workflows.battle import deploy_once
+from autoclash.workflows.battle import BattleDisconnected, BattleReturnedHome, deploy_once
 
 
 def main():
@@ -60,7 +60,7 @@ def main():
             event_rewards=args.event_rewards,
             restart_after_deploy=args.restart_after_deploy,
         )
-    except (ValueError, RuntimeError, OSError, cv2.error) as error:
+    except (BattleDisconnected, BattleReturnedHome, ValueError, RuntimeError, OSError, cv2.error) as error:
         logging.error('%s', error)
         return 1
     return 0

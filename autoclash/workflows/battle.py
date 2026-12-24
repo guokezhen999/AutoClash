@@ -21,6 +21,7 @@ from autoclash.vision.battle import (
 )
 from autoclash.vision.battle_end import destruction_percent, event_currency, exit_control, reward_layout
 from autoclash.vision.disconnect import detect_disconnect
+from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.opponent import inspect_opponent
 from autoclash.vision.template import is_faded
 from autoclash.workflows import reinforcement
@@ -33,6 +34,9 @@ logger = logging.getLogger(__name__)
 BATTLE_TIMEOUT = 210
 STALL_SECONDS = 20
 MAX_AREA_TAPS = 5
+MAX_REGION_PROBES = 2
+PROBE_TAPS = 2
+CHECK_INTERVAL_TAPS = 8
 DEPLOYABLE_SPELLS = frozenset({'克隆法术', '狂暴法术', '图腾法术'})
 CARD_JITTER = (11, 14)
 SPELL_JITTER = (8, 8)
@@ -51,9 +55,59 @@ class BattleDisconnected(Exception):
         self.deployed = deployed
 
 
+class BattleReturnedHome(Exception):
+    """Raised when the game returns to the home village during battle."""
+
+    def __init__(self, frame, *, deployed=False):
+        super().__init__('战斗过程中检测到已回到家乡界面')
+        self.frame = frame
+        self.deployed = deployed
+
+
 def _check_disconnect(frame, *, deployed=False):
     if detect_disconnect(frame) is not None:
         raise BattleDisconnected(frame, deployed=deployed)
+
+
+def _check_home(frame, *, deployed=False):
+    if is_home(frame):
+        raise BattleReturnedHome(frame, deployed=deployed)
+
+
+def _assert_still_in_battle(device, frame, record, *, deployed, allow_preview=True,
+                            event_rewards=False, rng=None):
+    allowed = ('OPPONENT_PREVIEW', 'IN_BATTLE') if allow_preview else ('IN_BATTLE',)
+    state = 'UNKNOWN'
+    for check in range(2):
+        if event_rewards and reward_layout(frame):
+            frame = _collect_rewards(device, frame, record)
+        _check_home(frame, deployed=deployed)
+        if exit_control(frame):
+            return False, frame
+        _check_disconnect(frame, deployed=deployed)
+        state = inspect_opponent(frame)['state']
+        if state == 'HOME':
+            raise BattleReturnedHome(frame, deployed=deployed)
+        if state in allowed:
+            return True, frame
+        if check == 0:
+            sleep_jitter(0.35, 0.08, rng=rng)
+            frame = device.screenshot()
+    logger.info('无法确认仍在战斗界面（当前状态：%s），停止继续操作', state)
+    if not deployed:
+        raise ValueError('无法确认战斗界面，停止操作')
+    return False, frame
+
+
+def _has_progress(before, after, unmatched=()):
+    unmatched = set(unmatched)
+    after_map = {name: count for name, _, count in after}
+    for name, _, count in before:
+        if name in unmatched:
+            continue
+        if name not in after_map or after_map[name] < count:
+            return True
+    return False
 
 
 def _collect_rewards(device, frame, record):
@@ -98,6 +152,11 @@ def _wait_for_return(device, record, frame=None, *, event_rewards=False):
         if event_rewards and reward_layout(frame):
             previous = None
             frame = _collect_rewards(device, frame, record)
+        if is_home(frame):
+            logger.info('战斗收尾阶段检测到已回到家乡')
+            if record:
+                record('BATTLE', dict(state='HOME'), frame)
+            return
         control = exit_control(frame)
         if control is None and dismiss_rating(device, frame=frame):
             previous = None
@@ -110,7 +169,13 @@ def _wait_for_return(device, record, frame=None, *, event_rewards=False):
             action = 'CONFIRM_END', (974, 581), CONFIRM_JITTER
         elif last_action is None:
             percent = destruction_percent(frame)
-            if percent is None or inspect_opponent(frame)['state'] != 'IN_BATTLE':
+            state = inspect_opponent(frame)['state']
+            if state == 'HOME':
+                logger.info('战斗收尾阶段检测到已回到家乡')
+                if record:
+                    record('BATTLE', dict(state='HOME'), frame)
+                return
+            if percent is None or state != 'IN_BATTLE':
                 if detect_disconnect(frame) is not None:
                     battle_record = (lambda s, img: record('BATTLE', s, img)) if record else None
                     result = reconnect(device, frame=frame, record=battle_record)
@@ -165,6 +230,12 @@ def _prepare_field(device, rng, record):
         frame = device.screenshot()
         if record:
             record('BATTLE', dict(state='ZOOM', attempt=attempt), frame)
+        _check_home(frame, deployed=False)
+        if exit_control(frame):
+            return frame
+        _check_disconnect(frame, deployed=False)
+        if inspect_opponent(frame)['state'] not in ('OPPONENT_PREVIEW', 'IN_BATTLE'):
+            return frame
         field = cv2.cvtColor(frame[150:650, 300:1300], cv2.COLOR_BGR2GRAY)
         view = cv2.resize(field, (400, 200), interpolation=cv2.INTER_AREA)
         if view.std() < 12:
@@ -174,6 +245,7 @@ def _prepare_field(device, rng, record):
             break
         previous = view
     else:
+        _check_home(frame, deployed=False)
         _check_disconnect(frame, deployed=False)
         raise ValueError('无法确认缩放已稳定')
     direction, horizontal, vertical = rng.choice((('右', 1, 0), ('左', -1, 0), ('下', 0, 1), ('上', 0, -1)))
@@ -187,6 +259,9 @@ def _prepare_field(device, rng, record):
     frame = device.screenshot()
     if record:
         record('BATTLE', dict(state='AFTER_SWIPE', direction=direction, distance=distance), frame)
+    _check_home(frame, deployed=False)
+    if exit_control(frame):
+        return frame
     after_field = cv2.cvtColor(frame[150:650, 300:1300], cv2.COLOR_BGR2GRAY)
     after_view = cv2.resize(after_field, (400, 200), interpolation=cv2.INTER_AREA)
     if np.mean(cv2.absdiff(previous, after_view) < 15) >= 0.85:
@@ -194,14 +269,27 @@ def _prepare_field(device, rng, record):
     return frame
 
 
-def _activate_heroes(device, cards, rng, record, *, event_rewards=False):
+def _activate_heroes(device, cards, rng, record, *, event_rewards=False, frame=None):
     heroes = [name for name, card in cards.items() if card.kind == UnitType.HERO and not card.gray]
+    if not heroes:
+        return True
+    if frame is not None:
+        _check_home(frame, deployed=True)
+        if exit_control(frame):
+            return False
+        if inspect_opponent(frame)['state'] != 'IN_BATTLE':
+            _check_disconnect(frame, deployed=True)
+            logger.info('无法确认仍在战斗，停止释放技能')
+            return False
     rng.shuffle(heroes)
     for name in heroes:
         sleep_jitter(6.0, 3.0, rng=rng)
         frame = device.screenshot()
         if event_rewards:
             frame = _collect_rewards(device, frame, record)
+        _check_home(frame, deployed=True)
+        if exit_control(frame):
+            return False
         if inspect_opponent(frame)['state'] != 'IN_BATTLE':
             _check_disconnect(frame, deployed=True)
             logger.info('无法确认仍在战斗，停止释放技能')
@@ -219,11 +307,17 @@ def _activate_heroes(device, cards, rng, record, *, event_rewards=False):
 
 
 def _finish_deployment(device, frame, cards, templates, rng, record, area_frame=None, mask=None, *, event_rewards=False):
+    _check_home(frame, deployed=True)
+    if exit_control(frame):
+        return False
     spells = [
         name for name, card in cards.items()
         if card.kind == UnitType.SPELL and not card.gray and name in DEPLOYABLE_SPELLS
     ]
     for name in spells:
+        _check_home(frame, deployed=True)
+        if exit_control(frame):
+            return False
         try:
             card = match_card(frame, name, templates[name])
             count = card_count(frame, card)
@@ -247,6 +341,9 @@ def _finish_deployment(device, frame, cards, templates, rng, record, area_frame=
             current = device.screenshot()
             if event_rewards:
                 current = _collect_rewards(device, current, record)
+            _check_home(current, deployed=True)
+            if exit_control(current):
+                return False
             if inspect_opponent(current)['state'] != 'IN_BATTLE':
                 _check_disconnect(current, deployed=True)
                 return False
@@ -261,7 +358,7 @@ def _finish_deployment(device, frame, cards, templates, rng, record, area_frame=
         frame = device.screenshot()
         if record:
             record('BATTLE', dict(state='AFTER_SPELL', unit=name, points=points), frame)
-    return _activate_heroes(device, cards, rng, record, event_rewards=event_rewards)
+    return _activate_heroes(device, cards, rng, record, event_rewards=event_rewards, frame=frame)
 
 
 def finish_battle(device, record=None, *, request_reinforcements, donate_reinforcements=False, timeout=45):
@@ -277,9 +374,19 @@ def deploy_once(device, frame, templates, *, rng=None, record=None, event_reward
                 restart_after_deploy=False, request_reinforcements=True, donate_reinforcements=False):
     if frame is None or frame.shape != (900, 1600, 3):
         raise ValueError('需要 1600×900 战斗截图')
+    _check_home(frame, deployed=False)
     if not exit_control(frame) and not (event_rewards and reward_layout(frame)):
         rng = rng if rng is not None else random.SystemRandom()
-        still_in_battle = _deploy_army(device, frame, templates, rng, record, event_rewards=event_rewards)
+        try:
+            still_in_battle = _deploy_army(device, frame, templates, rng, record, event_rewards=event_rewards)
+        except BattleReturnedHome as error:
+            if not error.deployed:
+                raise
+            logger.info('战斗过程中检测到已回到家乡，跳过结算等待直接收尾')
+            if record:
+                record('BATTLE', dict(state='HOME'), error.frame)
+            return finish_battle(device, record, request_reinforcements=request_reinforcements,
+                                 donate_reinforcements=donate_reinforcements)
         if restart_after_deploy and still_in_battle:
             sleep_jitter(0.5, 0.15, rng=rng)
             logger.info('兵种、法术与英雄技能均已释放，重新启动游戏')
@@ -295,10 +402,16 @@ def deploy_once(device, frame, templates, *, rng=None, record=None, event_reward
 def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
     rng = rng if rng is not None else random.SystemRandom()
     frame = _prepare_field(device, rng, record)
+    _check_home(frame, deployed=False)
+    if exit_control(frame):
+        return False
+    in_battle_now, frame = _assert_still_in_battle(
+        device, frame, record, deployed=False, allow_preview=True,
+        event_rewards=event_rewards, rng=rng,
+    )
+    if not in_battle_now:
+        return False
     state = inspect_opponent(frame)['state']
-    if state not in ('OPPONENT_PREVIEW', 'IN_BATTLE'):
-        _check_disconnect(frame, deployed=False)
-        raise ValueError('无法确认战斗界面，停止选兵')
     cards = battle_cards(frame, templates)
     troops = [name for name, card in cards.items() if card.kind == UnitType.TROOP]
     heroes = [name for name, card in cards.items() if card.kind == UnitType.HERO]
@@ -318,6 +431,11 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
                if not (unit_deployed(frame, cards[name]) if in_battle else cards[name].gray)]
     if not pending:
         return False
+    deployed = set(order) - {name for name, _, _ in pending}
+    pre_deployed = bool(deployed)
+    any_deployed = pre_deployed
+    initial_pending = list(pending)
+    selected_unit = pending[0][0]
     device.tap(*pending[0][1].center, jitter=CARD_JITTER, rng=rng)
     area_tap = None
     for attempt in range(MAX_AREA_TAPS + 1):
@@ -328,7 +446,10 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
             break
         except MissingDeploymentArea:
             if area_tap is not None:
-                _check_disconnect(frame, deployed=False)
+                _check_home(frame, deployed=any_deployed)
+                if exit_control(frame):
+                    return False
+                _check_disconnect(frame, deployed=any_deployed)
                 if inspect_opponent(frame)['state'] not in ('OPPONENT_PREVIEW', 'IN_BATTLE'):
                     raise ValueError('无法确认战斗界面，停止点图')
             if attempt >= MAX_AREA_TAPS:
@@ -342,13 +463,13 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
             frame = device.screenshot()
             if record:
                 record('BATTLE', dict(state='AREA_TAP', attempt=attempt + 1, point=area_tap), frame)
-    rows, columns = np.nonzero(region)
-    logger.info('选定随机下兵区域，共 %d 个可选像素，下兵顺序：%s', len(rows), ' -> '.join(order))
-
-    deployed = set(order) - {name for name, _, _ in pending}
+            _check_home(frame, deployed=any_deployed)
+            if exit_control(frame):
+                return False
 
     def _pending_units(current_frame):
-        pending = []
+        pending_list = []
+        unmatched = set()
         for name in order:
             if name in deployed:
                 continue
@@ -358,24 +479,125 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
             try:
                 card = match_card(current_frame, name, templates[name])
             except ValueError:
-                _check_disconnect(current_frame, deployed=True)
+                _check_home(current_frame, deployed=any_deployed)
+                _check_disconnect(current_frame, deployed=any_deployed)
                 if record:
                     record('BATTLE', dict(state='UNMATCHED', unit=name), current_frame)
                 logger.info('跳过未匹配卡槽：%s', name)
+                unmatched.add(name)
                 deployed.add(name)
                 continue
             if unit_deployed(current_frame, card):
                 deployed.add(name)
                 continue
-            pending.append((name, card, card_count(current_frame, card)))
-        return pending
+            pending_list.append((name, card, card_count(current_frame, card)))
+        return pending_list, unmatched
 
+    if area_tap is not None:
+        in_battle_now, frame = _assert_still_in_battle(
+            device, frame, record, deployed=any_deployed, allow_preview=True,
+            event_rewards=event_rewards, rng=rng,
+        )
+        if not in_battle_now:
+            return False
+        pending, unmatched = _pending_units(frame)
+        if _has_progress(initial_pending, pending, unmatched):
+            any_deployed = True
+
+    remaining_mask = mask.copy()
+    if pending:
+        probe_succeeded = False
+        for probe_index in range(1, MAX_REGION_PROBES + 1):
+            if not pending:
+                break
+            if probe_index > 1:
+                remaining_mask[region > 0] = 0
+                try:
+                    region = deployment_region(remaining_mask, rng=rng)
+                except MissingDeploymentArea:
+                    break
+            rows, columns = np.nonzero(region)
+            probe_name, probe_card, probe_count = pending[0]
+            before_state = inspect_opponent(frame)['state']
+            before_pending = list(pending)
+            if probe_index > 1 or selected_unit != probe_name:
+                device.tap(*probe_card.center, jitter=CARD_JITTER, rng=rng)
+                sleep_jitter(0.36, 0.14, rng=rng)
+                selected_unit = probe_name
+            elif area_tap is None:
+                sleep_jitter(0.36, 0.14, rng=rng)
+            logger.info('探测下兵区域 %d/%d：%s（候选像素 %d）',
+                        probe_index, MAX_REGION_PROBES, probe_name, len(rows))
+            for tap_index in range(PROBE_TAPS):
+                choice = rng.randrange(len(rows))
+                point = (int(columns[choice]), int(rows[choice]))
+                device.tap(*point)
+                if tap_index + 1 < PROBE_TAPS:
+                    sleep_jitter(0.22, 0.10, rng=rng)
+            sleep_jitter(0.45, 0.12, rng=rng)
+            frame = device.screenshot()
+            if record:
+                record('BATTLE', dict(state='AREA_PROBE', attempt=probe_index, unit=probe_name), frame)
+            in_battle_now, frame = _assert_still_in_battle(
+                device, frame, record, deployed=any_deployed, allow_preview=True,
+                event_rewards=event_rewards, rng=rng,
+            )
+            if not in_battle_now:
+                return False
+            after_state = inspect_opponent(frame)['state']
+            pending, unmatched = _pending_units(frame)
+            progressed = _has_progress(before_pending, pending, unmatched) or (
+                not probe_card.kind.single
+                and probe_count == 1
+                and before_state == 'OPPONENT_PREVIEW'
+                and after_state == 'IN_BATTLE'
+            )
+            if progressed:
+                probe_succeeded = True
+                any_deployed = True
+                if record and area_tap is not None:
+                    record('BATTLE', dict(state='AFTER_AREA_TAP', point=area_tap), area_frame)
+                break
+            logger.info('探测区域 %d/%d 未下出%s，尝试更换区域',
+                        probe_index, MAX_REGION_PROBES, probe_name)
+        if not probe_succeeded:
+            if record:
+                record('BATTLE', dict(state='INVALID_AREA', attempts=MAX_REGION_PROBES), frame)
+            if pre_deployed:
+                logger.info('探测区域未下出剩余单位，继续后续流程')
+                return _finish_deployment(device, frame, cards, templates, rng, record, area_frame, mask,
+                                          event_rewards=event_rewards)
+            raise MissingDeploymentArea(f'探测 {MAX_REGION_PROBES} 处区域后仍未成功下出任何兵种')
+
+    rows, columns = np.nonzero(region)
+    logger.info('选定随机下兵区域，共 %d 个可选像素，下兵顺序：%s', len(rows), ' -> '.join(order))
+
+    stagnant_rounds = 0
     for round_index in range(1, 6):
         if round_index > 1:
-            previous_counts = [(name, count) for name, _, count in pending]
-            pending = _pending_units(frame)
-            if [(name, count) for name, _, count in pending] == previous_counts:
-                _check_disconnect(frame, deployed=round_index > 2)
+            selected_unit = None
+            previous_pending = list(pending)
+            pending, unmatched = _pending_units(frame)
+            if not _has_progress(previous_pending, pending, unmatched):
+                _check_home(frame, deployed=any_deployed)
+                _check_disconnect(frame, deployed=any_deployed)
+                stagnant_rounds += 1
+                if not any_deployed:
+                    raise MissingDeploymentArea('整轮放置未下出任何兵种，判定可部署区域无效')
+                if stagnant_rounds >= 2:
+                    logger.info('连续 %d 轮未下出新单位，停止继续放置', stagnant_rounds)
+                    break
+                remaining_mask[region > 0] = 0
+                try:
+                    region = deployment_region(remaining_mask, rng=rng)
+                    rows, columns = np.nonzero(region)
+                    logger.info('上一轮无进展，切换新下兵区域（候选像素 %d）', len(rows))
+                except MissingDeploymentArea:
+                    logger.info('上一轮无进展且无可用备选区域，停止继续放置')
+                    break
+            else:
+                any_deployed = True
+                stagnant_rounds = 0
         if not pending:
             logger.info('全部兵种和英雄已放置完成')
             break
@@ -384,9 +606,17 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
         for unit_index, (name, card, count) in enumerate(pending):
             if unit_index > 0:
                 sleep_jitter(0.45, 0.20, rng=rng)
-            if round_index > 1 or unit_index > 0:
+                current = device.screenshot()
+                in_battle_now, current = _assert_still_in_battle(
+                    device, current, record, deployed=any_deployed, allow_preview=True,
+                    event_rewards=event_rewards, rng=rng,
+                )
+                if not in_battle_now:
+                    return False
+            if selected_unit != name:
                 device.tap(*card.center, jitter=CARD_JITTER, rng=rng)
                 sleep_jitter(0.36, 0.14, rng=rng)
+                selected_unit = name
             for attempt in range(1, count + 1):
                 choice = rng.randrange(len(rows))
                 point = (int(columns[choice]), int(rows[choice]))
@@ -395,25 +625,42 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
                 device.tap(*point)
                 if attempt < count:
                     sleep_jitter(0.22, 0.10, rng=rng)
-        if record and round_index == 1 and area_tap is not None:
-            record('BATTLE', dict(state='AFTER_AREA_TAP', point=area_tap), area_frame)
+                    if attempt % CHECK_INTERVAL_TAPS == 0:
+                        current = device.screenshot()
+                        in_battle_now, current = _assert_still_in_battle(
+                            device, current, record, deployed=any_deployed, allow_preview=True,
+                            event_rewards=event_rewards, rng=rng,
+                        )
+                        if not in_battle_now:
+                            return False
+                        center, row = card.center
+                        portrait = current[row - 13:row + 19, center - 19:center + 19]
+                        if portrait.size and is_faded(portrait):
+                            logger.info('%s已耗尽，停止继续放置', name)
+                            break
         sleep_jitter(0.60, 0.15, rng=rng)
         frame = device.screenshot()
-        if event_rewards:
-            frame = _collect_rewards(device, frame, record)
-        if exit_control(frame):
+        in_battle_now, frame = _assert_still_in_battle(
+            device, frame, record, deployed=any_deployed, allow_preview=True,
+            event_rewards=event_rewards, rng=rng,
+        )
+        if not in_battle_now:
             return False
         if record:
             record('BATTLE', dict(state='AFTER_ROUND', round=round_index,
                                   units=[name for name, _, _ in pending]), frame)
     else:
-        leftover = _pending_units(frame)
+        leftover, _ = _pending_units(frame)
         if leftover:
-            _check_disconnect(frame, deployed=True)
+            _check_home(frame, deployed=any_deployed)
+            _check_disconnect(frame, deployed=any_deployed)
+            if not any_deployed:
+                raise MissingDeploymentArea('多轮放置后仍未下出任何单位，判定可部署区域无效')
             names = ', '.join(f'{name}×{count}' for name, _, count in leftover)
             logger.info('跳过多轮放置后未下完单位，继续后续流程：%s', names)
     if record:
         sleep_jitter(0.6, 0.15, rng=rng)
         frame = device.screenshot()
+        _check_home(frame, deployed=any_deployed)
         record('BATTLE', dict(state='AFTER_DEPLOY'), frame)
     return _finish_deployment(device, frame, cards, templates, rng, record, area_frame, mask, event_rewards=event_rewards)
