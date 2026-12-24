@@ -1,8 +1,9 @@
 .local { margin-left: auto }
-.shop { max-width: 1240px; margin: 0 auto; padding: 28px 32px 48px }
-.shop h1 { font-size: 23px }
-.shop .page-head { margin-bottom: 20px }
-.shop .panel + .panel { margin-top: 22px }
+.shop { max-width: 1320px; margin: 0 auto; padding: 16px clamp(14px, 2vw, 28px) 24px }
+.shop .page-head { margin-bottom: 6px }
+.shop-nav { border-bottom: 1px solid var(--line-strong); margin-bottom: 14px }
+.shop .table-wrap { max-height: max(260px, calc(100dvh - 330px)) }
+.shop #token-input { min-width: 0 }
 .shop .token-panel { margin-bottom: 16px }
 .token-bar { display: flex; align-items: center; flex-wrap: wrap; padding: 12px 20px; gap: 10px }
 .token-bar h2 { font-size: 14px; font-weight: 600 }
@@ -33,7 +34,7 @@
 #progress.running i { animation: pulse 1.2s infinite }
 #progress.warning { background: var(--amber-soft); color: var(--amber) }
 #error { background: var(--red-soft); color: var(--red) }
-.section-head, .section-foot { display: flex; align-items: center; flex-wrap: wrap; padding: 14px 20px; gap: 12px }
+.section-head, .section-foot { display: flex; align-items: center; flex-wrap: wrap; padding: 10px 14px; gap: 10px }
 .section-head h2 { display: flex; align-items: center; gap: 8px }
 .section-head small { margin: 0; font-size: 12px; background: var(--surface-hover); padding: 1px 8px; border-radius: 12px }
 .section-head input, .section-head select { margin-left: auto; font-size: 13px; max-width: 100% }
@@ -43,14 +44,18 @@
 #clear { border: none; color: var(--accent) }
 #pages { justify-content: flex-end }
 .shop table { border-collapse: collapse; width: 100%; text-align: left; font-size: 13px }
-.shop th, .shop td { padding: 13px 20px; border-top: 1px solid var(--line) }
+.shop th, .shop td { padding: 7px 14px; border-top: 1px solid var(--line) }
 .shop th { padding-block: 10px; font-size: 12.5px; color: var(--muted); background: var(--surface-subtle); white-space: nowrap }
 .shop td { color: var(--ink-soft); vertical-align: middle; max-width: 320px; overflow-wrap: anywhere }
 .shop .pick { width: 42px; padding-right: 0 }
 .shop .pick input { margin: 0; vertical-align: middle }
 .shop tr.chosen { background: #f1faf8 }
 .shop tbody tr:hover { background: var(--surface-subtle) }
-.shop td strong { color: var(--ink); display: block; font-size: 14px; font-weight: 600 }
+.shop td strong { color: var(--ink); display: block; font-size: 13px; font-weight: 600 }
+@media (min-width: 900px) {
+    .shop td strong, .shop td .sub { display: inline }
+    .shop td .sub { margin-left: 8px }
+}
 .shop .sub { font-size: 12px; color: var(--muted); display: block; margin-top: 2px }
 .shop .time { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted) }
 .shop .reason { font-size: 12px; margin-top: 5px; color: var(--red); max-width: 300px }
@@ -76,7 +81,8 @@
 @media (max-width: 680px) {
     .main-nav { gap: 0 }
     .nav-link { font-size: 13px; padding-inline: 4px }
-    .shop .table-wrap { overflow: visible }
+    .shop .table-wrap { overflow: visible; max-height: none }
+    .shop thead { position: static }
     .shop table { min-width: 0; display: block }
     .shop tbody { display: block }
     .shop thead, .shop thead tr { display: block }

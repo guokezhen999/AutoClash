@@ -1,6 +1,6 @@
 import {ICONS, api, byId, devicePath, element} from './api.js';
 import {accountName, accountSubtitle, initAccountNames} from './account_names.js';
-import {firstIssue, formatResolution, navigate, parseHash, setClanGamesCatalog, setMagicItemCatalog} from './state.js';
+import {firstIssue, formatResolution, runKindLabel, navigate, parseHash, setClanGamesCatalog, setMagicItemCatalog} from './state.js';
 import {DEFAULT_SPECIAL_MODE, renderSpecialView, resolveSpecialMode} from './special_view.js';
 import {renderConfigView, syncConfigControls} from './config_view.js';
 import {renderClanGamesView} from './clan_games_view.js';
@@ -69,7 +69,28 @@ function syncListedDevice(serial, patch) {
     if (item) Object.assign(item, patch);
 }
 
+function progressLabel(summary) {
+    if (!summary) return '运行中';
+    if (summary.kind === 'scan') return '检测账号中';
+    return `${runKindLabel(summary.kind)} · ${summary.finished}/${summary.total}`;
+}
+
+function syncDeviceHeader(live) {
+    if (!current) return;
+    const {device, data} = current;
+    const status = byId('device-status');
+    const running = live?.status === 'running' ? live : device.busy ? device.summary : null;
+    byId('device-name').textContent = device.model || 'Android 设备';
+    byId('device-serial').textContent = device.serial;
+    byId('device-meta').textContent = [`${data.accounts.length} 个账号`, formatResolution(device)]
+        .filter(Boolean).join(' · ');
+    status.className = `badge ${deviceTone(device)}`;
+    status.textContent = running ? progressLabel(running) : deviceStateLabel(device);
+    byId('device-options').disabled = current.loading || current.action;
+}
+
 function syncNavLive(live) {
+    syncDeviceHeader(live);
     const pill = byId('nav-live');
     const text = byId('nav-live-text');
     const busy = live?.status === 'running' || Boolean(current?.device.busy);
@@ -122,11 +143,22 @@ function sidebar() {
             element('span', device.model || 'Android 设备', 'dev-name'),
             element('code', device.serial),
         );
-        const res = formatResolution(device);
-        const subtitle = element('small', `${deviceStateLabel(device)} · ${device.count} 个账号${res ? ` · ${res}` : ''}`);
+        const subtitle = element('small', device.busy
+            ? progressLabel(device.summary)
+            : `${deviceStateLabel(device)} · ${device.count} 个账号`);
         subtitle.prepend(element('i'));
         btn.append(subtitle);
-        btn.onclick = () => select(device);
+        if (device.summary?.issues) {
+            btn.append(element('span', `${device.summary.issues} 个账号异常`, 'device-warning'));
+        } else if (!device.busy && ['failed', 'interrupted', 'partial'].includes(device.last_status)) {
+            btn.append(element('span', '上次运行异常', 'device-warning'));
+        }
+        btn.onclick = () => {
+            if (selected) return;
+            if (route.page === 'clan-games' || route.drawer) openConfig();
+            if (route.page === 'history' && route.runId) openHistory();
+            select(device);
+        };
         card.append(btn);
 
         if (selected) {
@@ -205,8 +237,13 @@ function renderActiveView(force = false) {
     }
     const navPage = activePage === 'clan-games' ? 'config' : activePage;
     for (const link of document.querySelectorAll('.nav-link')) {
-        if (link.dataset.page === navPage) link.setAttribute('aria-current', 'page');
+        const active = link.dataset.page === 'workbench' ? navPage !== 'statistics' : link.dataset.page === navPage;
+        if (active) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
+    }
+    if (activePage !== 'statistics') {
+        const page = ['config', 'run', 'special', 'history'].includes(activePage) ? activePage : 'config';
+        document.querySelector('[data-page="workbench"]').href = `#/${page}`;
     }
     showStatistics(activePage === 'statistics');
     if (activePage === 'statistics') {
@@ -799,6 +836,7 @@ initDeviceDialog({
 });
 
 // Event bindings
+byId('device-options').onclick = openDeviceDialog;
 byId('refresh').onclick = refresh;
 byId('retry').onclick = refresh;
 byId('connect').onsubmit = event => {

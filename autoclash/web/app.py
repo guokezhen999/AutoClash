@@ -103,6 +103,7 @@ def _enrich(detected):
         device['busy'] = bool(active)
         if active:
             device['run_id'] = active.run_id
+            device['summary'] = app.state.store.run_summary(active.run_id)
     return devices
 
 

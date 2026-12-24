@@ -18,15 +18,15 @@
             <span>AutoClash</span>
         </div>
         <nav class="main-nav" aria-label="主导航">
-            <a class="nav-link" href="#/config" data-page="config">运行配置</a>
-            <a class="nav-link" href="#/special" data-page="special">特殊功能</a>
-            <a class="nav-link" href="#/run" data-page="run">
-                当前运行
-                <span id="nav-live" class="nav-live" hidden><i></i><span id="nav-live-text">运行中</span></span>
+            <a class="nav-link" href="/#/config" data-page="workbench" aria-current="page">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M9 10h12"/></svg>工作台
             </a>
-            <a class="nav-link" href="#/history" data-page="history">历史记录</a>
-            <a class="nav-link" href="#/statistics" data-page="statistics">账号统计</a>
-            <a class="nav-link" href="/store">商城奖励</a>
+            <a class="nav-link" href="/#/statistics" data-page="statistics">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-7"/></svg>账号统计
+            </a>
+            <a class="nav-link" href="/store">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v11h16V10M2 6h20v4H2zM12 6v15M12 6C3 6 6 -1 10 3l2 3 2-3c4-4 7 3-2 3Z"/></svg>商城奖励
+            </a>
         </nav>
         <div id="account-name-mode" class="segmented segmented-sm" role="group" aria-label="账号名称显示方式">
             <button type="button" class="seg-btn" data-mode="id" aria-pressed="true">Supercell ID</button>
@@ -70,6 +70,23 @@
             </section>
 
             <div id="workspace" hidden>
+                <header class="device-header">
+                    <div class="device-identity">
+                        <strong id="device-name"></strong>
+                        <span id="device-status" class="badge"></span>
+                        <code id="device-serial"></code>
+                        <span id="device-meta"></span>
+                        <button type="button" class="plain" id="device-options">设备设置</button>
+                    </div>
+                    <nav class="device-nav" aria-label="当前设备">
+                        <a class="nav-link" href="#/config" data-page="config">运行配置</a>
+                        <a class="nav-link" href="#/run" data-page="run">当前运行
+                            <span id="nav-live" class="nav-live" hidden><i></i><span id="nav-live-text"></span></span>
+                        </a>
+                        <a class="nav-link" href="#/special" data-page="special">特殊功能</a>
+                        <a class="nav-link" href="#/history" data-page="history">历史记录</a>
+                    </nav>
+                </header>
                 <div id="notice" class="notice-bar" role="status" hidden>
                     <span id="notice-text"></span>
                     <button type="button" id="notice-action" class="notice-action" hidden></button>
@@ -79,7 +96,7 @@
                 <section id="view-config" class="page" aria-labelledby="config-title">
                     <header class="page-head">
                         <div class="page-title">
-                            <h1 id="config-title">运行配置</h1>
+                            <h1 id="config-title">账号任务</h1>
                             <p class="page-sub">
                                 <span id="config-selected">已选 0 / 0</span>
                                 <span id="saved" role="status"></span>
@@ -104,7 +121,7 @@
                                 <thead>
                                     <tr>
                                         <th class="col-check"><input type="checkbox" id="head-selected" aria-label="全部参与运行"></th>
-                                        <th class="col-account">账号</th>
+                                        <th class="col-account"><label for="head-selected">账号 <span class="select-all-text">全选</span></label></th>
                                         <th class="col-task"><label class="head-toggle"><input type="checkbox" data-col="sell" aria-label="全部出售"><span>出售</span></label></th>
                                         <th class="col-task"><label class="head-toggle"><input type="checkbox" data-col="buy" aria-label="全部购买"><span>购买</span></label></th>
                                         <th class="col-task"><label class="head-toggle"><input type="checkbox" data-col="capital" aria-label="全部都城"><span>都城</span></label></th>
@@ -398,7 +415,7 @@
         <header class="page-head">
             <div class="page-title">
                 <h1 id="stats-title">账号统计</h1>
-                <p class="page-sub">全部设备 · 按 Supercell ID 名称合并统计</p>
+                <p class="page-sub">跨设备汇总 · 按 Supercell ID 合并，筛选仅影响明细</p>
             </div>
             <div class="page-actions">
                 <span class="muted" id="stats-updated"></span>
@@ -420,6 +437,7 @@
             </section>
             <section class="panel" aria-label="账号明细">
                 <div class="stats-toolbar">
+                    <h2>账号明细</h2>
                     <div class="stats-filters" role="group" aria-label="按本周都城进度筛选">
                         <button type="button" data-filter="all" aria-pressed="true">全部账号</button>
                         <button type="button" data-filter="none" aria-pressed="false">未进攻</button>
@@ -437,7 +455,8 @@
                 <div class="placeholder" id="stats-empty">正在读取统计…</div>
                 <div class="table-foot" id="stats-count"></div>
             </section>
-            <section class="panel stats-reset">
+            <details class="panel reset-options"><summary>本周都城计数管理</summary>
+            <section class="stats-reset">
                 <div>
                     <h2>本周都城计数</h2>
                     <p class="muted">本机时间每周五 15:00 自动归零。手动重置对全部账号生效，不影响奖章余额、累计数据、运行记录或游戏内次数。</p>
@@ -445,6 +464,7 @@
                 </div>
                 <button type="button" class="danger-ghost" id="stats-reset" disabled>重置全部账号本周都城次数</button>
             </section>
+            </details>
         </div>
     </main>
 

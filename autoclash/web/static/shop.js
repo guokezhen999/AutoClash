@@ -46,13 +46,28 @@ function timeCell(a) {
     return element('td', formatDateTime(a.updated_at) || '—', 'time');
 }
 
+function showShopPage() {
+    const section = location.hash;
+    const historyOpen = section === '#claims';
+    const settingsOpen = section === '#authorization';
+    byId('shop-accounts').hidden = byId('shop-actions').hidden = historyOpen || settingsOpen;
+    byId('shop-history').hidden = !historyOpen;
+    byId('auth').hidden = !state.manual || historyOpen;
+    for (const link of document.querySelectorAll('.shop-nav a')) {
+        if (link.hash === (historyOpen || settingsOpen ? section : '#accounts-list')) {
+            link.setAttribute('aria-current', 'page');
+        } else link.removeAttribute('aria-current');
+    }
+    renderToken();
+}
+
 function renderToken() {
     const panel = byId('token-panel');
     if (!state.token_source) {
         panel.hidden = true;
         return;
     }
-    panel.hidden = false;
+    panel.hidden = location.hash !== '#authorization';
     const badge = byId('token-badge');
     const meta = byId('token-meta');
     if (state.token_source === 'saved') {
@@ -133,7 +148,7 @@ function renderState(next) {
         for (const id of selected) if (!accounts.some(a => a.id === id)) selected.delete(id);
         if (accounts.some(a => String(a.id) === old)) filter.value = old;
     }
-    byId('auth').hidden = !state.manual;
+    byId('auth').hidden = !state.manual || location.hash === '#claims';
     const bar = byId('progress');
     bar.hidden = !job;
     if (job) {
@@ -253,6 +268,8 @@ byId('token-form').onsubmit = e => {
 };
 byId('token-clear').onclick = () => updateToken('DELETE');
 
+window.addEventListener('hashchange', showShopPage);
+showShopPage();
 byId('search').oninput = renderAccounts;
 byId('all').onchange = () => {
     for (const a of filtered()) {

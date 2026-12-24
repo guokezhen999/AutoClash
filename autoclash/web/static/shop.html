@@ -15,12 +15,15 @@
             AutoClash
         </div>
         <nav class="main-nav" aria-label="主导航">
-            <a class="nav-link" href="/#/config">运行配置</a>
-            <a class="nav-link" href="/#/special">特殊功能</a>
-            <a class="nav-link" href="/#/run">当前运行</a>
-            <a class="nav-link" href="/#/history">历史记录</a>
-            <a class="nav-link" href="/#/statistics">账号统计</a>
-            <a class="nav-link" href="/store" aria-current="page">商城奖励</a>
+            <a class="nav-link" href="/#/config" data-page="workbench">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M9 10h12"/></svg>工作台
+            </a>
+            <a class="nav-link" href="/#/statistics" data-page="statistics">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-7"/></svg>账号统计
+            </a>
+            <a class="nav-link" href="/store" aria-current="page">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v11h16V10M2 6h20v4H2zM12 6v15M12 6C3 6 6 -1 10 3l2 3 2-3c4-4 7 3-2 3Z"/></svg>商城奖励
+            </a>
         </nav>
         <span class="local"><i></i>仅本机访问</span>
     </header>
@@ -28,13 +31,18 @@
         <header class="page-head">
             <div class="page-title">
                 <h1>商城奖励</h1>
-                <p class="page-sub">在独立 Chrome 窗口中，按账号依次领取「奖励之路」的可领取物品。</p>
+                <p class="page-sub">通过 Chrome 独立领取「奖励之路」物品，与模拟器设备无关。</p>
             </div>
-            <div class="page-actions">
+            <div class="page-actions" id="shop-actions">
                 <button id="scan" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>检测商城账号</button>
                 <button id="claim" class="primary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v11h16V10M2 6h20v4H2zM12 6v15M12 6C6 6 5 2 8 2c2 0 3 2 4 4Zm0 0c6 0 7-4 4-4-2 0-3 2-4 4Z"/></svg><span id="claim-label">领取所选奖励</span></button>
             </div>
         </header>
+        <nav class="device-nav shop-nav" aria-label="商城功能">
+            <a class="nav-link" href="#accounts-list" aria-current="page">商城账号</a>
+            <a class="nav-link" href="#claims">领取记录</a>
+            <a class="nav-link" href="#authorization">浏览器授权</a>
+        </nav>
         <section id="token-panel" class="panel token-panel" aria-labelledby="token-title" hidden>
             <div class="token-bar">
                 <h2 id="token-title">Playwright 扩展令牌</h2>
@@ -58,7 +66,7 @@
         </div>
         <p id="error" role="alert" hidden></p>
         <div id="progress" role="status" hidden><i></i><span></span></div>
-        <section class="panel" aria-labelledby="accounts-title">
+        <section id="shop-accounts" class="panel" aria-labelledby="accounts-title">
             <header class="section-head">
                 <h2 id="accounts-title">商城账号 <small id="count">0</small></h2>
                 <span id="scan-time" class="sub"></span>
@@ -78,7 +86,7 @@
             </div>
             <footer class="section-foot"><span id="selected">已选 0 个账号</span><button id="clear" disabled>清空选择</button></footer>
         </section>
-        <section class="panel" aria-labelledby="history-title">
+        <section id="shop-history" class="panel" aria-labelledby="history-title" hidden>
             <header class="section-head"><h2 id="history-title">领取记录 <small id="total">0</small></h2>
                 <select id="filter" aria-label="按账号筛选领取记录"><option value="">全部账号</option></select>
             </header>

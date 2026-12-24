@@ -239,13 +239,26 @@ class Store:
             devices = []
             for row in self.db.execute('''SELECT devices.*,
                     (SELECT count(*) FROM accounts WHERE serial=devices.serial AND scan_id=devices.scan_id) AS count,
-                    (SELECT run_id FROM runs WHERE serial=devices.serial ORDER BY started_at DESC LIMIT 1) AS run_id
-                    FROM devices ORDER BY serial'''):
+                    latest.run_id, latest.status AS last_status
+                    FROM devices LEFT JOIN runs AS latest ON latest.run_id=(
+                        SELECT run_id FROM runs WHERE serial=devices.serial ORDER BY started_at DESC LIMIT 1
+                    ) ORDER BY devices.serial'''):
                 serial = row['serial']
                 state = detected.get(serial, {}).get('state', 'disconnected')
                 device = dict(row, state=state, **_screenshot_settings(row['save_screenshots']))
                 devices.append(device)
             return devices
+
+    def run_summary(self, run_id):
+        """Small sidebar snapshot, without loading task details or logs."""
+        row = self.db.execute("""
+            SELECT r.kind, COUNT(a.ordinal) AS total,
+                   COUNT(CASE WHEN a.status NOT IN ('running','queued','cancelled') THEN 1 END) AS finished,
+                   COUNT(CASE WHEN a.status IN ('failed','interrupted','partial','unverified') THEN 1 END) AS issues
+            FROM runs r LEFT JOIN run_accounts a ON a.run_id = r.run_id
+            WHERE r.run_id = ? GROUP BY r.run_id
+        """, (run_id,)).fetchone()
+        return dict(row) if row else None
 
     def accounts(self, serial):
         device = self.db.execute('SELECT scan_id,scan_state,config_version FROM devices WHERE serial=?',
