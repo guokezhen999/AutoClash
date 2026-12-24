@@ -135,6 +135,7 @@ class ClanGamesVisionTests(unittest.TestCase):
         self.assertEqual(board1['state'], 'BOARD')
         self.assertEqual((board1['score'], board1['max_score']), (0, 10000))
         self.assertFalse(board1['has_active_task'])
+        self.assertIsNone(board1['active_card'])
         self.assertEqual(len(board1['cards']), 8)
         self.assertEqual(board1['cards'][2]['task_id'], 'destroy_mortar')
         self.assertEqual(board1['cards'][2]['points'], 300)
@@ -269,21 +270,23 @@ class ClanGamesWorkflowTests(unittest.TestCase):
         return np.full((900, 1600, 3), value, dtype=np.uint8)
 
     def test_accepts_highest_point_matching_task(self):
+        board_screen = {
+            'state': 'BOARD',
+            'score': 500,
+            'max_score': 4000,
+            'has_active_task': False,
+            'close': (1418, 56),
+            'active_card': None,
+            'cards': [
+                {'target': (685, 257), 'task_id': None, 'label': None, 'match_score': 0.0, 'matched': False, 'points': 300},
+                {'target': (1071, 257), 'task_id': 'destroy_mortar', 'label': '摧毁迫击炮', 'match_score': 0.99, 'matched': True, 'points': 300},
+                {'target': (1265, 257), 'task_id': 'destroy_mortar', 'label': '摧毁迫击炮', 'match_score': 0.99, 'matched': True, 'points': 600},
+            ],
+        }
         screens = [
             {'state': 'HOME', 'target': (760, 326)},
-            {
-                'state': 'BOARD',
-                'score': 500,
-                'max_score': 4000,
-                'has_active_task': False,
-                'close': (1418, 56),
-                'active_card': (685, 255),
-                'cards': [
-                    {'target': (685, 257), 'task_id': None, 'label': None, 'match_score': 0.0, 'matched': False, 'points': 300},
-                    {'target': (1071, 257), 'task_id': 'destroy_mortar', 'label': '摧毁迫击炮', 'match_score': 0.99, 'matched': True, 'points': 300},
-                    {'target': (1265, 257), 'task_id': 'destroy_mortar', 'label': '摧毁迫击炮', 'match_score': 0.99, 'matched': True, 'points': 600},
-                ],
-            },
+            board_screen,
+            board_screen,
             {'state': 'DETAIL_START', 'start': (810, 441), 'title': '摧毁迫击炮', 'close': (1418, 56)},
             {'state': 'DETAIL_ABANDON', 'abandon': (810, 441), 'title': '摧毁迫击炮', 'close': (1418, 56)},
             {'state': 'DETAIL_ABANDON', 'abandon': (810, 441), 'title': '摧毁迫击炮', 'close': (1418, 56)},
@@ -439,6 +442,62 @@ class ClanGamesWorkflowTests(unittest.TestCase):
         # Should have clicked the non-matching card (685, 257), NOT the mortar card (1265, 257)
         self.assertIn((685, 257), device.taps)
         self.assertNotIn((1265, 257), device.taps)
+
+    def test_abandon_scrolls_up_to_locate_active_card_and_recovers_from_blocked(self):
+        # After starting a card from a scrolled-down board, popup closes to BOARD with active_card=None.
+        # Workflow must wait, scroll up to find the yellow active card, and even recover from DETAIL_BLOCKED.
+        screens = [
+            {
+                'state': 'BOARD',
+                'score': 0,
+                'max_score': 10000,
+                'has_active_task': False,
+                'close': (1418, 56),
+                'active_card': None,
+                'cards': [
+                    {'target': (1071, 500), 'task_id': None, 'label': None, 'match_score': 0.0, 'matched': False, 'points': 300},
+                ],
+            },
+            {'state': 'DETAIL_START', 'start': (810, 500), 'title': '狂暴药水挑战', 'close': (1418, 56)},
+            # Poll for DETAIL_ABANDON sees BOARD with active_card=None (still scrolled down)
+            {'state': 'BOARD', 'close': (1418, 56), 'active_card': None, 'has_active_task': False},
+            # After scroll up, yellow active card appears at (685, 275)
+            {'state': 'BOARD', 'close': (1418, 56), 'active_card': (685, 275), 'has_active_task': True},
+            # Suppose first tap accidentally lands on DETAIL_BLOCKED -> dismiss via tab -> retry -> DETAIL_ABANDON
+            {'state': 'DETAIL_BLOCKED', 'close': (1418, 56), 'title': '建筑大师基地破坏大师'},
+            {'state': 'BOARD', 'close': (1418, 56), 'active_card': (685, 275), 'has_active_task': True},
+            {'state': 'DETAIL_ABANDON', 'abandon': (1137, 441), 'title': '狂暴药水挑战', 'close': (1418, 56)},
+            {'state': 'CONFIRM_ABANDON', 'confirm': (973, 584), 'cancel': (623, 584), 'close': (623, 584)},
+            {'state': 'BOARD', 'close': (1418, 56), 'active_card': None, 'has_active_task': False},
+            {'state': 'BOARD', 'close': (1418, 56), 'active_card': None, 'has_active_task': False},
+            {'state': 'HOME', 'target': None},
+        ]
+        idx = {'i': 0}
+
+        def fake_detect(*args, **kwargs):
+            res = screens[min(idx['i'], len(screens) - 1)]
+            idx['i'] += 1
+            return res
+
+        # Distinct frames so scroll-up sees moved=True
+        device = _FakeDevice([self._dummy_frame(i * 15) for i in range(15)])
+        with patch.object(cg_workflow, 'detect_clan_games', side_effect=fake_detect), \
+                patch.object(cg_workflow, 'sleep_jitter'), \
+                patch.object(cg_workflow, 'START_ABANDON_WAIT_TIMEOUT', 0.01):
+            result = cg_workflow.run_clan_games(device, {
+                'enabled': True,
+                'mode': 'abandon_only',
+                'max_score': None,
+                'after_max_score': 'stop',
+                'tasks': ['destroy_mortar'],
+            }, rng=random.Random(1))
+        self.assertEqual(result['status'], 'ABANDONED')
+        self.assertEqual(result['title'], '狂暴药水挑战')
+        # Must have scrolled up (start_y < end_y) before tapping the detected yellow card
+        self.assertTrue(any(s[1] < s[3] for s in device.swipes))
+        self.assertIn((685, 275), device.taps)
+        self.assertIn((1137, 441), device.taps)
+        self.assertIn((973, 584), device.taps)
 
 
 class ClanGamesStoreAndApiTests(unittest.TestCase):

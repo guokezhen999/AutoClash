@@ -7,7 +7,7 @@ import time
 import cv2
 
 from autoclash.device.jitter import sleep_jitter
-from autoclash.vision.clan_games import detect_clan_games
+from autoclash.vision.clan_games import CHALLENGE_TAB_POS, detect_clan_games
 from autoclash.vision.clan_games_catalog import (
     load_clan_games_catalog,
     normalize_clan_games_config,
@@ -25,6 +25,16 @@ CLOSE_JITTER = (8, 8)
 SWIPE_JITTER = (20, 12)
 SWIPE_DURATION_JITTER = 60
 
+ENTER_BOARD_DELAY = (0.90, 0.15)
+BOARD_SETTLE_DELAY = (0.55, 0.10)
+OPEN_DETAIL_DELAY = (0.60, 0.10)
+AFTER_START_DELAY = (1.10, 0.15)
+AFTER_ABANDON_DELAY = (0.65, 0.10)
+AFTER_CONFIRM_DELAY = (0.90, 0.15)
+SCROLL_SETTLE_DELAY = (0.70, 0.12)
+CLOSE_SETTLE_DELAY = (0.55, 0.10)
+START_ABANDON_WAIT_TIMEOUT = 2.5
+
 TOP_LEFT_SWIPES = (
     (988, 556, 713, 381, 420),
     (531, 256, 1088, 644, 550),
@@ -32,17 +42,18 @@ TOP_LEFT_SWIPES = (
 )
 
 
-def _tap(device, point, *, jitter):
+def _tap(device, point, *, jitter, delay=(0.35, 0.08)):
     device.tap(*point, jitter=jitter)
-    sleep_jitter(0.18, 0.05)
+    sleep_jitter(*delay)
 
 
-def _wait(device, states, record=None, *, target_tasks=None, include_cards=False,
-          include_points=False, include_score=False, recover_states=None, timeout=10.0,
-          catalog=None):
+def _poll_states(device, states, record=None, *, target_tasks=None, include_cards=False,
+                 include_points=False, include_score=False, recover_states=None, timeout=10.0,
+                 catalog=None):
     active_states = states
     deadline = time.monotonic() + timeout
     counters = {}
+    frame = None
     screen = {'state': 'UNKNOWN'}
     while time.monotonic() < deadline:
         frame = device.screenshot()
@@ -57,7 +68,7 @@ def _wait(device, states, record=None, *, target_tasks=None, include_cards=False
         if screen['state'] in active_states:
             if record:
                 record(screen, frame)
-            return frame, screen
+            return True, frame, screen
         if handle_interrupt(
             device, frame, record=record, counters=counters,
             raise_on_reconnect='HOME' not in active_states,
@@ -66,8 +77,22 @@ def _wait(device, states, record=None, *, target_tasks=None, include_cards=False
             if recover_states is not None:
                 active_states = recover_states
             continue
-        sleep_jitter(0.08, 0.02)
-    raise ValueError(f'等待部落竞赛界面 {active_states} 超时，最后识别结果：{screen}')
+        sleep_jitter(0.15, 0.03)
+    return False, frame, screen
+
+
+def _wait(device, states, record=None, *, target_tasks=None, include_cards=False,
+          include_points=False, include_score=False, recover_states=None, timeout=10.0,
+          catalog=None):
+    matched, frame, screen = _poll_states(
+        device, states, record,
+        target_tasks=target_tasks, include_cards=include_cards,
+        include_points=include_points, include_score=include_score,
+        recover_states=recover_states, timeout=timeout, catalog=catalog,
+    )
+    if matched:
+        return frame, screen
+    raise ValueError(f'等待部落竞赛界面 {states} 超时，最后识别结果：{screen}')
 
 
 def _close_clan_games(device, record=None):
@@ -81,16 +106,14 @@ def _close_clan_games(device, record=None):
                 record(screen, frame)
             return frame
         if state == 'CONFIRM_ABANDON':
-            _tap(device, screen['cancel'], jitter=BUTTON_JITTER)
-            sleep_jitter(0.25, 0.06)
+            _tap(device, screen['cancel'], jitter=BUTTON_JITTER, delay=CLOSE_SETTLE_DELAY)
             continue
         if screen.get('close'):
-            _tap(device, screen['close'], jitter=CLOSE_JITTER)
-            sleep_jitter(0.30, 0.08)
+            _tap(device, screen['close'], jitter=CLOSE_JITTER, delay=CLOSE_SETTLE_DELAY)
             continue
         if handle_interrupt(device, frame, record=record, counters=counters) is not None:
             continue
-        sleep_jitter(0.25, 0.06)
+        sleep_jitter(0.35, 0.08)
     raise ValueError('关闭部落竞赛界面失败，未能回到家乡')
 
 
@@ -101,12 +124,20 @@ def _open_board(device, record, *, target_tasks, catalog):
         target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
         catalog=catalog,
     )
+    entered_from_outside = False
     for _ in range(5):
         state = screen['state']
         if state == 'BOARD':
+            if entered_from_outside:
+                sleep_jitter(*BOARD_SETTLE_DELAY)
+                frame, screen = _wait(
+                    device, ('BOARD',), record,
+                    target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
+                    catalog=catalog,
+                )
             return frame, screen
         if state == 'CONFIRM_ABANDON':
-            _tap(device, screen['cancel'], jitter=BUTTON_JITTER)
+            _tap(device, screen['cancel'], jitter=BUTTON_JITTER, delay=CLOSE_SETTLE_DELAY)
             frame, screen = _wait(
                 device, ('BOARD', 'DETAIL_ABANDON', 'DETAIL_START', 'HOME'), record,
                 target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
@@ -114,7 +145,7 @@ def _open_board(device, record, *, target_tasks, catalog):
             )
             continue
         if state in ('DETAIL_START', 'DETAIL_ABANDON', 'DETAIL_BLOCKED'):
-            _tap(device, screen['close'], jitter=CLOSE_JITTER)
+            _tap(device, screen['close'], jitter=CLOSE_JITTER, delay=CLOSE_SETTLE_DELAY)
             frame, screen = _wait(
                 device, ('BOARD', 'HOME'), record,
                 target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
@@ -122,7 +153,8 @@ def _open_board(device, record, *, target_tasks, catalog):
             )
             continue
         if state == 'TABS':
-            _tap(device, screen['target'], jitter=TAB_JITTER)
+            entered_from_outside = True
+            _tap(device, screen['target'], jitter=TAB_JITTER, delay=ENTER_BOARD_DELAY)
             frame, screen = _wait(
                 device, ('BOARD',), record,
                 target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
@@ -137,13 +169,14 @@ def _open_board(device, record, *, target_tasks, catalog):
                         start_jitter=SWIPE_JITTER, end_jitter=SWIPE_JITTER,
                         duration_jitter=SWIPE_DURATION_JITTER,
                     )
-                    sleep_jitter(0.45, 0.10)
+                    sleep_jitter(0.55, 0.10)
                     frame, screen = _wait(device, ('HOME',), record, catalog=catalog)
                     if screen.get('target'):
                         break
             if not screen.get('target'):
                 return None, None
-            _tap(device, screen['target'], jitter=ENTRANCE_JITTER)
+            entered_from_outside = True
+            _tap(device, screen['target'], jitter=ENTRANCE_JITTER, delay=ENTER_BOARD_DELAY)
             frame, screen = _wait(
                 device, ('BOARD', 'TABS'), record,
                 target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
@@ -152,22 +185,40 @@ def _open_board(device, record, *, target_tasks, catalog):
     raise ValueError(f'未能打开部落竞赛挑战界面，最后识别结果：{screen}')
 
 
-def _scroll_board_down(device, before_frame, record, *, target_tasks, catalog):
+def _scroll_board(device, before_frame, record, *, start_y, end_y, target_tasks=None,
+                  include_cards=True, include_points=True, include_score=True, catalog=None):
     before_patch = before_frame[150:660:6, 580:1360:6]
     device.swipe(
-        970, 560, 970, 220, 480,
+        970, start_y, 970, end_y, 480,
         start_jitter=SWIPE_JITTER, end_jitter=SWIPE_JITTER,
         duration_jitter=SWIPE_DURATION_JITTER,
     )
-    sleep_jitter(0.35, 0.08)
+    sleep_jitter(*SCROLL_SETTLE_DELAY)
     frame, screen = _wait(
         device, ('BOARD',), record,
-        target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
+        target_tasks=target_tasks, include_cards=include_cards,
+        include_points=include_points, include_score=include_score,
         catalog=catalog,
     )
     after_patch = frame[150:660:6, 580:1360:6]
     moved = float(cv2.mean(cv2.absdiff(before_patch, after_patch))[1]) >= 4.0
     return frame, screen, moved
+
+
+def _scroll_board_down(device, before_frame, record, *, target_tasks, catalog):
+    return _scroll_board(
+        device, before_frame, record, start_y=560, end_y=220,
+        target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
+        catalog=catalog,
+    )
+
+
+def _scroll_board_up(device, before_frame, record, *, catalog=None):
+    return _scroll_board(
+        device, before_frame, record, start_y=220, end_y=580,
+        include_cards=False, include_points=False, include_score=False,
+        catalog=catalog,
+    )
 
 
 def _pick_best_matching(cards):
@@ -178,7 +229,7 @@ def _pick_best_matching(cards):
 
 
 def _accept_card(device, card, record, *, score, max_score, catalog):
-    _tap(device, card['target'], jitter=CARD_JITTER)
+    _tap(device, card['target'], jitter=CARD_JITTER, delay=OPEN_DETAIL_DELAY)
     _, detail = _wait(
         device, ('DETAIL_START', 'DETAIL_ABANDON', 'DETAIL_BLOCKED'), record,
         include_score=False, catalog=catalog,
@@ -192,7 +243,7 @@ def _accept_card(device, card, record, *, score, max_score, catalog):
         _close_clan_games(device, record)
         return {'status': 'ACTIVE_TASK', 'score': score, 'max_score': max_score}
 
-    _tap(device, detail['start'], jitter=BUTTON_JITTER)
+    _tap(device, detail['start'], jitter=BUTTON_JITTER, delay=AFTER_START_DELAY)
     _wait(device, ('DETAIL_ABANDON', 'BOARD'), record, include_cards=False, catalog=catalog)
     label = card.get('label') or detail.get('title') or card.get('task_id') or '未知任务'
     points = card.get('points')
@@ -208,8 +259,55 @@ def _accept_card(device, card, record, *, score, max_score, catalog):
     }
 
 
+def _open_active_task_abandon(device, record, *, catalog):
+    """After starting a task, wait for the abandon button or locate the yellow active card."""
+    matched, frame, screen = _poll_states(
+        device, ('DETAIL_ABANDON',), record,
+        include_cards=False, include_score=False, timeout=START_ABANDON_WAIT_TIMEOUT, catalog=catalog,
+    )
+    if matched:
+        return screen
+
+    for _ in range(4):
+        if screen['state'] not in ('DETAIL_ABANDON', 'BOARD', 'DETAIL_BLOCKED'):
+            frame, screen = _wait(
+                device, ('DETAIL_ABANDON', 'BOARD', 'DETAIL_BLOCKED'), record,
+                include_cards=False, include_score=False, catalog=catalog,
+            )
+        if screen['state'] == 'DETAIL_ABANDON':
+            return screen
+        if screen['state'] == 'DETAIL_BLOCKED':
+            _tap(device, CHALLENGE_TAB_POS, jitter=TAB_JITTER, delay=BOARD_SETTLE_DELAY)
+            frame, screen = _wait(
+                device, ('BOARD', 'DETAIL_ABANDON'), record,
+                include_cards=False, include_score=False, catalog=catalog,
+            )
+            continue
+        if screen['state'] == 'BOARD':
+            active_card = screen.get('active_card')
+            if active_card is None:
+                for _ in range(3):
+                    frame, screen, moved = _scroll_board_up(device, frame, record, catalog=catalog)
+                    active_card = screen.get('active_card')
+                    if active_card is not None or not moved:
+                        break
+            if active_card is None:
+                sleep_jitter(*BOARD_SETTLE_DELAY)
+                frame, screen = _wait(
+                    device, ('BOARD', 'DETAIL_ABANDON'), record,
+                    include_cards=False, include_score=False, catalog=catalog,
+                )
+                continue
+            _tap(device, active_card, jitter=CARD_JITTER, delay=OPEN_DETAIL_DELAY)
+            frame, screen = _wait(
+                device, ('DETAIL_ABANDON', 'DETAIL_BLOCKED', 'BOARD'), record,
+                include_cards=False, include_score=False, catalog=catalog,
+            )
+    raise ValueError(f"等待部落竞赛界面 ('DETAIL_ABANDON',) 超时，最后识别结果：{screen}")
+
+
 def _abandon_card(device, card, record, *, score, max_score, catalog):
-    _tap(device, card['target'], jitter=CARD_JITTER)
+    _tap(device, card['target'], jitter=CARD_JITTER, delay=OPEN_DETAIL_DELAY)
     _, detail = _wait(
         device, ('DETAIL_START', 'DETAIL_ABANDON', 'DETAIL_BLOCKED'), record,
         include_score=False, catalog=catalog,
@@ -221,20 +319,12 @@ def _abandon_card(device, card, record, *, score, max_score, catalog):
 
     title = detail.get('title') or card.get('label') or '随机任务'
     if detail['state'] == 'DETAIL_START':
-        _tap(device, detail['start'], jitter=BUTTON_JITTER)
-        _, after_start = _wait(
-            device, ('DETAIL_ABANDON', 'BOARD'), record,
-            include_cards=False, catalog=catalog,
-        )
-        if after_start['state'] == 'BOARD':
-            _tap(device, after_start['active_card'], jitter=CARD_JITTER)
-            _, detail = _wait(device, ('DETAIL_ABANDON',), record, catalog=catalog)
-        else:
-            detail = after_start
+        _tap(device, detail['start'], jitter=BUTTON_JITTER, delay=AFTER_START_DELAY)
+        detail = _open_active_task_abandon(device, record, catalog=catalog)
 
-    _tap(device, detail['abandon'], jitter=BUTTON_JITTER)
+    _tap(device, detail['abandon'], jitter=BUTTON_JITTER, delay=AFTER_ABANDON_DELAY)
     _, confirm = _wait(device, ('CONFIRM_ABANDON',), record, catalog=catalog)
-    _tap(device, confirm['confirm'], jitter=BUTTON_JITTER)
+    _tap(device, confirm['confirm'], jitter=BUTTON_JITTER, delay=AFTER_CONFIRM_DELAY)
     _wait(device, ('BOARD', 'HOME'), record, include_cards=False, catalog=catalog)
     logger.info('已放弃部落竞赛任务：%s', title)
     _close_clan_games(device, record)

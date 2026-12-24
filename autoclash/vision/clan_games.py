@@ -14,13 +14,12 @@ from autoclash.vision.template import load_template, match_template
 
 CLOSE_POS = (1418, 56)
 CHALLENGE_TAB_POS = (621, 61)
-ACTIVE_CARD_POS = (685, 255)
 CONFIRM_ABANDON_POS = (973, 584)
 CANCEL_ABANDON_POS = (623, 584)
 
 ENTRANCE_ROI = (120, 80, 1440, 740)
 BOARD_ROI = (560, 140, 1400, 680)
-POPUP_ROI = (440, 130, 1360, 720)
+POPUP_ROI = (280, 110, 1520, 740)
 SCORE_ROIS = (
     (195, 790, 455, 835),
     (210, 795, 445, 830),
@@ -137,12 +136,41 @@ def _is_challenge_tab_active(frame) -> bool:
     return bool(patch.size and float(patch.mean()) >= 190.0)
 
 
-def _has_active_task(frame, cards) -> bool:
-    if cards:
-        return False
-    hsv = cv2.cvtColor(frame[150:400, 580:790], cv2.COLOR_BGR2HSV)
+def _has_green_pills(frame) -> bool:
+    x1, y1, x2, y2 = BOARD_ROI
+    hsv = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    green = cv2.inRange(hsv, (40, 140, 140), (80, 255, 255))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(green)
+    for idx in range(1, count):
+        _, _, width, height, area = stats[idx]
+        if 120 <= width <= 175 and 25 <= height <= 55 and area > 2000:
+            return True
+    return False
+
+
+def _find_active_card(frame, cards=None) -> tuple[int, int] | None:
+    if cards or _has_green_pills(frame):
+        return None
+    x1, y1, x2, y2 = BOARD_ROI
+    hsv = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
     yellow = cv2.inRange(hsv, (18, 120, 150), (35, 255, 255))
-    return int(cv2.countNonZero(yellow)) >= 4000
+    if int(cv2.countNonZero(yellow)) < 4000:
+        return None
+    merged = cv2.dilate(yellow, np.ones((15, 15), np.uint8), iterations=1)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(merged)
+    best = None
+    for idx in range(1, count):
+        left, top, width, height, area = stats[idx]
+        if width < 100 or height < 100 or width > 280 or height > 300:
+            continue
+        raw_area = int(cv2.countNonZero(yellow[top:top + height, left:left + width]))
+        if raw_area < 4000:
+            continue
+        if best is None or raw_area > best[0]:
+            cx = x1 + int(left + width // 2)
+            cy = y1 + int(top + height // 2)
+            best = (raw_area, (cx, cy))
+    return best[1] if best is not None else None
 
 
 def _detect_cards(frame, *, target_tasks=None, include_points=True, catalog=None):
@@ -237,12 +265,13 @@ def detect_clan_games(frame, *, target_tasks=None, include_cards=True, include_p
         cards = _detect_cards(
             frame, target_tasks=target_tasks, include_points=include_points, catalog=catalog,
         ) if include_cards else []
+        active_card = _find_active_card(frame, cards)
         return {
             **base,
             'state': 'BOARD',
             'cards': cards,
-            'has_active_task': _has_active_task(frame, cards),
-            'active_card': ACTIVE_CARD_POS,
+            'has_active_task': active_card is not None,
+            'active_card': active_card,
         }
 
     if is_home(frame):
