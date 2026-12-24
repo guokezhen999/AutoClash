@@ -84,6 +84,9 @@ function syncDeviceHeader(live) {
         .filter(Boolean).join(' · ');
     status.className = `badge ${deviceTone(device)}`;
     status.textContent = running ? progressLabel(running) : deviceStateLabel(device);
+    const reconnect = byId('reconnect');
+    reconnect.hidden = isOnline(device) || device.busy || !device.serial.includes(':');
+    reconnect.disabled = connecting || current.loading || current.action || isDeviceBusyAction();
     byId('device-options').disabled = current.loading || current.action;
 }
 
@@ -368,8 +371,10 @@ function controls() {
         syncNavLive(null);
         return;
     }
-    const {device, data, pending, fault, action, error, info} = current;
+    const {device, data, pending, fault, action, info} = current;
     const {online, hasAccounts, busyUi, locked, emptyMessage} = viewMeta();
+    if (online) current.reconnectError = '';
+    const error = current.reconnectError || current.error;
     const accounts = data.accounts;
     const count = accounts.filter(account => account.selected).length;
     const problem = firstIssue(accounts);
@@ -572,6 +577,7 @@ async function connect(raw, fromForm = false) {
         return;
     }
     connecting = true;
+    if (!fromForm) current.reconnectError = '';
     revision++;
     byId('address').disabled = true;
     byId('connect-btn').disabled = true;
@@ -591,6 +597,7 @@ async function connect(raw, fromForm = false) {
         );
         if (target) await select(target);
     } catch (error) {
+        if (!fromForm && current?.device.serial === address) current.reconnectError = error.message;
         setConnectFeedback(error.message, 'error');
     } finally {
         revision++;
@@ -739,13 +746,11 @@ initDeviceDialog({
     current: () => current,
     devices: () => devices,
     isOnline,
-    isConnecting: () => connecting,
     deviceStateLabel,
     deviceTone,
     bump: () => { revision++; },
     syncListedDevice,
     refreshUi: () => { sidebar(); controls(); },
-    reconnect: serial => connect(serial),
     afterMigrate: async (result, sourceSerial, targetSerial) => {
         if (result.devices) {
             devices = result.devices;
@@ -783,6 +788,7 @@ initDeviceDialog({
 });
 
 // Event bindings
+byId('reconnect').onclick = () => connect(current.device.serial);
 byId('device-options').onclick = openDeviceDialog;
 byId('refresh').onclick = refresh;
 byId('retry').onclick = refresh;

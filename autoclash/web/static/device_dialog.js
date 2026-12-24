@@ -83,10 +83,6 @@ export function syncDeviceDialog() {
     status.textContent = ctx.deviceStateLabel(device);
     status.className = `badge ${ctx.deviceTone(device)}`.trim();
 
-    const tcp = device.serial.includes(':');
-    byId('dd-reconnect-row').hidden = online || device.busy || !tcp;
-    byId('reconnect').disabled = ctx.isConnecting() || busyUi;
-
     byId('res-width').disabled = resLocked;
     byId('res-height').disabled = resLocked;
     byId('res-save').disabled = resLocked;
@@ -234,12 +230,6 @@ export function initDeviceDialog(context) {
     byId('dd-close').onclick = closeDeviceDialog;
     dialog.onclick = event => {
         if (event.target === dialog) closeDeviceDialog();
-    };
-    byId('reconnect').onclick = async () => {
-        const view = ctx.current();
-        if (!view) return;
-        closeDeviceDialog();
-        await ctx.reconnect(view.device.serial);
     };
 
     byId('resolution-form').onsubmit = event => {

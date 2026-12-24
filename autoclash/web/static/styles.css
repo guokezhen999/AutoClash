@@ -216,7 +216,8 @@ i {
 }
 .device-identity strong { color: var(--ink); font-size: 17px; overflow-wrap: anywhere }
 .device-identity code { color: var(--ink-soft) }
-#device-options { margin-left: auto; color: var(--accent) }
+.device-actions { display: flex; align-items: center; gap: 10px; margin-left: auto }
+#device-options { color: var(--accent) }
 .device-nav {
     display: flex;
     align-items: stretch;

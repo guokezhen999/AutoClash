@@ -76,7 +76,10 @@
                         <span id="device-status" class="badge"></span>
                         <code id="device-serial"></code>
                         <span id="device-meta"></span>
-                        <button type="button" class="plain" id="device-options">设备设置</button>
+                        <div class="device-actions">
+                            <button type="button" id="reconnect" hidden>重新连接</button>
+                            <button type="button" class="plain" id="device-options">设备设置</button>
+                        </div>
                     </div>
                     <nav class="device-nav" aria-label="当前设备">
                         <a class="nav-link" href="#/config" data-page="config">运行配置</a>
@@ -701,14 +704,6 @@
         </header>
         <div class="dialog-body">
             <p id="dd-feedback" class="dialog-feedback" role="status" hidden></p>
-
-            <div id="dd-reconnect-row" class="dialog-section dialog-row" hidden>
-                <div>
-                    <h3>连接</h3>
-                    <p class="muted">设备当前离线，可尝试重新连接 ADB。</p>
-                </div>
-                <button type="button" id="reconnect">重新连接</button>
-            </div>
 
             <form id="resolution-form" class="dialog-section">
                 <div class="section-title">
