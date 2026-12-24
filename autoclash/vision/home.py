@@ -32,7 +32,15 @@ def _icon_scores(strip):
     hair = _coverage(hsv[21:32, 136:169], (18, 105, 205), (36, 235, 255))
     cork = _coverage(hsv[7:12, 175:186], (0, 65, 175), (21, 180, 255))
     potion = _coverage(hsv[37:56, 181:197], (80, 115, 175), (104, 255, 255))
-    return {'builder': min(cap, face, smile), 'barbarian_potion': min(hair, cork, potion)}
+    # The alternate goblin icon has a green forehead and tilted orange ears.
+    forehead = _coverage(hsv[22:36, 160:174], (28, 100, 185), (43, 235, 255))
+    left_ear = _coverage(hsv[27:40, 129:136], (5, 70, 190), (26, 210, 255))
+    right_ear = _coverage(hsv[53:61, 191:201], (5, 70, 190), (26, 210, 255))
+    return {
+        'builder': min(cap, face, smile),
+        'barbarian_potion': min(hair, cork, potion),
+        'goblin': min(forehead, left_ear, right_ear),
+    }
 
 
 def detect_home(frame):
@@ -46,7 +54,7 @@ def detect_home(frame):
     left, top, right, bottom = (round(value * scale) for value in ICON_STRIP)
     strip = cv2.resize(frame[top:bottom, left:right], (210, 70))
     scores = _icon_scores(strip)
-    if min(scores.values()) >= 0.65:
+    if scores['builder'] >= 0.65 and max(scores['barbarian_potion'], scores['goblin']) >= 0.65:
         return 'HOME', scores
     if max(scores.values()) < 0.20 and np.max(strip) >= 160:
         return 'NOT_HOME', scores
