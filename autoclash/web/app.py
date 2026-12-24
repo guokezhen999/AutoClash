@@ -22,7 +22,7 @@ from autoclash.runner.capture import read_manifest
 from autoclash.runner.manager import Manager
 from autoclash.vision.clan_games_catalog import clan_games_catalog_payload, get_task_icon_path
 from autoclash.web.schemas import (
-    AccountsReplace, Connect, CwlMedalsStart, DonateStart, Migrate, Patch, Resolution, SaveScreenshots, ShopClaim, ShopToken, Start,
+    AccountsReplace, Connect, CwlMedalsStart, DonateStart, ImportAccountConfig, Migrate, Patch, Resolution, SaveScreenshots, ShopClaim, ShopToken, Start,
 )
 from autoclash.web.shop import Shop
 from autoclash.web.store import Conflict, Store
@@ -81,6 +81,8 @@ async def invalid_request(request, error):
         return JSONResponse({'detail': '请检查商城账号选择或记录页码。'}, 422)
     if request.url.path.endswith('/donate'):
         return JSONResponse({'detail': '捐兵设置无效，请检查所选账号、单号运行时长（正整数分钟）、资源补给阈值（1~100%）和循环次数'}, 422)
+    if request.url.path.endswith('/import-config'):
+        return JSONResponse({'detail': '导入配置参数无效，请检查来源设备、来源账号和目标账号选择'}, 422)
     return JSONResponse({'detail': '设置无效，请检查任务开关、场数、换人次数、资源门槛、满仓跳过比例或都城捐币阈值'}, 422)
 
 
@@ -415,6 +417,15 @@ async def accounts(serial: str):
 async def patch(serial: str, body: Patch):
     # Store.create 已固定本次任务队列及配置快照，这里只更新后续启动使用的账号设置。
     return app.state.store.patch(serial, body)
+
+
+@app.post('/api/devices/{serial}/accounts/import-config')
+async def import_account_config(serial: str, body: ImportAccountConfig):
+    # 同 PATCH：只更新后续启动使用的账号配置，不影响正在执行的快照。
+    try:
+        return app.state.store.import_account_config(serial, body)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @app.put('/api/devices/{serial}/accounts')

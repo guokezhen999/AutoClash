@@ -114,6 +114,25 @@ class Patch(StrictModel):
     changes: Changes
 
 
+class ImportAccountConfig(StrictModel):
+    config_version: Count
+    source_serial: str = Field(min_length=1, max_length=128)
+    mode: Literal['template', 'match_name'] = 'template'
+    source_account_id: Optional[Positive] = None
+    target_account_ids: list[Positive] = Field(min_length=1)
+    include_selected: bool = False
+
+    @model_validator(mode='after')
+    def check_mode(self):
+        if self.mode == 'template' and self.source_account_id is None:
+            raise ValueError('请选择来源账号')
+        if self.mode == 'match_name' and self.source_account_id is not None:
+            raise ValueError('按同名账号导入无需指定来源账号')
+        if len(self.target_account_ids) != len(set(self.target_account_ids)):
+            raise ValueError('目标账号列表包含重复项')
+        return self
+
+
 class ShopClaim(StrictModel):
     account_ids: list[Positive] = Field(min_length=1)
 

@@ -7,7 +7,7 @@ let togglingScreenshots = false;
 
 function getLoopConfig(serial) {
     if (!loopConfigBySerial.has(serial)) {
-        loopConfigBySerial.set(serial, {count: '1', infinite: false});
+        loopConfigBySerial.set(serial, {count: '1', infinite: true});
     }
     return loopConfigBySerial.get(serial);
 }

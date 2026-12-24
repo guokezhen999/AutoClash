@@ -21,6 +21,14 @@ from autoclash.web.schemas import CwlMedalsStart, DonateStart
 RUN_LABELS = {'run': '任务运行', 'scan': '账号检测', 'cwl_medals': '查看联赛奖章', 'donate': '捐兵专用'}
 # devices.save_screenshots 旧值 0 / 1 分别表示关闭和保留关键画面。
 _ERRORS_ONLY = 2
+_ACCOUNT_CONFIG_COLUMNS = (
+    'sell', 'buy', 'sell_items', 'buy_items', 'capital',
+    'home_enabled', 'battles', 'max_skips', 'gold', 'elixir', 'dark_elixir',
+    'advanced_search', 'clan_games', 'event_rewards',
+    'donate_reinforcements', 'request_reinforcements', 'restart_after_deploy',
+    'wall_threshold', 'wall_spend_percent',
+    'skip_storage_ratio', 'capital_donate_threshold',
+)
 
 
 def _screenshot_settings(value):
@@ -447,6 +455,69 @@ class Store:
                 self.db.executemany(f'UPDATE accounts SET {assignments} WHERE id=? AND serial=?', params)
             self.db.execute('UPDATE devices SET config_version=config_version+1 WHERE serial=?', (serial,))
         return {'config_version': patch.config_version + 1}
+
+    def import_account_config(self, target_serial, body):
+        if body.source_serial == target_serial:
+            raise ValueError('来源设备不能与当前设备相同')
+        target_data = self._current(target_serial, body.config_version)
+        source_device = self.db.execute(
+            'SELECT scan_id FROM devices WHERE serial=?', (body.source_serial,)
+        ).fetchone()
+        if not source_device:
+            raise KeyError('来源设备不存在')
+        source_rows = (
+            self.db.execute(
+                'SELECT * FROM accounts WHERE serial=? AND scan_id=? ORDER BY position',
+                (body.source_serial, source_device['scan_id']),
+            ).fetchall()
+            if source_device['scan_id'] is not None else []
+        )
+        if not source_rows:
+            raise ValueError('来源设备没有可导入的账号配置')
+
+        target_by_id = {account['id']: account for account in target_data['accounts']}
+        if not set(body.target_account_ids).issubset(target_by_id):
+            raise Conflict('所选目标账号不在当前设备的账号列表中')
+
+        columns = (('selected',) if body.include_selected else ()) + _ACCOUNT_CONFIG_COLUMNS
+        assignments = ','.join(f'{column}=?' for column in columns)
+
+        if body.mode == 'template':
+            source_row = next((row for row in source_rows if row['id'] == body.source_account_id), None)
+            if source_row is None:
+                raise KeyError('来源账号不存在')
+            values = tuple(source_row[column] for column in columns)
+            updates = [(*values, account_id, target_serial) for account_id in body.target_account_ids]
+            source_account_name = source_row['display_name']
+        else:
+            source_by_name = {row['display_name']: row for row in source_rows}
+            updates = []
+            for account_id in body.target_account_ids:
+                source_row = source_by_name.get(target_by_id[account_id]['name'])
+                if source_row is not None:
+                    values = tuple(source_row[column] for column in columns)
+                    updates.append((*values, account_id, target_serial))
+            if not updates:
+                raise ValueError('所选账号在来源设备中没有找到同名配置')
+            source_account_name = None
+
+        with self.db:
+            self.db.executemany(
+                f'UPDATE accounts SET {assignments} WHERE id=? AND serial=?', updates
+            )
+            self.db.execute(
+                'UPDATE devices SET config_version=config_version+1 WHERE serial=?',
+                (target_serial,),
+            )
+
+        return dict(
+            self.accounts(target_serial),
+            source_serial=body.source_serial,
+            mode=body.mode,
+            source_account_name=source_account_name,
+            updated=len(updates),
+            skipped=len(body.target_account_ids) - len(updates),
+        )
 
     def replace_accounts(self, serial, body):
         device = self.db.execute(

@@ -69,6 +69,41 @@
       "icon": "winning_streak.png",
       "threshold": 0.82,
       "default": true
+    },
+    {
+      "id": "destroy_dark_elixir_drill",
+      "label": "摧毁暗黑重油钻井",
+      "icon": "destroy_dark_elixir_drill.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "gold_hunter",
+      "label": "金币猎手",
+      "icon": "gold_hunter.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "dark_elixir_challenge",
+      "label": "暗黑重油挑战",
+      "icon": "dark_elixir_challenge.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_elixir_storage",
+      "label": "摧毁圣水瓶",
+      "icon": "destroy_elixir_storage.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_elixir_collector",
+      "label": "拆除圣水收集器",
+      "icon": "destroy_elixir_collector.png",
+      "threshold": 0.82,
+      "default": true
     }
   ]
 }

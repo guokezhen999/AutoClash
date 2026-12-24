@@ -9,7 +9,7 @@ import {hideDrawer, initDrawer} from './drawer.js';
 import {renderAccountDrawer} from './account_view.js';
 import {
     applyBatchClanGamesDraft, getBatchClanGamesDraft, markPreserveBatchDraft,
-    prefillBatchFromAccount, renderBatchDrawer,
+    prefillBatchFromAccount, prefillBatchFromExternal, renderBatchDrawer,
 } from './batch_view.js';
 import {initRunView, liveSummary, renderRunView, watch} from './run_view.js';
 import {renderHistoryView} from './history_view.js';
@@ -21,6 +21,10 @@ import {
 import {
     closeAccountsDialog, initAccountsDialog, isAccountsDialogBusy, openAccountsDialog,
 } from './accounts_dialog.js';
+import {
+    closeImportConfigDialog, initImportConfigDialog, isImportConfigDialogBusy,
+    openImportConfigDialog, syncImportConfigDialog,
+} from './import_config_dialog.js';
 
 const STATE_LABELS = {
     device: '空闲',
@@ -142,7 +146,7 @@ function viewMeta() {
     const {device, data, fault, loading, action} = current;
     const online = isOnline(device);
     const hasAccounts = data.accounts.length > 0;
-    const busyUi = loading || action || isDeviceBusyAction() || isAccountsDialogBusy();
+    const busyUi = loading || action || isDeviceBusyAction() || isAccountsDialogBusy() || isImportConfigDialogBusy();
     const unavailable = !online || busyUi || Boolean(fault);
     const locked = unavailable || device.busy;
     const editLocked = busyUi || Boolean(fault) || !hasAccounts;
@@ -248,6 +252,7 @@ function renderActiveView(force = false) {
             locked: editLocked,
             onSaveBatch: saveBatch,
             onOpenAccount: openAccount,
+            onOpenImportConfig: () => openImportConfigDialog(),
             onOpenBatch: openBatch,
         });
         if (drawerKind === 'account' && accounts.length) {
@@ -256,6 +261,7 @@ function renderActiveView(force = false) {
                 onSaveBatch: saveBatch,
                 onSelectAccount: openAccount,
                 onOpenClanGames: openClanGamesAccount,
+                onImportToAccount: account => openImportConfigDialog({targetIds: [account.id]}),
                 onCopyToBatch: account => {
                     prefillBatchFromAccount(account);
                     openBatch();
@@ -406,6 +412,7 @@ function controls() {
     syncLaunchBar({device, locked, busyUi, hasAccounts, pending, count, problem, action, live});
     syncNavLive(live);
     syncDeviceDialog();
+    syncImportConfigDialog();
 
     renderActiveView(false);
 
@@ -491,6 +498,7 @@ async function select(device, info = '') {
     if (current?.pending) await current.writes;
     closeDeviceDialog();
     closeAccountsDialog();
+    closeImportConfigDialog();
     const view = {
         device,
         path: devicePath(device.serial),
@@ -538,6 +546,7 @@ async function refresh() {
             current = null;
             closeDeviceDialog();
             closeAccountsDialog();
+            closeImportConfigDialog();
             hideDrawer();
             watch(null);
             byId('workspace').hidden = true;
@@ -713,6 +722,34 @@ initAccountsDialog({
 });
 
 byId('open-accounts-editor').onclick = () => openAccountsDialog();
+
+initImportConfigDialog({
+    current: () => current,
+    devices: () => devices,
+    bump: () => { revision++; },
+    refreshUi: () => { sidebar(); controls(); },
+    onLoadToBatch: (sourceAccount, targetIds) => {
+        prefillBatchFromExternal(sourceAccount, targetIds);
+        openBatch();
+    },
+    afterImport: (view, result) => {
+        if (current !== view) return;
+        view.data = result;
+        view.fault = '';
+        view.error = '';
+        view.info = result.mode === 'template'
+            ? `已从 ${result.source_serial} 的「${result.source_account_name}」导入配置，应用到 ${result.updated} 个账号。`
+            : `已从 ${result.source_serial} 按同名匹配导入 ${result.updated} 个账号配置。`;
+        syncListedDevice(view.device.serial, {
+            config_version: result.config_version,
+            scan_state: result.scan_state,
+            count: result.accounts.length,
+        });
+        renderActiveView(true);
+        sidebar();
+        controls();
+    },
+});
 
 initDeviceDialog({
     current: () => current,

@@ -92,6 +92,7 @@
                                 <span>检测账号</span>
                             </button>
                             <button type="button" id="open-accounts-editor">编辑账号</button>
+                            <button type="button" id="open-import-config">导入配置</button>
                             <button type="button" id="open-batch" class="accent-outline">批量编辑</button>
                         </div>
                     </header>
@@ -118,11 +119,11 @@
 
                     <div id="launch-bar" class="launch-bar">
                         <div id="launch-params" class="launch-params">
-                            <div class="param" id="loop-control" title="整轮账号队列的循环次数；勾选「无限」则持续循环直到手动停止">
+                            <div class="param is-on" id="loop-control" title="整轮账号队列的循环次数；勾选「无限」则持续循环直到手动停止">
                                 <span>循环</span>
-                                <input type="number" id="loop-count" min="1" max="2147483647" step="1" value="1" aria-label="队列循环次数">
+                                <input type="number" id="loop-count" min="1" max="2147483647" step="1" value="1" aria-label="队列循环次数" disabled>
                                 <span>轮</span>
-                                <label class="param-check"><input type="checkbox" id="loop-infinite"><span>无限</span></label>
+                                <label class="param-check"><input type="checkbox" id="loop-infinite" checked><span>无限</span></label>
                             </div>
                             <select class="param" id="save-screenshots" aria-label="截图保存方式" title="按设备保存设置，下次运行或检测账号时生效">
                                 <option value="off">不保存截图</option>
@@ -603,6 +604,68 @@
             <footer class="drawer-foot">
                 <button type="button" id="ad-cancel">取消</button>
                 <button type="submit" id="ad-save" class="primary">保存账号列表</button>
+            </footer>
+        </form>
+    </dialog>
+
+    <!-- 从其他设备导入配置弹窗 -->
+    <dialog id="import-config-dialog" class="dialog import-config-dialog" aria-labelledby="ic-title">
+        <header class="dialog-head">
+            <div>
+                <h2 id="ic-title">从其他设备导入配置</h2>
+                <p class="muted">将其他设备的账号任务与进攻配置导入到当前设备，不影响来源设备。</p>
+            </div>
+            <button type="button" id="ic-close" class="icon-btn" aria-label="关闭">
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </header>
+        <div id="ic-empty" class="dialog-body" hidden>
+            <p class="placeholder">暂无其他包含账号配置的设备，请先在其他设备检测或添加账号。</p>
+        </div>
+        <form id="import-config-form">
+            <div class="dialog-body">
+                <p id="ic-feedback" class="dialog-feedback" role="status" hidden></p>
+
+                <div class="import-mode-row">
+                    <span class="import-label">导入方式</span>
+                    <div id="ic-mode" class="segmented" role="group" aria-label="导入方式">
+                        <button type="button" class="seg-btn" data-mode="template" aria-pressed="true">按指定账号导入</button>
+                        <button type="button" class="seg-btn" data-mode="match_name" aria-pressed="false">按同名账号导入</button>
+                    </div>
+                </div>
+
+                <div class="dialog-section">
+                    <div class="import-field-row">
+                        <label for="ic-source-device" class="import-label">来源设备</label>
+                        <select id="ic-source-device" aria-label="来源设备"></select>
+                    </div>
+                    <div id="ic-source-account-row" class="import-field-row">
+                        <label for="ic-source-account" class="import-label">来源账号</label>
+                        <select id="ic-source-account" aria-label="来源账号"></select>
+                    </div>
+                    <div id="ic-preview" class="import-preview"></div>
+                </div>
+
+                <div class="dialog-section">
+                    <div class="settings-heading">
+                        <h3>应用到当前设备账号</h3>
+                        <span id="ic-target-count" class="muted"></span>
+                        <button type="button" id="ic-sel-all" class="plain">全选</button>
+                        <button type="button" id="ic-sel-invert" class="plain">反选</button>
+                    </div>
+                    <div id="ic-targets" class="target-list"></div>
+                    <label class="import-option">
+                        <input type="checkbox" id="ic-include-selected">
+                        <span>同时覆盖「参与下次运行」勾选状态</span>
+                    </label>
+                </div>
+            </div>
+            <footer class="drawer-foot import-foot">
+                <button type="button" id="ic-cancel">取消</button>
+                <div class="import-foot-actions">
+                    <button type="button" id="ic-to-batch" class="accent-outline">载入到批量编辑</button>
+                    <button type="submit" id="ic-apply" class="primary">应用到已选账号</button>
+                </div>
             </footer>
         </form>
     </dialog>

@@ -1210,7 +1210,14 @@ time {
     font-weight: 400;
 }
 .settings-section > .field-label input { width: calc((100% - 12px) / 2) }
-.copy-settings { color: var(--accent); margin: 12px 0 0 auto }
+.account-detail-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 12px;
+}
+.copy-settings { color: var(--accent); margin: 0 }
 #batch-target-count { margin-right: auto; font-size: 13px; font-variant-numeric: tabular-nums }
 .settings-heading .plain { color: var(--accent); padding: 2px 4px }
 .target-list {
@@ -1739,6 +1746,103 @@ body:has(.config-details[open]) { overflow: hidden }
 }
 .account-edit-empty {
     padding: 20px 12px;
+}
+
+.import-config-dialog { width: min(640px, calc(100vw - 32px)) }
+.import-config-dialog .dialog-head p { font-family: inherit }
+.import-config-dialog .dialog-body {
+    max-height: min(68vh, 560px);
+    overflow-y: auto;
+}
+.import-mode-row,
+.import-field-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.import-field-row select {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 34px;
+    padding: 0 8px;
+    font-size: 13px;
+}
+.import-label {
+    flex: none;
+    width: 64px;
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--ink-soft);
+}
+.import-preview {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+}
+.import-preview-empty {
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+.import-preview-empty.error-text { color: var(--red) }
+.import-preview-empty.warn-text { color: var(--amber) }
+.import-preview-list {
+    margin: 0;
+    display: grid;
+    gap: 6px;
+    font-size: 12.5px;
+}
+.import-preview-list > div {
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1fr);
+    gap: 8px;
+    align-items: baseline;
+}
+.import-preview-list dt { color: var(--muted) }
+.import-preview-list dd {
+    margin: 0;
+    color: var(--ink-soft);
+    overflow-wrap: anywhere;
+}
+.import-preview-list .is-on dd {
+    color: var(--accent);
+    font-weight: 550;
+}
+#ic-target-count {
+    margin-right: auto;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+}
+.target-item.is-unmatched { opacity: 0.55 }
+.import-match-tag {
+    margin-left: auto;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    background: var(--line);
+    color: var(--muted);
+    flex: none;
+}
+.import-match-tag.ok {
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+.import-option {
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--ink-soft);
+}
+.import-foot {
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.import-foot-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
 }
 
 .stats-overview {

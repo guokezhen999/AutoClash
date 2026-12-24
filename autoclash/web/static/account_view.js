@@ -40,10 +40,16 @@ function renderDetail(account, locked) {
         onOpenClanGames: () => latestContext.onOpenClanGames(account.id),
     });
 
+    const footerActions = element('div', null, 'account-detail-actions');
+    const importBtn = element('button', '从其他设备导入', 'plain copy-settings');
+    importBtn.type = 'button';
+    importBtn.disabled = locked;
+    importBtn.onclick = () => latestContext.onImportToAccount?.(account);
     const copy = element('button', '复制到批量编辑', 'plain copy-settings');
     copy.type = 'button';
     copy.onclick = () => latestContext.onCopyToBatch(account);
-    detail.append(copy);
+    footerActions.append(importBtn, copy);
+    detail.append(footerActions);
 }
 
 export function renderAccountDrawer(accounts, requestedId, context) {

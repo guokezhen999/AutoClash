@@ -9,6 +9,8 @@ import {
 
 let draft = null;
 let copySourceId = null;
+let externalSourceAccount = null;
+let externalTargetIds = null;
 let preserveDraft = false;
 let targetIds = new Set();
 let latestAccounts = [];
@@ -17,6 +19,15 @@ let initialized = false;
 
 export function prefillBatchFromAccount(account) {
     copySourceId = account.id;
+    externalSourceAccount = null;
+    externalTargetIds = null;
+    preserveDraft = false;
+}
+
+export function prefillBatchFromExternal(account, preferredTargetIds = null) {
+    copySourceId = null;
+    externalSourceAccount = account;
+    externalTargetIds = preferredTargetIds ? [...preferredTargetIds] : null;
     preserveDraft = false;
 }
 
@@ -145,10 +156,20 @@ export function renderBatchDrawer(accounts, context) {
     latestContext = context;
 
     if (!accounts.length) return false;
-    if (showDrawer('batch')) {
+    if (showDrawer('batch') || externalSourceAccount) {
         setDrawerHeader('批量编辑');
-        if (preserveDraft && draft) {
+        if (preserveDraft && draft && !externalSourceAccount) {
             preserveDraft = false;
+        } else if (externalSourceAccount) {
+            draft = settingsValues(externalSourceAccount);
+            externalSourceAccount = null;
+            const validIds = new Set(accounts.map(account => account.id));
+            const preferred = (externalTargetIds || []).filter(id => validIds.has(id));
+            externalTargetIds = null;
+            const targets = preferred.length
+                ? preferred
+                : accounts.filter(account => account.selected).map(account => account.id);
+            targetIds = new Set(targets);
         } else {
             const source = accounts.find(account => account.id === copySourceId);
             copySourceId = null;

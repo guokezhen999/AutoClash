@@ -34,6 +34,7 @@ function initConfigView() {
         };
     }
     byId('details-close').onclick = () => byId('config-details').close();
+    byId('open-import-config').onclick = () => latestContext?.onOpenImportConfig?.();
     byId('open-batch').onclick = () => latestContext?.onOpenBatch();
 }
 
@@ -126,6 +127,7 @@ export function syncConfigControls(accounts, locked) {
     for (const input of document.querySelectorAll('#rows input[type=checkbox]')) {
         input.disabled = locked;
     }
+    byId('open-import-config').disabled = locked || !total;
     byId('open-batch').disabled = !total;
     byId('details-edit').disabled = locked;
 }

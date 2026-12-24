@@ -46,6 +46,11 @@ class ClanGamesCatalogTests(unittest.TestCase):
             'destroy_air_defense',
             'dark_elixir_heist',
             'winning_streak',
+            'destroy_dark_elixir_drill',
+            'gold_hunter',
+            'dark_elixir_challenge',
+            'destroy_elixir_storage',
+            'destroy_elixir_collector',
         ]
         self.assertEqual(list(catalog.keys()), expected_ids)
         self.assertEqual(catalog['destroy_mortar'].label, '摧毁迫击炮')
@@ -58,6 +63,11 @@ class ClanGamesCatalogTests(unittest.TestCase):
         self.assertEqual(catalog['destroy_air_defense'].label, '摧毁防空火箭')
         self.assertEqual(catalog['dark_elixir_heist'].label, '暗黑重油大案')
         self.assertEqual(catalog['winning_streak'].label, '连胜连捷')
+        self.assertEqual(catalog['destroy_dark_elixir_drill'].label, '摧毁暗黑重油钻井')
+        self.assertEqual(catalog['gold_hunter'].label, '金币猎手')
+        self.assertEqual(catalog['dark_elixir_challenge'].label, '暗黑重油挑战')
+        self.assertEqual(catalog['destroy_elixir_storage'].label, '摧毁圣水瓶')
+        self.assertEqual(catalog['destroy_elixir_collector'].label, '拆除圣水收集器')
         for spec in catalog.values():
             self.assertTrue(spec.icon_path.is_file())
             img = cv2.imread(str(spec.icon_path))
@@ -178,6 +188,42 @@ class ClanGamesVisionTests(unittest.TestCase):
                     'destroy_air_sweeper',
                     'winning_streak',
                     None,
+                ],
+            )
+
+        board5_img = cv2.imread(str(PIPELINE_DIR / '20261224_123455_230293.png'))
+        if board5_img is not None:
+            board5 = detect_clan_games(board5_img)
+            self.assertEqual(board5['state'], 'BOARD')
+            self.assertEqual(
+                [c['task_id'] for c in board5['cards']],
+                [
+                    None,
+                    None,
+                    'destroy_dark_elixir_drill',
+                    'gold_hunter',
+                    None,
+                    'dark_elixir_challenge',
+                    'destroy_elixir_storage',
+                    'winning_streak',
+                ],
+            )
+
+        board6_img = cv2.imread(str(PIPELINE_DIR / '20261224_123923_825979.png'))
+        if board6_img is not None:
+            board6 = detect_clan_games(board6_img)
+            self.assertEqual(board6['state'], 'BOARD')
+            self.assertEqual(
+                [c['task_id'] for c in board6['cards']],
+                [
+                    None,
+                    None,
+                    'destroy_dark_elixir_drill',
+                    'gold_hunter',
+                    None,
+                    'dark_elixir_challenge',
+                    'winning_streak',
+                    'destroy_elixir_collector',
                 ],
             )
 
