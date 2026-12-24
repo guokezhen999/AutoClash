@@ -1,0 +1,251 @@
+"""Vision recognition for Clan Games (部落竞赛) on Chinese 1600×900 screens."""
+
+import re
+
+import cv2
+import numpy as np
+
+from autoclash.vision.clan_games_catalog import load_clan_games_catalog
+from autoclash.vision.hud_ocr import is_home
+from autoclash.vision.ocr import find_text, has_text, read_int, read_text
+from autoclash.vision.sell_magic_item import _close_button
+from autoclash.vision.template import load_template, match_template
+
+
+CLOSE_POS = (1418, 56)
+CHALLENGE_TAB_POS = (621, 61)
+ACTIVE_CARD_POS = (685, 255)
+CONFIRM_ABANDON_POS = (973, 584)
+CANCEL_ABANDON_POS = (623, 584)
+
+ENTRANCE_ROI = (120, 80, 1440, 740)
+BOARD_ROI = (560, 140, 1400, 680)
+POPUP_ROI = (440, 130, 1360, 720)
+SCORE_ROIS = (
+    (195, 790, 455, 835),
+    (210, 795, 445, 830),
+)
+
+_SCORE_RE = re.compile(r'(\d+)\s*/\s*(\d+)')
+
+
+def parse_score_text(text: str) -> tuple[int | None, int | None]:
+    if not text:
+        return None, None
+    cleaned = (
+        text.replace('O', '0')
+        .replace('o', '0')
+        .replace('，', ',')
+        .replace(',', '')
+        .replace(' ', '')
+    )
+    match = _SCORE_RE.search(cleaned)
+    if not match:
+        return None, None
+    current = int(match.group(1))
+    maximum = int(match.group(2))
+    if maximum <= 0:
+        return None, None
+    return current, maximum
+
+
+def read_clan_games_score(frame) -> tuple[int | None, int | None]:
+    for x1, y1, x2, y2 in SCORE_ROIS:
+        crop = frame[y1:y2, x1:x2]
+        for mode in ('raw', 'white'):
+            text = read_text(crop, mode=mode, lang='eng', clean=True)
+            current, maximum = parse_score_text(text)
+            if current is not None and maximum is not None:
+                return current, maximum
+    return None, None
+
+
+def find_entrance(frame) -> tuple[int, int] | None:
+    x1, y1, x2, y2 = ENTRANCE_ROI
+    region = frame[y1:y2, x1:x2]
+    for mode in ('raw', 'white'):
+        box = find_text(region, '选择', exact=True, mode=mode, lang='chi_sim+eng')
+        if box is not None:
+            cx = x1 + box.center[0]
+            cy = min(frame.shape[0] - 20, y1 + box.bottom + 48)
+            return int(cx), int(cy)
+    return None
+
+
+def _find_popup_header(frame):
+    x1, y1, x2, y2 = POPUP_ROI
+    roi = frame[y1:y2, x1:x2]
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    gold = cv2.inRange(hsv, (18, 120, 180), (32, 255, 255))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(gold)
+    best = None
+    for idx in range(1, count):
+        left, top, width, height, area = stats[idx]
+        if width >= 350 and 35 <= height <= 95 and area >= 14000:
+            bbox = (x1 + int(left), y1 + int(top), x1 + int(left + width), y1 + int(top + height))
+            if best is None or area > best[0]:
+                best = (area, bbox)
+    if best is None:
+        return None, ''
+    bx1, by1, bx2, by2 = best[1]
+    title = read_text(frame[by1:by2, bx1 + 40:bx2 - 40], mode='auto', lang='chi_sim+eng')
+    return best[1], title
+
+
+def _find_action_button(frame, kind: str) -> tuple[int, int] | None:
+    x1, y1, x2, y2 = POPUP_ROI
+    roi = frame[y1:y2, x1:x2]
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    if kind == 'start':
+        mask = cv2.inRange(hsv, (35, 130, 140), (75, 255, 255))
+        expected = '开始'
+    else:
+        r1 = cv2.inRange(hsv, (0, 150, 150), (10, 255, 255))
+        r2 = cv2.inRange(hsv, (170, 150, 150), (180, 255, 255))
+        mask = cv2.bitwise_or(r1, r2)
+        expected = '放弃'
+    count, _, stats, centroids = cv2.connectedComponentsWithStats(mask)
+    candidates = []
+    for idx in range(1, count):
+        left, top, width, height, area = stats[idx]
+        if width >= 180 and height >= 75 and area >= 10000:
+            bx1, by1 = x1 + int(left), y1 + int(top)
+            bx2, by2 = bx1 + int(width), by1 + int(height)
+            candidates.append((area, (bx1, by1, bx2, by2), (x1 + int(centroids[idx][0]), y1 + int(centroids[idx][1]))))
+    candidates.sort(reverse=True)
+    for _, (bx1, by1, bx2, by2), center in candidates:
+        if has_text(frame[by1:by2, bx1:bx2], expected, exact=False):
+            return center
+    return None
+
+
+def _detect_confirm_abandon(frame):
+    if not has_text(frame[235:320, 680:920], '放弃挑战', exact=False):
+        return None
+    if not has_text(frame[540:630, 860:1080], '确定', exact=False):
+        return None
+    return {
+        'state': 'CONFIRM_ABANDON',
+        'confirm': CONFIRM_ABANDON_POS,
+        'cancel': CANCEL_ABANDON_POS,
+        'close': CANCEL_ABANDON_POS,
+    }
+
+
+def _is_challenge_tab_active(frame) -> bool:
+    patch = frame[90:104, 600:640]
+    return bool(patch.size and float(patch.mean()) >= 190.0)
+
+
+def _has_active_task(frame, cards) -> bool:
+    if cards:
+        return False
+    hsv = cv2.cvtColor(frame[150:400, 580:790], cv2.COLOR_BGR2HSV)
+    yellow = cv2.inRange(hsv, (18, 120, 150), (35, 255, 255))
+    return int(cv2.countNonZero(yellow)) >= 4000
+
+
+def _detect_cards(frame, *, target_tasks=None, include_points=True, catalog=None):
+    specs = load_clan_games_catalog() if catalog is None else catalog
+    target_set = set(specs) if target_tasks is None else set(target_tasks)
+
+    x1, y1, x2, y2 = BOARD_ROI
+    roi = frame[y1:y2, x1:x2]
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    green = cv2.inRange(hsv, (40, 140, 140), (80, 255, 255))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(green)
+
+    templates = []
+    for spec in specs.values():
+        try:
+            templates.append((spec, load_template(spec.icon_path, color=True)))
+        except FileNotFoundError:
+            continue
+
+    cards = []
+    for idx in range(1, count):
+        left, top, width, height, area = stats[idx]
+        if not (120 <= width <= 175 and 25 <= height <= 55 and area > 2000):
+            continue
+        px1 = x1 + int(left)
+        py1 = y1 + int(top)
+        px2 = px1 + int(width)
+        py2 = py1 + int(height)
+        icon_top = py1 - 156
+        if icon_top < 140:
+            continue
+        icon_roi = (px1 + 2, icon_top, px2 - 2, py1 - 6)
+        best_spec = None
+        best_score = 0.0
+        for spec, tpl in templates:
+            hit = match_template(
+                frame, tpl, roi=icon_roi, threshold=spec.threshold,
+                scales=(1.0,), mode='color', early_stop=0.97, name=spec.id,
+            )
+            if hit is not None and hit.score > best_score:
+                best_spec = spec
+                best_score = hit.score
+        points = None
+        if include_points:
+            points = read_int(frame[py1 + 3:py2 - 3, px1 + 10:px2 - 36], mode='auto', min_value=50, max_value=5000)
+        task_id = best_spec.id if best_spec is not None else None
+        cards.append({
+            'pill': (px1, py1, px2, py2),
+            'icon_roi': icon_roi,
+            'target': ((px1 + px2) // 2, py1 - 70),
+            'task_id': task_id,
+            'label': best_spec.label if best_spec is not None else None,
+            'match_score': round(best_score, 4),
+            'matched': bool(task_id is not None and task_id in target_set),
+            'points': points,
+        })
+    cards.sort(key=lambda item: (item['pill'][1] // 80, item['pill'][0]))
+    return cards
+
+
+def detect_clan_games(frame, *, target_tasks=None, include_cards=True, include_points=True,
+                      include_score=True, catalog=None):
+    if frame is None or frame.shape != (900, 1600, 3):
+        return {'state': 'UNKNOWN'}
+
+    confirm = _detect_confirm_abandon(frame)
+    if confirm is not None:
+        return confirm
+
+    close = _close_button(frame, *CLOSE_POS)
+    if close and has_text(frame[40:150, 180:430], '部落竞赛', exact=False):
+        score, max_score = read_clan_games_score(frame) if include_score else (None, None)
+        base = {'close': close, 'score': score, 'max_score': max_score}
+
+        start_btn = _find_action_button(frame, 'start')
+        if start_btn is not None:
+            _, title = _find_popup_header(frame)
+            return {**base, 'state': 'DETAIL_START', 'start': start_btn, 'title': title}
+
+        abandon_btn = _find_action_button(frame, 'abandon')
+        if abandon_btn is not None:
+            _, title = _find_popup_header(frame)
+            return {**base, 'state': 'DETAIL_ABANDON', 'abandon': abandon_btn, 'title': title}
+
+        header_bbox, title = _find_popup_header(frame)
+        if header_bbox is not None:
+            return {**base, 'state': 'DETAIL_BLOCKED', 'title': title}
+
+        if not _is_challenge_tab_active(frame):
+            return {**base, 'state': 'TABS', 'target': CHALLENGE_TAB_POS}
+
+        cards = _detect_cards(
+            frame, target_tasks=target_tasks, include_points=include_points, catalog=catalog,
+        ) if include_cards else []
+        return {
+            **base,
+            'state': 'BOARD',
+            'cards': cards,
+            'has_active_task': _has_active_task(frame, cards),
+            'active_card': ACTIVE_CARD_POS,
+        }
+
+    if is_home(frame):
+        return {'state': 'HOME', 'target': find_entrance(frame)}
+
+    return {'state': 'UNKNOWN'}

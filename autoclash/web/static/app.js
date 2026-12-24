@@ -1,12 +1,16 @@
 import {ICONS, api, byId, devicePath, element} from './api.js';
-import {accountName, initAccountNames} from './account_names.js';
-import {firstIssue, formatResolution, navigate, parseHash, setMagicItemCatalog} from './state.js';
+import {accountName, accountSubtitle, initAccountNames} from './account_names.js';
+import {firstIssue, formatResolution, navigate, parseHash, setClanGamesCatalog, setMagicItemCatalog} from './state.js';
 import {DEFAULT_SPECIAL_MODE, renderSpecialView, resolveSpecialMode} from './special_view.js';
 import {renderConfigView, syncConfigControls} from './config_view.js';
+import {renderClanGamesView} from './clan_games_view.js';
 import {initLaunchBar, launchParams, syncLaunchBar, syncLaunchLive} from './launch_bar.js';
 import {hideDrawer, initDrawer} from './drawer.js';
 import {renderAccountDrawer} from './account_view.js';
-import {prefillBatchFromAccount, renderBatchDrawer} from './batch_view.js';
+import {
+    applyBatchClanGamesDraft, getBatchClanGamesDraft, markPreserveBatchDraft,
+    prefillBatchFromAccount, renderBatchDrawer,
+} from './batch_view.js';
 import {initRunView, liveSummary, renderRunView, watch} from './run_view.js';
 import {renderHistoryView} from './history_view.js';
 import {renderStatisticsRows, showStatistics} from './statistics_view.js';
@@ -169,6 +173,15 @@ function openBatch() {
     go({page: 'config', drawer: 'batch'});
 }
 
+function openClanGamesAccount(accountId) {
+    lastAccountId = accountId;
+    go({page: 'clan-games', clanGamesScope: 'account', accountId});
+}
+
+function openClanGamesBatch() {
+    go({page: 'clan-games', clanGamesScope: 'batch'});
+}
+
 function openConfig() {
     go({page: 'config'});
 }
@@ -186,8 +199,9 @@ function renderActiveView(force = false) {
     if (activePage !== 'config' || route.drawer || !current?.data.accounts.length) {
         byId('config-details').close();
     }
+    const navPage = activePage === 'clan-games' ? 'config' : activePage;
     for (const link of document.querySelectorAll('.nav-link')) {
-        if (link.dataset.page === activePage) link.setAttribute('aria-current', 'page');
+        if (link.dataset.page === navPage) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
     }
     showStatistics(activePage === 'statistics');
@@ -199,6 +213,7 @@ function renderActiveView(force = false) {
     const accounts = current.data.accounts;
     const {editLocked, locked} = viewMeta();
     byId('view-config').hidden = activePage !== 'config';
+    byId('view-clan-games').hidden = activePage !== 'clan-games';
     byId('view-special').hidden = activePage !== 'special';
     byId('view-run').hidden = activePage !== 'run';
     byId('view-history').hidden = activePage !== 'history';
@@ -211,6 +226,7 @@ function renderActiveView(force = false) {
     const stateKey = [
         current.device.serial,
         activePage,
+        activePage === 'clan-games' ? (route.clanGamesScope || '') : '',
         activePage === 'special' ? specialMode : '',
         drawerKind || '',
         route.accountId ?? '',
@@ -239,6 +255,7 @@ function renderActiveView(force = false) {
                 locked: editLocked,
                 onSaveBatch: saveBatch,
                 onSelectAccount: openAccount,
+                onOpenClanGames: openClanGamesAccount,
                 onCopyToBatch: account => {
                     prefillBatchFromAccount(account);
                     openBatch();
@@ -255,6 +272,52 @@ function renderActiveView(force = false) {
             renderBatchDrawer(accounts, {
                 locked: editLocked,
                 onSaveBatch: saveBatch,
+                onOpenClanGames: openClanGamesBatch,
+            });
+        }
+    } else if (activePage === 'clan-games') {
+        if (!accounts.length) {
+            openConfig();
+            return;
+        }
+        if (route.clanGamesScope === 'batch') {
+            renderClanGamesView({
+                scopeLabel: '批量编辑草稿',
+                subtitle: '确认后返回批量编辑抽屉，再点击「应用到已选账号」统一保存。',
+                backLabel: '返回批量编辑',
+                submitLabel: '确定并返回',
+                value: getBatchClanGamesDraft(accounts),
+                locked: editLocked,
+                onSave: next => {
+                    applyBatchClanGamesDraft(next);
+                    openBatch();
+                },
+                onBack: () => {
+                    markPreserveBatchDraft();
+                    openBatch();
+                },
+            });
+        } else {
+            const account = accounts.find(item => item.id === (route.accountId ?? lastAccountId)) || accounts[0];
+            lastAccountId = account.id;
+            if (route.accountId !== account.id) {
+                navigate({page: 'clan-games', clanGamesScope: 'account', accountId: account.id}, true);
+                route = parseHash();
+            }
+            renderClanGamesView({
+                scopeLabel: accountName(account),
+                subtitle: accountSubtitle(account) || '配置该账号在家乡进攻时的部落竞赛策略与接收任务。',
+                backLabel: '返回账号设置',
+                submitLabel: '保存并返回',
+                value: account.home.clan_games,
+                locked: editLocked,
+                onSave: next => {
+                    saveBatch([{targets: [account], changes: {home: {clan_games: next}}}], false, {
+                        info: `已保存 ${accountName(account)} 的部落竞赛配置。`,
+                    });
+                    openAccount(account.id);
+                },
+                onBack: () => openAccount(account.id),
             });
         }
     } else if (activePage === 'special') {
@@ -450,6 +513,7 @@ async function select(device, info = '') {
         view.data = await api(`${view.path}/accounts`);
         if (current !== view) return;
         setMagicItemCatalog(view.data.magic_items);
+        setClanGamesCatalog(view.data.clan_games_tasks);
         renderActiveView(true);
     } catch (error) {
         view.error = error.message;
@@ -485,8 +549,8 @@ async function refresh() {
             const runChanged = previous.run_id !== device.run_id || previous.busy !== device.busy;
             const configChanged = current.data.config_version !== device.config_version
                 || current.data.scan_state !== device.scan_state;
-            // 仅运行状态变化时保留配置页与特殊功能页正在输入的内容和草稿。
-            if ((!current.fault && configChanged) || (runChanged && route.page !== 'config' && route.page !== 'special')) {
+            // 仅运行状态变化时保留配置页、部落竞赛配置页与特殊功能页正在输入的内容和草稿。
+            if ((!current.fault && configChanged) || (runChanged && !['config', 'clan-games', 'special'].includes(route.page))) {
                 await select(device);
             } else {
                 current.device = device;
@@ -598,7 +662,7 @@ async function act(kind, payload) {
 // Initialize modules
 initSidebarToggle();
 initAccountNames(() => {
-    if (route.page === 'config' || route.page === 'special') renderActiveView(true);
+    if (['config', 'clan-games', 'special'].includes(route.page)) renderActiveView(true);
     if (route.page === 'statistics') renderStatisticsRows();
     controls();
 });

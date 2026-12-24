@@ -13,7 +13,7 @@ from autoclash.vision.capital import (
     districts, next_raid_close_point, raid_chances, raid_points, return_home_button,
     treasury_button, treasury_close_point, treasury_contribute_ready, treasury_menu_item,
 )
-from autoclash.workflows.interrupt import handle_interrupt
+from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 from autoclash.workflows.reconnect import reconnect
 
 
@@ -32,11 +32,12 @@ SWIPE_JITTER = (24, 12)
 SWIPE_DURATION_JITTER = 70
 
 
-def _wait(device, expected):
+def _wait(device, expected, *, timeout=120):
     states = (expected,) if isinstance(expected, str) else expected
     counters = {}
     last_state = None
     last_log = time.monotonic()
+    deadline = time.monotonic() + timeout
     while True:
         sleep_jitter(0.6, 0.15)
         frame = device.screenshot()
@@ -48,7 +49,14 @@ def _wait(device, expected):
             logger.info('等待都城页面 %s，当前画面：%s', states, state)
             last_state = state
             last_log = now
-        handle_interrupt(device, frame, counters=counters)
+        if handle_interrupt(
+            device, frame, counters=counters,
+            raise_on_reconnect='HOME' not in states,
+        ) is not None:
+            deadline = time.monotonic() + timeout
+            continue
+        if now >= deadline:
+            raise ValueError(f'等待都城页面 {states} 超时，最后画面：{state}')
 
 
 def _scroll(device, frame, down):
@@ -165,7 +173,7 @@ def _prepare_home(device, frame, *, allow_reconnect=True):
             if not capital_home(frame):
                 recovered = _recover_home(device, frame) if allow_reconnect else None
                 if recovered is not None:
-                    return _prepare_home(device, recovered, allow_reconnect=False)
+                    raise ReconnectedToHome('定位家乡视角时掉线重连已回到家乡')
                 frame = _wait(device, 'HOME')
             if balloon(frame)[1] is not None:
                 return frame
@@ -204,7 +212,7 @@ def _enter_capital(device, frame, *, record=None):
             state = capital_state(frame)
             if state in MAP_ENTRY_STATES:
                 return frame
-            if handle_interrupt(device, frame, counters=counters) is not None:
+            if handle_interrupt(device, frame, counters=counters, raise_on_reconnect=True) is not None:
                 left_home = True
                 break
             if state != 'HOME':
@@ -346,16 +354,19 @@ def _open_raid_map(device, frame):
 
 
 def _return_home(device):
-    device.tap(103, 813, jitter=CORNER_JITTER)
-    for _ in range(3):
-        frame = _wait(device, 'CAPITAL')
-        point = return_home_button(frame)
-        if point is not None:
-            logger.info('识别到都城回营按钮，点击 %s', point)
-            device.tap(*point, jitter=CORNER_JITTER)
-            _wait(device, 'HOME')
-            return
-    raise ValueError('未识别到都城回营按钮')
+    try:
+        device.tap(103, 813, jitter=CORNER_JITTER)
+        for _ in range(3):
+            frame = _wait(device, 'CAPITAL')
+            point = return_home_button(frame)
+            if point is not None:
+                logger.info('识别到都城回营按钮，点击 %s', point)
+                device.tap(*point, jitter=CORNER_JITTER)
+                _wait(device, 'HOME')
+                return
+        raise ValueError('未识别到都城回营按钮')
+    except ReconnectedToHome:
+        return
 
 
 def raid_once(device, *, rng=None, record=None, on_attack=None,
@@ -372,65 +383,69 @@ def raid_once(device, *, rng=None, record=None, on_attack=None,
         record({'state': state}, frame)
     targets = []
     donated_total = 0
-    while True:
-        if state == 'HOME':
-            frame = _enter_capital(device, frame, record=record)
-            if frame is None:
-                if not targets:
-                    return {'status': 'NO_CHANCES'}
-                break
-        elif state == 'RAID_RESULT':
-            logger.info('都城结算，点击地图返回突袭界面')
-            if record:
-                record({'state': 'RAID_RESULT'}, frame)
-            device.tap(800, 778, jitter=BUTTON_JITTER)
-            frame = _wait(device, MAP_ENTRY_STATES)
-        state = capital_state(frame)
-        if donate_threshold is not None:
-            if state == 'NEXT_RAID':
-                frame = _close_next_raid(device, frame, record=record)
-                state = capital_state(frame)
-            elif state == 'RAID_MAP':
-                chances = raid_chances(frame)
-                if chances == 0:
-                    _return_home(device)
+    try:
+        while True:
+            if state == 'HOME':
+                frame = _enter_capital(device, frame, record=record)
+                if frame is None:
+                    if not targets:
+                        return {'status': 'NO_CHANCES'}
                     break
-                device.tap(103, 813, jitter=CORNER_JITTER)
-                frame = _wait(device, ('CAPITAL', 'NEXT_RAID'))
-                state = capital_state(frame)
+            elif state == 'RAID_RESULT':
+                logger.info('都城结算，点击地图返回突袭界面')
+                if record:
+                    record({'state': 'RAID_RESULT'}, frame)
+                device.tap(800, 778, jitter=BUTTON_JITTER)
+                frame = _wait(device, MAP_ENTRY_STATES)
+            state = capital_state(frame)
+            if donate_threshold is not None:
                 if state == 'NEXT_RAID':
                     frame = _close_next_raid(device, frame, record=record)
                     state = capital_state(frame)
-            if state == 'CAPITAL':
-                frame, donated = _donate_coins(device, frame, donate_threshold, record=record)
-                donated_total += donated
-        frame = _open_raid_map(device, frame)
-        chances = raid_chances(frame)
-        if chances is None:
-            frame = _wait(device, 'RAID_MAP')
+                elif state == 'RAID_MAP':
+                    chances = raid_chances(frame)
+                    if chances == 0:
+                        _return_home(device)
+                        break
+                    device.tap(103, 813, jitter=CORNER_JITTER)
+                    frame = _wait(device, ('CAPITAL', 'NEXT_RAID'))
+                    state = capital_state(frame)
+                    if state == 'NEXT_RAID':
+                        frame = _close_next_raid(device, frame, record=record)
+                        state = capital_state(frame)
+                if state == 'CAPITAL':
+                    frame, donated = _donate_coins(device, frame, donate_threshold, record=record)
+                    donated_total += donated
+            frame = _open_raid_map(device, frame)
             chances = raid_chances(frame)
-        if chances is None:
-            raise ValueError('未识别到突袭地图右下角次数，停止操作')
-        logger.info('突袭地图剩余次数：%d', chances)
-        if record:
-            record({'state': 'RAID_MAP', 'chances': chances}, frame)
-        if chances == 0:
-            _return_home(device)
-            break
-        if len(targets) >= 6:
-            raise ValueError('已执行 6 次突袭，停止重复进攻')
-        targets.append(_choose_district(device, frame, record=record))
-        device.tap(944, 797, jitter=BUTTON_JITTER)
-        confirm_frame = _wait(device, 'CONFIRM')
-        if record:
-            record({'state': 'CONFIRM'}, confirm_frame)
-        device.tap(1319, 519, jitter=BUTTON_JITTER)
-        frame = _deploy(device, rng, record=record)
-        if on_attack:
-            on_attack(len(targets))
-        if frame is None:
-            logger.info('兵种与法术均已耗尽，重新启动游戏')
-            device.restart_game()
-            frame = _wait(device, START_STATES)
-        state = capital_state(frame)
+            if chances is None:
+                frame = _wait(device, 'RAID_MAP')
+                chances = raid_chances(frame)
+            if chances is None:
+                raise ValueError('未识别到突袭地图右下角次数，停止操作')
+            logger.info('突袭地图剩余次数：%d', chances)
+            if record:
+                record({'state': 'RAID_MAP', 'chances': chances}, frame)
+            if chances == 0:
+                _return_home(device)
+                break
+            if len(targets) >= 6:
+                raise ValueError('已执行 6 次突袭，停止重复进攻')
+            targets.append(_choose_district(device, frame, record=record))
+            device.tap(944, 797, jitter=BUTTON_JITTER)
+            confirm_frame = _wait(device, 'CONFIRM')
+            if record:
+                record({'state': 'CONFIRM'}, confirm_frame)
+            device.tap(1319, 519, jitter=BUTTON_JITTER)
+            frame = _deploy(device, rng, record=record)
+            if on_attack:
+                on_attack(len(targets))
+            if frame is None:
+                logger.info('兵种与法术均已耗尽，重新启动游戏')
+                device.restart_game()
+                frame = _wait(device, START_STATES)
+            state = capital_state(frame)
+    except ReconnectedToHome:
+        logger.info('都城进攻中途掉线重连已回到家乡，跳过当前步骤')
+        return {'status': 'RECONNECTED', 'target_percents': targets, 'donated_coins': donated_total}
     return {'status': 'HOME', 'target_percents': targets, 'donated_coins': donated_total}

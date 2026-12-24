@@ -8,7 +8,7 @@ import cv2
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.buy_magic_item import detect_buy_magic_item, medal_balance, remaining
 from autoclash.vision.magic_item_catalog import BUY_ITEMS, normalize_buy_items
-from autoclash.workflows.interrupt import handle_interrupt
+from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 from autoclash.workflows.sell_magic_item import _tap
 
 
@@ -33,7 +33,10 @@ def _wait(device, states, record, *, recover_states=None, items=None):
             if record:
                 record(screen, frame)
             return frame, screen
-        if handle_interrupt(device, frame, record=record, counters=counters) is not None:
+        if handle_interrupt(
+            device, frame, record=record, counters=counters,
+            raise_on_reconnect='HOME' not in active_states,
+        ) is not None:
             deadline = time.monotonic() + 10
             if recover_states is not None:
                 active_states = recover_states
@@ -138,8 +141,8 @@ def buy_magic_item(device, record=None, *, items=None, on_error=None):
         return {'state': 'DONE', 'submitted': {}}
     submitted = {}
     skipped = []
-    view = _open_shop(device, record, items=target_items)
     try:
+        view = _open_shop(device, record, items=target_items)
         for name in target_items:
             view, card = _find(device, view, name, target_items, record)
             view, count = _buy(device, view, name, card, target_items, record)
@@ -150,6 +153,11 @@ def buy_magic_item(device, record=None, *, items=None, on_error=None):
                     on_error(f'未能确认{label}', view[0])
                 skipped.append(name)
             submitted[name] = count or 0
+        _tap(device, view[1]['close'], jitter=CLOSE_JITTER)
+        _wait(device, ('HOME',), record, items=target_items)
+    except ReconnectedToHome:
+        logger.info('购买魔法物品中途掉线重连已回到家乡，跳过当前步骤')
+        return {'state': 'RECONNECTED', 'submitted': submitted, 'skipped': skipped}
     except (ValueError, RuntimeError, OSError, cv2.error) as error:
         if on_error:
             on_error(error)
@@ -161,8 +169,6 @@ def buy_magic_item(device, record=None, *, items=None, on_error=None):
             _tap(device, screen['close'], jitter=CLOSE_JITTER)
             _wait(device, ('HOME',), record, items=target_items)
         raise
-    _tap(device, view[1]['close'], jitter=CLOSE_JITTER)
-    _wait(device, ('HOME',), record, items=target_items)
     if skipped:
         return {'state': 'PARTIAL', 'submitted': submitted, 'skipped': skipped}
     return {'state': 'DONE', 'submitted': submitted}
@@ -192,6 +198,8 @@ def buy_verified(device, record=None, *, items=None, on_error=None):
         spent = balances[0] - balances[-1]
     balance = next((value for value in reversed(balances) if value is not None), None)
     result.update(expected=expected, spent=spent, raid_medals=balance)
+    if result['state'] == 'RECONNECTED':
+        return result
     if spent != expected:
         if on_error:
             on_error(f'奖章支出未核实：预计 {expected}，实测 {spent}', last_shop)

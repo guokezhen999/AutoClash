@@ -36,6 +36,8 @@ function renderDetail(account, locked) {
         },
         onItems: (key, items) => save({[key]: items}),
         onAdvanced: next => save({home: {advanced_search: next}}),
+        onClanGames: next => save({home: {clan_games: next}}),
+        onOpenClanGames: () => latestContext.onOpenClanGames(account.id),
     });
 
     const copy = element('button', '复制到批量编辑', 'plain copy-settings');

@@ -3,6 +3,7 @@ import {accountName} from './account_names.js';
 export const TASKS = {sell: '出售', buy: '购买', capital: '都城', home: '家乡'};
 export const TASK_LABELS = {
     ...TASKS,
+    clan_games: '部落竞赛',
     cwl_medals: '联赛奖章',
     donate: '捐兵专用',
     scan: '检测账号',
@@ -44,6 +45,7 @@ export const HOME_SWITCH_DEFS = [
 export const MAX_INT = 2147483647;
 
 let magicItemCatalog = {sell: [], buy: []};
+let clanGamesCatalog = [];
 
 export function setMagicItemCatalog(catalog) {
     if (catalog && Array.isArray(catalog.sell) && Array.isArray(catalog.buy)) {
@@ -53,6 +55,82 @@ export function setMagicItemCatalog(catalog) {
 
 export function getMagicItemCatalog() {
     return magicItemCatalog;
+}
+
+export function setClanGamesCatalog(tasks) {
+    if (Array.isArray(tasks)) {
+        clanGamesCatalog = tasks;
+    }
+}
+
+export function getClanGamesCatalog() {
+    return clanGamesCatalog;
+}
+
+export function defaultClanGamesTasks() {
+    return clanGamesCatalog.filter(item => item.default).map(item => item.id);
+}
+
+export function normalizeClanGames(raw) {
+    const data = raw && typeof raw === 'object' ? raw : {};
+    const mode = data.mode === 'abandon_only' ? 'abandon_only' : 'accept';
+    const afterMax = data.after_max_score === 'abandon_only' ? 'abandon_only' : 'stop';
+    const maxScore = cleanNonNegNumber(data.max_score, false);
+    const catalogIds = clanGamesCatalog.map(item => item.id);
+    let tasks;
+    if (Array.isArray(data.tasks)) {
+        const seen = new Set(data.tasks.filter(id => typeof id === 'string'));
+        tasks = catalogIds.length
+            ? catalogIds.filter(id => seen.has(id))
+            : [...seen];
+    } else {
+        tasks = defaultClanGamesTasks();
+    }
+    return {
+        enabled: Boolean(data.enabled),
+        mode,
+        max_score: maxScore,
+        after_max_score: afterMax,
+        tasks,
+    };
+}
+
+export function clanGamesIssue(raw) {
+    const cfg = normalizeClanGames(raw);
+    if (!cfg.enabled) return '';
+    if (cfg.mode === 'accept' && !cfg.tasks.length) {
+        return '已启用部落竞赛，请至少选择一项要接收的任务';
+    }
+    return '';
+}
+
+export function clanGamesSummary(raw, {forDetails = false} = {}) {
+    const cfg = normalizeClanGames(raw);
+    const labels = new Map(clanGamesCatalog.map(item => [item.id, item.label]));
+    const taskNames = cfg.tasks.map(id => labels.get(id) || id);
+    const parts = [];
+    if (cfg.mode === 'abandon_only') {
+        parts.push('仅放弃不在范围的任务');
+        parts.push(taskNames.length ? `保留 ${taskNames.length} 项` : '全部可放弃');
+    } else {
+        if (cfg.max_score != null) {
+            const afterText = cfg.after_max_score === 'abandon_only' ? '后转为仅放弃' : '分后不接收';
+            parts.push(`${cfg.max_score.toLocaleString('zh-CN')}${cfg.after_max_score === 'abandon_only' ? ' 分' : ' '}${afterText}`);
+        } else {
+            parts.push('不限积分');
+        }
+        if (taskNames.length) {
+            const preview = taskNames.length <= 2
+                ? taskNames.join('、')
+                : `${taskNames.slice(0, 2).join('、')}等 ${taskNames.length} 项`;
+            parts.push(preview);
+        } else {
+            parts.push('未选任务');
+        }
+    }
+    if (cfg.enabled) return parts.join(' · ');
+    if (forDetails) return '关闭';
+    return `未启用（${parts.join(' · ')}）`;
 }
 
 export function magicItemSummary(kind, ids) {
@@ -207,6 +285,8 @@ export function accountIssue(account) {
     if (home.enabled) {
         const advError = advancedSearchIssue(home.advanced_search);
         if (advError) return advError;
+        const cgError = clanGamesIssue(home.clan_games);
+        if (cgError) return cgError;
         if (RESOURCES.every(key => home[key] == null) && !hasActiveAdvancedSearch(home.advanced_search)) {
             return '已开启家乡进攻，请至少填写一项资源门槛或启用高级条件';
         }
@@ -239,13 +319,20 @@ const SPECIAL_MODE = /^[a-z0-9-]+$/;
 
 export function parseHash() {
     const raw = window.location.hash.replace(/^#\/?/, '').trim();
-    const [head, first, second] = raw.split('/').filter(Boolean);
-    const base = {page: 'config', drawer: null, accountId: null, runId: null, specialMode: null};
+    const [head, first, second, third] = raw.split('/').filter(Boolean);
+    const base = {page: 'config', drawer: null, accountId: null, runId: null, specialMode: null, clanGamesScope: null};
     const accountId = value => (ACCOUNT_ID.test(value || '') ? Number(value) : null);
 
     if (head === 'config') {
-        if (first === 'batch') return {...base, drawer: 'batch'};
-        if (first === 'account') return {...base, drawer: 'account', accountId: accountId(second)};
+        if (first === 'batch') {
+            if (second === 'clan-games') return {...base, page: 'clan-games', clanGamesScope: 'batch'};
+            return {...base, drawer: 'batch'};
+        }
+        if (first === 'account') {
+            const id = accountId(second);
+            if (third === 'clan-games') return {...base, page: 'clan-games', clanGamesScope: 'account', accountId: id};
+            return {...base, drawer: 'account', accountId: id};
+        }
         return base;
     }
     if (head === 'batch') return {...base, drawer: 'batch'};
@@ -262,6 +349,10 @@ export function parseHash() {
 }
 
 export function routeHash(route) {
+    if (route.page === 'clan-games') {
+        if (route.clanGamesScope === 'batch') return '#/config/batch/clan-games';
+        return route.accountId != null ? `#/config/account/${route.accountId}/clan-games` : '#/config';
+    }
     if (route.page === 'special') {
         return route.specialMode ? `#/special/${route.specialMode}` : '#/special';
     }
@@ -276,7 +367,9 @@ export function routeHash(route) {
 }
 
 export function navigate(route, replace = false) {
-    const target = routeHash({page: 'config', drawer: null, accountId: null, runId: null, specialMode: null, ...route});
+    const target = routeHash({
+        page: 'config', drawer: null, accountId: null, runId: null, specialMode: null, clanGamesScope: null, ...route,
+    });
     if (window.location.hash === target) return false;
     if (replace) {
         window.history.replaceState(null, '', target);

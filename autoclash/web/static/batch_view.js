@@ -3,11 +3,13 @@ import {accountLabel, accountName} from './account_names.js';
 import {setDrawerHeader, showDrawer} from './drawer.js';
 import {renderSettings, settingsValues} from './settings_form.js';
 import {
-    ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, advancedSearchIssue, normalizeAdvancedSearch,
+    ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS,
+    advancedSearchIssue, clanGamesIssue, normalizeAdvancedSearch, normalizeClanGames,
 } from './state.js';
 
 let draft = null;
 let copySourceId = null;
+let preserveDraft = false;
 let targetIds = new Set();
 let latestAccounts = [];
 let latestContext = null;
@@ -15,6 +17,25 @@ let initialized = false;
 
 export function prefillBatchFromAccount(account) {
     copySourceId = account.id;
+    preserveDraft = false;
+}
+
+export function getBatchClanGamesDraft(accounts) {
+    if (!draft && accounts?.length) {
+        draft = settingsValues(accounts[0]);
+    }
+    return normalizeClanGames(draft?.clan_games);
+}
+
+export function applyBatchClanGamesDraft(next) {
+    if (draft) {
+        draft.clan_games = normalizeClanGames(next);
+    }
+    preserveDraft = true;
+}
+
+export function markPreserveBatchDraft() {
+    if (draft) preserveDraft = true;
 }
 
 function buildPayload() {
@@ -43,6 +64,9 @@ function buildPayload() {
     const advError = advancedSearchIssue(draft.advanced_search);
     if (advError) return {error: advError};
     home.advanced_search = normalizeAdvancedSearch(draft.advanced_search);
+    const cgError = clanGamesIssue(draft.clan_games);
+    if (cgError) return {error: cgError};
+    home.clan_games = normalizeClanGames(draft.clan_games);
     return {changes};
 }
 
@@ -122,13 +146,17 @@ export function renderBatchDrawer(accounts, context) {
 
     if (!accounts.length) return false;
     if (showDrawer('batch')) {
-        const source = accounts.find(account => account.id === copySourceId);
-        copySourceId = null;
         setDrawerHeader('批量编辑');
-        draft = settingsValues(source || accounts[0]);
-        let targets = accounts.filter(account => account.selected);
-        if (source && !targets.length) targets = accounts.filter(account => account !== source);
-        targetIds = new Set(targets.map(account => account.id));
+        if (preserveDraft && draft) {
+            preserveDraft = false;
+        } else {
+            const source = accounts.find(account => account.id === copySourceId);
+            copySourceId = null;
+            draft = settingsValues(source || accounts[0]);
+            let targets = accounts.filter(account => account.selected);
+            if (source && !targets.length) targets = accounts.filter(account => account !== source);
+            targetIds = new Set(targets.map(account => account.id));
+        }
     }
     renderTargets(accounts);
     renderSettings(byId('batch-sections'), draft, context.locked, {
@@ -148,6 +176,14 @@ export function renderBatchDrawer(accounts, context) {
         onAdvanced: next => {
             draft.advanced_search = normalizeAdvancedSearch(next);
             updatePreview();
+        },
+        onClanGames: next => {
+            draft.clan_games = normalizeClanGames(next);
+            updatePreview();
+        },
+        onOpenClanGames: () => {
+            preserveDraft = true;
+            context.onOpenClanGames?.();
         },
     });
     updatePreview();

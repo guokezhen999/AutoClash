@@ -20,6 +20,7 @@ from autoclash.device.discovery import (
 )
 from autoclash.runner.capture import read_manifest
 from autoclash.runner.manager import Manager
+from autoclash.vision.clan_games_catalog import clan_games_catalog_payload, get_task_icon_path
 from autoclash.web.schemas import (
     AccountsReplace, Connect, CwlMedalsStart, DonateStart, Migrate, Patch, Resolution, SaveScreenshots, ShopClaim, ShopToken, Start,
 )
@@ -211,6 +212,19 @@ async def _launch(serial, start=None):
 @app.get('/store')
 async def store_page():
     return FileResponse(STATIC / 'shop.html')
+
+
+@app.get('/api/clan-games/catalog')
+async def clan_games_catalog():
+    return {'tasks': clan_games_catalog_payload()}
+
+
+@app.get('/api/clan-games/tasks/{task_id}/icon')
+async def clan_games_task_icon(task_id: str):
+    path = get_task_icon_path(task_id)
+    if path is None or not path.is_file():
+        raise HTTPException(404, '竞赛任务图标不存在')
+    return FileResponse(path, media_type='image/png')
 
 
 @app.get('/api/shop/state')

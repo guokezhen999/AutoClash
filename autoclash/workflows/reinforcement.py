@@ -9,7 +9,7 @@ import numpy as np
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.home import read_home_resources, resources_below_ratio
 from autoclash.vision.reinforcement import detect_reinforcement, donation_buttons
-from autoclash.workflows.interrupt import handle_interrupt
+from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 
 
 logger = logging.getLogger(__name__)
@@ -144,78 +144,101 @@ def handle_reinforcements(device, frame, *, donate=False, request=True, record=N
         return 'SKIPPED'
     interrupt_counters = {}
     result = 'UNAVAILABLE'
-    for attempt in range(MAX_INTERRUPT_RETRIES + 1):
-        screen = detect_reinforcement(frame)
-        if screen['state'] == 'UNKNOWN':
-            if (
-                attempt < MAX_INTERRUPT_RETRIES
-                and handle_interrupt(device, frame, record=record, counters=interrupt_counters) is not None
-            ):
-                _, frame = _poll_reinforcement(device)
-                continue
+    try:
+        for attempt in range(MAX_INTERRUPT_RETRIES + 1):
+            screen = detect_reinforcement(frame)
+            if screen['state'] == 'UNKNOWN':
+                if (
+                    attempt < MAX_INTERRUPT_RETRIES
+                    and handle_interrupt(
+                        device, frame, record=record, counters=interrupt_counters,
+                        raise_on_reconnect=True,
+                    ) is not None
+                ):
+                    _, frame = _poll_reinforcement(device)
+                    continue
+                if record:
+                    record(screen, frame)
+                break
             if record:
                 record(screen, frame)
-            break
-        if record:
-            record(screen, frame)
-        if screen['state'] == 'HOME':
-            if not screen['target']:
-                logger.info('未找到部落聊天入口，跳过增援流程')
-                return 'UNAVAILABLE'
-            logger.info('打开部落聊天')
-            screen, frame = _tap_and_wait(device, screen['target'], CHAT_STATES, record)
             if screen['state'] == 'HOME':
-                logger.info('部落聊天未打开，跳过增援流程')
-                return 'UNAVAILABLE'
-            if (
-                screen['state'] == 'UNKNOWN'
-                and attempt < MAX_INTERRUPT_RETRIES
-                and handle_interrupt(device, frame, record=record, counters=interrupt_counters) is not None
-            ):
-                _, frame = _poll_reinforcement(device)
-                continue
+                if not screen['target']:
+                    logger.info('未找到部落聊天入口，跳过增援流程')
+                    return 'UNAVAILABLE'
+                logger.info('打开部落聊天')
+                screen, frame = _tap_and_wait(device, screen['target'], CHAT_STATES, record)
+                if screen['state'] == 'HOME':
+                    logger.info('部落聊天未打开，跳过增援流程')
+                    return 'UNAVAILABLE'
+                if (
+                    screen['state'] == 'UNKNOWN'
+                    and attempt < MAX_INTERRUPT_RETRIES
+                    and handle_interrupt(
+                        device, frame, record=record, counters=interrupt_counters,
+                        raise_on_reconnect=True,
+                    ) is not None
+                ):
+                    _, frame = _poll_reinforcement(device)
+                    continue
 
-        if donate and screen['state'] in CHAT_STATES:
-            screen, frame, _ = _donate(device, screen, frame, record)
-            donate = False
-        if not request:
-            result = 'DONATION_CHECKED'
+            if donate and screen['state'] in CHAT_STATES:
+                screen, frame, _ = _donate(device, screen, frame, record)
+                donate = False
+                if (
+                    screen['state'] == 'UNKNOWN'
+                    and attempt < MAX_INTERRUPT_RETRIES
+                    and handle_interrupt(
+                        device, frame, record=record, counters=interrupt_counters,
+                        raise_on_reconnect=True,
+                    ) is not None
+                ):
+                    _, frame = _poll_reinforcement(device)
+                    continue
+            if not request:
+                result = 'DONATION_CHECKED'
+                break
+
+            if screen['state'] == 'CASTLE_READY':
+                logger.info('点击城堡+')
+                screen, frame = _tap_and_wait(
+                    device, screen['target'], ('REQUEST_DIALOG', 'COOLDOWN', 'CASTLE_DISABLED'), record,
+                )
+                if (
+                    screen['state'] == 'UNKNOWN'
+                    and attempt < MAX_INTERRUPT_RETRIES
+                    and handle_interrupt(
+                        device, frame, record=record, counters=interrupt_counters,
+                        raise_on_reconnect=True,
+                    ) is not None
+                ):
+                    _, frame = _poll_reinforcement(device)
+                    continue
+
+            if screen['state'] == 'CASTLE_DISABLED':
+                logger.info('请求增援按钮为灰色，直接关闭部落聊天')
+                result = 'DISABLED'
+            elif screen['state'] == 'COOLDOWN':
+                logger.info('增援请求倒计时中，直接关闭部落聊天')
+                result = 'COOLDOWN'
+            elif screen['state'] == 'REQUEST_DIALOG' and screen.get('target'):
+                logger.info('发送增援请求')
+                screen, frame = _tap_and_wait(device, screen['target'], CHAT_STATES + ('HOME',), record)
+                if screen['state'] != 'REQUEST_DIALOG':
+                    result = 'SUBMITTED'
             break
 
-        if screen['state'] == 'CASTLE_READY':
-            logger.info('点击城堡+')
-            screen, frame = _tap_and_wait(
-                device, screen['target'], ('REQUEST_DIALOG', 'COOLDOWN', 'CASTLE_DISABLED'), record,
-            )
-            if (
-                screen['state'] == 'UNKNOWN'
-                and attempt < MAX_INTERRUPT_RETRIES
-                and handle_interrupt(device, frame, record=record, counters=interrupt_counters) is not None
-            ):
-                _, frame = _poll_reinforcement(device)
-                continue
-
-        if screen['state'] == 'CASTLE_DISABLED':
-            logger.info('请求增援按钮为灰色，直接关闭部落聊天')
-            result = 'DISABLED'
-        elif screen['state'] == 'COOLDOWN':
-            logger.info('增援请求倒计时中，直接关闭部落聊天')
-            result = 'COOLDOWN'
-        elif screen['state'] == 'REQUEST_DIALOG' and screen.get('target'):
-            logger.info('发送增援请求')
-            screen, frame = _tap_and_wait(device, screen['target'], CHAT_STATES + ('HOME',), record)
-            if screen['state'] != 'REQUEST_DIALOG':
-                result = 'SUBMITTED'
-        break
-
-    # Never resubmit if the dialog stays open or the send button is disabled.
-    if screen['state'] == 'REQUEST_DIALOG':
-        logger.info('请求增援弹窗未关闭，取消并返回部落聊天')
-        screen, frame = _tap_and_wait(device, screen['close'], CHAT_STATES + ('HOME',), record)
-    if result == 'UNAVAILABLE':
-        logger.info('增援不可用，跳过请求')
-    close_clan_chat(device, frame, screen=screen, record=record, interrupt_counters=interrupt_counters)
-    return result
+        # Never resubmit if the dialog stays open or the send button is disabled.
+        if screen['state'] == 'REQUEST_DIALOG':
+            logger.info('请求增援弹窗未关闭，取消并返回部落聊天')
+            screen, frame = _tap_and_wait(device, screen['close'], CHAT_STATES + ('HOME',), record)
+        if result == 'UNAVAILABLE':
+            logger.info('增援不可用，跳过请求')
+        close_clan_chat(device, frame, screen=screen, record=record, interrupt_counters=interrupt_counters)
+        return result
+    except ReconnectedToHome:
+        logger.info('增援流程中途掉线重连已回到家乡，跳过当前步骤')
+        return 'RECONNECTED'
 
 
 def donate_loop(

@@ -6,7 +6,7 @@ import cv2
 
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.upgrade_wall import detect_upgrade_wall
-from autoclash.workflows.interrupt import handle_interrupt
+from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 
 
 logger = logging.getLogger(__name__)
@@ -19,12 +19,19 @@ def _tap(device, point):
 
 
 def _observe(device, record, expected, *, delay=0.2, closing=False):
+    counters = {}
     for attempt in range(4):
         sleep_jitter(delay if not attempt else 0.16, 0.03)
         frame = device.screenshot()
         screen = detect_upgrade_wall(frame, closing=closing)
         if screen['state'] in expected:
             break
+        if screen['state'] == 'UNKNOWN':
+            if handle_interrupt(
+                device, frame, record=record, counters=counters,
+                raise_on_reconnect='HOME' not in expected,
+            ) is not None:
+                continue
     if record:
         record(screen, frame)
     return screen, frame
@@ -131,6 +138,7 @@ def upgrade_walls(device, resources, threshold, spend_percent, *, frame=None, re
             logger.info('未找到家乡建造入口，跳过升级城墙')
             break
         _tap(device, home['target'])
+        reconnected = False
         try:
             row = _find_wall(device, record)
             if not row or not row.get('price') or not row.get('count'):
@@ -159,6 +167,12 @@ def upgrade_walls(device, resources, threshold, spend_percent, *, frame=None, re
             budget -= count * price
             if count == row['count']:
                 break
+        except ReconnectedToHome:
+            reconnected = True
+            logger.info('升级城墙中途掉线重连已回到家乡，跳过当前步骤')
+            frame = device.screenshot()
+            break
         finally:
-            frame = _return_home(device, record)
+            if not reconnected:
+                frame = _return_home(device, record)
     return frame if submitted else None

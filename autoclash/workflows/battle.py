@@ -61,6 +61,7 @@ def _collect_rewards(device, frame, record):
     waiting = False
     deadline = time.monotonic() + 12
     while True:
+        _check_disconnect(frame, deployed=True)
         layout = reward_layout(frame)
         if not layout:
             return frame

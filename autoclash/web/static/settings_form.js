@@ -2,7 +2,8 @@ import {openAdvancedSearchDialog} from './advanced_search_dialog.js';
 import {checkbox, element} from './api.js';
 import {
     ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS,
-    advancedSearchSummary, getField, getMagicItemCatalog, hasConfiguredAdvancedRules, normalizeAdvancedSearch,
+    advancedSearchSummary, clanGamesSummary, getField, getMagicItemCatalog,
+    hasConfiguredAdvancedRules, normalizeAdvancedSearch, normalizeClanGames,
 } from './state.js';
 
 export function settingsValues(account) {
@@ -19,12 +20,16 @@ export function settingsValues(account) {
         switches,
         numbers,
         advanced_search: normalizeAdvancedSearch(account.home.advanced_search),
+        clan_games: normalizeClanGames(account.home.clan_games),
         sell_items: [...(account.sell_items || [])],
         buy_items: [...(account.buy_items || [])],
     };
 }
 
-export function renderSettings(container, draft, locked, {onSwitch, onNumber, onItems, onAdvanced, batch = false}) {
+export function renderSettings(
+    container, draft, locked,
+    {onSwitch, onNumber, onItems, onAdvanced, onClanGames, onOpenClanGames, batch = false},
+) {
     const {switches, numbers} = draft;
     const catalog = getMagicItemCatalog();
 
@@ -178,6 +183,36 @@ export function renderSettings(container, draft, locked, {onSwitch, onNumber, on
     advBar.append(advLeft, advBtn);
     syncAdvancedBar(currentAdvanced);
 
+    let currentClanGames = normalizeClanGames(draft.clan_games);
+    const cgBar = element('div', null, 'advanced-search-bar');
+    const cgLeft = element('div', null, 'advanced-search-info');
+    const cgToggleRow = element('label');
+    const cgSummary = element('span', '', 'advanced-search-summary');
+    const cgBtn = element('button', '详细配置', 'row-edit-btn');
+    cgBtn.type = 'button';
+    cgBtn.disabled = locked;
+
+    const cgCheckbox = checkbox('启用部落竞赛', currentClanGames.enabled, value => {
+        const next = {...currentClanGames, enabled: value};
+        syncClanGamesBar(next);
+        onClanGames?.(next);
+    });
+    cgCheckbox.disabled = locked;
+
+    function syncClanGamesBar(value) {
+        currentClanGames = normalizeClanGames(value);
+        cgCheckbox.checked = currentClanGames.enabled;
+        cgSummary.textContent = clanGamesSummary(currentClanGames);
+        cgBar.classList.toggle('is-on', currentClanGames.enabled);
+    }
+
+    cgBtn.onclick = () => onOpenClanGames?.(currentClanGames);
+
+    cgToggleRow.append(cgCheckbox, '启用部落竞赛');
+    cgLeft.append(cgToggleRow, cgSummary);
+    cgBar.append(cgLeft, cgBtn);
+    syncClanGamesBar(currentClanGames);
+
     const home = section('家乡进攻设置');
     const options = element('div', null, 'home-options');
     for (const {key, label} of HOME_SWITCH_DEFS) options.append(toggle(key, label));
@@ -185,6 +220,7 @@ export function renderSettings(container, draft, locked, {onSwitch, onNumber, on
         fields(['battles', 'max_skips', 'skip_storage_ratio']),
         fields(RESOURCES),
         advBar,
+        cgBar,
         fields(['wall_threshold', 'wall_spend_percent']),
         options,
     );

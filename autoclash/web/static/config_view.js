@@ -2,7 +2,8 @@ import {byId, checkbox, element} from './api.js';
 import {accountName, accountSubtitle} from './account_names.js';
 import {
     HOME_SWITCH_DEFS, NUMBERS, RESOURCES, TASKS,
-    accountIssue, advancedSearchSummary, buildToggleOps, getField, hasActiveAdvancedSearch, magicItemSummary,
+    accountIssue, advancedSearchSummary, buildToggleOps, clanGamesSummary, getField,
+    hasActiveAdvancedSearch, magicItemSummary, normalizeClanGames,
 } from './state.js';
 
 const COLUMN_KEYS = ['selected', ...Object.keys(TASKS)];
@@ -86,11 +87,17 @@ function openDetails(account) {
     byId('details-resources').replaceChildren(...RESOURCES.map(key =>
         detailValue(NUMBERS[key].label, home[key]?.toLocaleString('zh-CN') ?? '不限', key)
     ));
+    const cg = normalizeClanGames(home.clan_games);
     byId('details-advanced').replaceChildren(
         detailValue(
             '高级搜索条件',
             advancedSearchSummary(home.advanced_search, {forDetails: true}),
             hasActiveAdvancedSearch(home.advanced_search) ? 'is-on' : '',
+        ),
+        detailValue(
+            '部落竞赛',
+            clanGamesSummary(cg, {forDetails: true}),
+            cg.enabled ? 'is-on' : '',
         ),
     );
 

@@ -5,12 +5,15 @@ from functools import lru_cache
 from autoclash.device.jitter import sleep_jitter
 from autoclash.runner.queue import RESOURCES, TASKS, has_active_advanced_search, normalize_advanced_search
 from autoclash.vision.battle import load_templates
+from autoclash.vision.clan_games_catalog import normalize_clan_games_config
 from autoclash.vision.home import read_home_resources, resources_exceed_ratio
 from autoclash.vision.magic_item_catalog import ITEM_LABELS
 from autoclash.workflows.account import detect_accounts, detect_current_account, switch_account
 from autoclash.workflows.buy_magic_item import buy_verified
 from autoclash.workflows.capital import DEFAULT_DONATE_THRESHOLD, raid_once
+from autoclash.workflows.clan_games import run_clan_games
 from autoclash.workflows.cwl_medal import check_cwl_medals
+from autoclash.workflows.interrupt import ReconnectedToHome
 from autoclash.workflows.launcher import recover_home, wait_home
 from autoclash.workflows.reinforcement import donate_loop
 from autoclash.workflows.search_opponent import search_opponent
@@ -114,6 +117,19 @@ def _home(device, settings, report, *, account_name=None, capture=None,
     if stats is None and threshold is not None:
         stats = dict(home_attacks=0, resources=None)
     wall_record = capture.screen_recorder(account=account_name, task='home') if threshold and capture else None
+    clan_games = normalize_clan_games_config(settings.get('clan_games'))
+    clan_games_record = capture.screen_recorder(account=account_name, task='clan_games') if clan_games['enabled'] and capture else None
+    clan_games_stop = False
+
+    def maybe_run_clan_games():
+        nonlocal clan_games_stop
+        if not clan_games['enabled'] or clan_games_stop:
+            return
+        report('running', '检查部落竞赛任务', progress)
+        cg_result = run_clan_games(device, clan_games, record=clan_games_record)
+        cg_status = cg_result.get('status')
+        if cg_status in ('SCORE_REACHED', 'MAX_SCORE', 'COOLDOWN', 'ABANDONED', 'NO_ENTRANCE', 'ALL_IN_RANGE'):
+            clan_games_stop = True
 
     def refresh_resources(frame=None):
         fresh = _read_home_snapshot(device, frame)
@@ -128,6 +144,9 @@ def _home(device, settings, report, *, account_name=None, capture=None,
         progress['skip_count'] = count
         report('running', f'换人 {count}/{maximum}', progress)
 
+    if clan_games['enabled'] and clan_games['mode'] == 'abandon_only':
+        maybe_run_clan_games()
+
     for number in range(1, total + 1):
         if deadline is not None and time.monotonic() >= deadline:
             break
@@ -140,6 +159,8 @@ def _home(device, settings, report, *, account_name=None, capture=None,
             summary = _format_resources(stats['resources'])
             message = f'资源储量均 ≥ {skip_storage_ratio}%，跳过剩余家乡进攻（{summary}）'
             return 'full', message, {**progress, 'resources': stats['resources'], 'home_attacks': stats['home_attacks']}
+        if clan_games['enabled'] and clan_games['mode'] != 'abandon_only':
+            maybe_run_clan_games()
         progress['skip_count'] = 0
         report('running', f'家乡第 {number}/{total} 场 · 搜索对手', progress)
         result = search_opponent(device, minimums, _templates(), record=record, max_skips=maximum,
@@ -150,9 +171,19 @@ def _home(device, settings, report, *, account_name=None, capture=None,
                                  advanced_search=advanced_search)
         if result['status'] == 'LIMIT':
             return 'limit', f'换人达到上限，已回营，本轮完成 {number - 1}/{total} 场', progress
+        if result['status'] == 'RECONNECTED':
+            details = dict(progress)
+            if stats is not None:
+                fresh = _read_home_snapshot(device)
+                stats['resources'] = fresh
+                if fresh is not None:
+                    details['resources'] = fresh
+                details['home_attacks'] = stats['home_attacks']
+            report('log', f'家乡第 {number}/{total} 场中途掉线重连回营，跳过当前步骤', details)
+            continue
         if result['status'] != 'DEPLOYED':
             raise ValueError(f"{result['phase']} · {result['status']} {result.get('reason', '')}")
-        progress['completed_battles'] = number
+        progress['completed_battles'] += 1
         details = dict(progress)
         if stats is not None:
             stats['home_attacks'] += 1
@@ -162,7 +193,7 @@ def _home(device, settings, report, *, account_name=None, capture=None,
             if fresh is not None:
                 details['resources'] = fresh
         res_text = f" · {_format_resources(details.get('resources'))}" if details.get('resources') else ''
-        report('running', f'已回营 · 完成 {number}/{total} 场{res_text}', details)
+        report('running', f"已回营 · 完成 {progress['completed_battles']}/{total} 场{res_text}", details)
     final_details = dict(progress)
     if stats is not None:
         final_details['home_attacks'] = stats['home_attacks']
@@ -191,6 +222,12 @@ def _perform(device, task, account, report, capture=None, *, stats=None, on_erro
                            donate_threshold=account.get('capital_donate_threshold', DEFAULT_DONATE_THRESHOLD))
         if result['status'] == 'NO_CHANCES':
             return 'done', '无剩余突袭次数', result
+        if result['status'] == 'RECONNECTED':
+            raids = len(result['target_percents'])
+            if stats is not None:
+                stats['capital_attacks'] = max(stats['capital_attacks'], base_capital + raids)
+                result = dict(result, capital_attacks=stats['capital_attacks'])
+            return 'skipped', f'都城进攻中途掉线重连回营，已跳过（已完成 {raids} 次突袭）', result
         if result['status'] != 'HOME':
             raise ValueError('都城未能正常回营')
         raids = len(result['target_percents'])
@@ -203,6 +240,8 @@ def _perform(device, task, account, report, capture=None, *, stats=None, on_erro
         result = sell_magic_item(device, record=record, items=account.get('sell_items'), on_error=on_error)
     else:
         result = buy_verified(device, record=record, items=account.get('buy_items'), on_error=on_error)
+    if result['state'] == 'RECONNECTED':
+        return 'skipped', f'{TASKS[task]}中途掉线重连回营，已跳过', result
     summary = '、'.join(f'{ITEM_LABELS[key]} × {value}' for key, value in result['submitted'].items())
     if result['state'] == 'UNVERIFIED':
         return 'unverified', f"奖章支出未核实：预计 {result['expected']}，实测 {result['spent']}", result
@@ -280,6 +319,8 @@ def _enter_account(device, name, already_here, report, capture, on_error):
         frame = wait_home(device, record=record)
     else:
         switched = switch_account(device, name, record=record, wait_for_home=True, on_error=on_error)
+        if switched['state'] == 'RECONNECTED':
+            raise ReconnectedToHome('切号中途掉线重连已回到家乡，跳过当前账号')
         if switched['state'] != 'SUBMITTED':
             raise ValueError(f"切号未提交：{switched['state']}")
         frame = switched['frame']
@@ -312,6 +353,14 @@ def execute_cwl_medals(device, queue, emit, capture=None, *, account_directory=N
             balance = check_cwl_medals(device, record=record, on_error=on_error)
             report('done', f'联赛奖章 {balance}/2500', {'cwl_medals': balance})
             emit('done', '已返回家乡', ordinal=ordinal)
+        except ReconnectedToHome as error:
+            partial = True
+            message = str(error)[:500] or '掉线重连已回到家乡，跳过当前步骤'
+            if task:
+                report('skipped', message)
+            else:
+                active_name = None
+            emit('skipped', message, ordinal=ordinal)
         except Exception as error:
             partial = True
             active_name = None
@@ -400,6 +449,7 @@ def execute_donate(device, queue, emit, capture=None, *, account_directory=None,
                     wall_threshold=None,
                     donate_reinforcements=False,
                     request_reinforcements=False,
+                    clan_games={'enabled': False},
                 )
                 if (all(home_settings[key] is None for key in RESOURCES)
                         and not has_active_advanced_search(home_settings.get('advanced_search'))):
@@ -455,6 +505,13 @@ def execute_donate(device, queue, emit, capture=None, *, account_directory=None,
                 summary = f"运行满 {duration_minutes} 分钟 · 捐兵 {stats['donations']} 次 · 补资源进攻 {stats['home_attacks']} 次"
                 report('done', summary, merged_details())
                 emit('done', summary, ordinal=ordinal)
+            except ReconnectedToHome as error:
+                partial = True
+                active_name = None
+                message = str(error)[:500] or '掉线重连已回到家乡，跳过当前账号'
+                if task:
+                    report('skipped', message, merged_details())
+                emit('skipped', message, ordinal=ordinal)
             except Exception as error:
                 partial = True
                 active_name = None
@@ -515,6 +572,12 @@ def execute(device, queue, emit, capture=None, *, loop_count=1):
                     stats['resources'] = resources
                     if resources is not None:
                         report('log', f'当前资源：{_format_resources(resources)}', {'resources': resources})
+                except ReconnectedToHome as error:
+                    active_name = None
+                    message = str(error)[:500] or '切号中途掉线重连已回到家乡'
+                    partial = True
+                    emit('skipped', f'跳过该账号：{message}', ordinal=ordinal)
+                    continue
                 except Exception as error:
                     active_name = None
                     message = str(error)[:500] or '执行异常'
@@ -537,6 +600,8 @@ def execute(device, queue, emit, capture=None, *, loop_count=1):
                         state, message, details = _perform(
                             device, task, account, report, capture=capture, stats=stats, on_error=on_error,
                         )
+                    except ReconnectedToHome as error:
+                        state, message, details = 'skipped', str(error)[:500] or '掉线重连回营，已跳过', None
                     except Exception as error:
                         state, message, details = 'failed', str(error)[:500] or '执行异常', None
                     if state in ('failed', 'unverified'):
@@ -544,7 +609,7 @@ def execute(device, queue, emit, capture=None, *, loop_count=1):
                     report(state, message, details)
                     outcomes.append((current_task, state, message))
                     task = None
-                    if state not in ('done', 'limit', 'full'):
+                    if state not in ('done', 'limit', 'full', 'skipped'):
                         recover_record = capture.screen_recorder(account=name, task=current_task) if capture else None
                         if not recover_home(device, current_task, record=recover_record):
                             raise ValueError('无法安全恢复家乡，已终止该设备任务')

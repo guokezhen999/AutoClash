@@ -1,5 +1,6 @@
 import math
 
+from autoclash.vision.clan_games_catalog import clan_games_issue
 from autoclash.vision.magic_item_catalog import DEFAULT_BUY_ITEMS, DEFAULT_SELL_ITEMS
 
 TASKS = {'sell': '出售', 'buy': '购买', 'capital': '都城进攻', 'home': '家乡进攻'}
@@ -80,6 +81,9 @@ def build_queue(accounts):
             adv_error = advanced_search_issue(home.get('advanced_search'))
             if adv_error:
                 raise ValueError(f"{account['name']} {adv_error}")
+            cg_error = clan_games_issue(home.get('clan_games'))
+            if cg_error:
+                raise ValueError(f"{account['name']} {cg_error}")
             has_normal = any(home[key] is not None for key in RESOURCES)
             if not has_normal and not has_active_advanced_search(home.get('advanced_search')):
                 raise ValueError(f"{account['name']} 请至少设置一项家乡资源门槛或启用高级条件")

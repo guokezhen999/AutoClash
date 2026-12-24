@@ -3,6 +3,7 @@ import time
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.account import detect_account_screen
 from autoclash.vision.buy_magic_item import detect_buy_magic_item
+from autoclash.vision.clan_games import detect_clan_games
 from autoclash.vision.cwl_medal import shop_close
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
@@ -51,8 +52,12 @@ def recover_home(device, task, *, record=None):
             screen = detect_buy_magic_item(frame, include_counts=False)
         elif task == 'cwl_medals':
             screen = {'state': 'SHOP', 'close': shop_close(frame)}
+        elif task == 'clan_games':
+            screen = detect_clan_games(frame, include_cards=False, include_score=False)
         elif task in ('home', 'donate'):
             screen = detect_reinforcement(frame)
+            if not screen.get('close'):
+                screen = detect_clan_games(frame, include_cards=False, include_score=False)
         elif task is None:
             screen = detect_account_screen(frame, read_cards=False)
         else:

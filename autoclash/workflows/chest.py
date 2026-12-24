@@ -5,6 +5,7 @@ import time
 
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.chest import TAP_POINT, detect_chest
+from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.rating import detect_rating_dialog
 
@@ -151,6 +152,8 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
             continue
 
         # state == 'UNKNOWN' after seeing chest (e.g., opening animation before reward)
+        if detect_disconnect(current) is not None:
+            return {'state': 'DISCONNECTED', 'rating_dismissed': rating_dismissed, 'taps': taps}
         if is_home(current):
             return {'state': 'DONE', 'rating_dismissed': rating_dismissed, 'taps': taps}
         unknown_streak += 1

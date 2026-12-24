@@ -1,0 +1,74 @@
+{
+  "tasks": [
+    {
+      "id": "destroy_mortar",
+      "label": "摧毁迫击炮",
+      "icon": "destroy_mortar.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_air_sweeper",
+      "label": "摧毁空气炮",
+      "icon": "destroy_air_sweeper.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "queen_hunt",
+      "label": "悬赏女皇",
+      "icon": "queen_hunt.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_gold_mine",
+      "label": "摧毁金矿",
+      "icon": "destroy_gold_mine.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_buildings",
+      "label": "摧毁建筑",
+      "icon": "destroy_buildings.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destruction_lord",
+      "label": "毁灭领主",
+      "icon": "destruction_lord.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_builder_hut",
+      "label": "小屋破坏王",
+      "icon": "destroy_builder_hut.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_air_defense",
+      "label": "摧毁防空火箭",
+      "icon": "destroy_air_defense.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "dark_elixir_heist",
+      "label": "暗黑重油大案",
+      "icon": "dark_elixir_heist.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "winning_streak",
+      "label": "连胜连捷",
+      "icon": "winning_streak.png",
+      "threshold": 0.82,
+      "default": true
+    }
+  ]
+}

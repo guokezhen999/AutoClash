@@ -13,7 +13,7 @@ from autoclash.vision.account import (
     home_village,
     match_account_by_village,
 )
-from autoclash.workflows.interrupt import handle_interrupt
+from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 from autoclash.workflows.launcher import recover_home, wait_home
 
 
@@ -43,7 +43,10 @@ def _wait(device, states, record=None, *, recover_states=None, timeout=ACCOUNT_T
             if record and screen != previous:
                 record(screen, frame)
             return frame, screen
-        interrupted = handle_interrupt(device, frame, record=record, counters=counters)
+        interrupted = handle_interrupt(
+            device, frame, record=record, counters=counters,
+            raise_on_reconnect='HOME' not in active_states,
+        )
         if interrupted is not None:
             previous = None
             deadline = time.monotonic() + timeout
@@ -106,6 +109,7 @@ def _run(device, target=None, record=None, *, on_error=None):
     cache = {}
     selected = False
     incomplete = False
+    reconnected = False
     frame, screen = _wait(device, STATES, record)
     failed = False
     try:
@@ -139,13 +143,17 @@ def _run(device, target=None, record=None, *, on_error=None):
                 on_error('切号未提交：NOT_FOUND', frame)
             return {'state': 'NOT_FOUND', 'name': target}
         return {'state': 'DONE', 'accounts': list(accounts.values())}
+    except ReconnectedToHome:
+        reconnected = True
+        logger.info('账号列表操作中途掉线重连已回到家乡，跳过当前步骤')
+        return {'state': 'RECONNECTED', 'accounts': list(accounts.values())}
     except Exception as error:
         failed = True
         if on_error:
             on_error(error)
         raise
     finally:
-        if not selected:
+        if not selected and not reconnected:
             try:
                 _close(device, record)
             except Exception:
@@ -171,25 +179,34 @@ def detect_current_account(device, accounts, record=None, *, on_error=None):
         if matched is not None:
             return matched
     failed = False
+    reconnected = False
     try:
         frame = _open_settings(device, frame, screen, record)
         _, banner_village = current_banner_info(frame)
         return match_account_by_village(accounts, banner_village)
+    except ReconnectedToHome:
+        reconnected = True
+        logger.info('识别当前账号中途掉线重连已回到家乡，跳过当前步骤')
+        return None
     except Exception as error:
         failed = True
         if on_error:
             on_error(error)
         raise
     finally:
-        try:
-            _close(device, record)
-        except Exception:
-            if not failed:
-                raise
+        if not reconnected:
+            try:
+                _close(device, record)
+            except Exception:
+                if not failed:
+                    raise
 
 
 def detect_accounts(device, record=None, *, on_error=None):
-    return _run(device, record=record, on_error=on_error)
+    result = _run(device, record=record, on_error=on_error)
+    if result['state'] == 'RECONNECTED':
+        return {'state': 'PARTIAL', 'accounts': result.get('accounts', [])}
+    return result
 
 
 def switch_account(device, name, record=None, *, wait_for_home=False, on_error=None):
@@ -200,6 +217,8 @@ def switch_account(device, name, record=None, *, wait_for_home=False, on_error=N
         submitted = False
         try:
             result = _run(device, name, record, on_error=on_error if attempt == SWITCH_ATTEMPTS else None)
+            if result['state'] == 'RECONNECTED':
+                return result
             submitted = result['state'] == 'SUBMITTED'
             if submitted:
                 if wait_for_home:

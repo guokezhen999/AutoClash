@@ -13,7 +13,7 @@ from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.opponent import inspect_opponent
 from autoclash.workflows.battle import BattleDisconnected, _collect_rewards, deploy_once, finish_battle
 from autoclash.workflows.chest import dismiss_rating
-from autoclash.workflows.interrupt import MAX_RECONNECTS, handle_interrupt
+from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
 from autoclash.workflows.reconnect import reconnect
 
 
@@ -237,14 +237,28 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                     return dict(status='RETURNED_HOME', phase=phase)
                 if state != expected and phase in ('HOME', 'MENU', 'CONFIRM'):
                     interrupt_record = (lambda s, img: record(phase, s, img)) if record else None
-                    if handle_interrupt(device, frame, record=interrupt_record, counters=interrupt_counters) is not None:
-                        restart = True
-                        break
+                    try:
+                        if handle_interrupt(
+                            device, frame, record=interrupt_record, counters=interrupt_counters,
+                            raise_on_reconnect=phase != 'HOME',
+                        ) is not None:
+                            restart = True
+                            break
+                    except ReconnectedToHome:
+                        logger.info('搜索对手中途掉线重连已回到家乡，跳过当前步骤')
+                        return dict(status='RECONNECTED', phase=phase)
                 elif state == 'UNKNOWN' and phase == 'PREVIEW':
                     interrupt_record = (lambda s, img: record(phase, s, img)) if record else None
-                    if handle_interrupt(device, frame, record=interrupt_record, counters=interrupt_counters) is not None:
-                        restart = True
-                        break
+                    try:
+                        if handle_interrupt(
+                            device, frame, record=interrupt_record, counters=interrupt_counters,
+                            raise_on_reconnect=True,
+                        ) is not None:
+                            restart = True
+                            break
+                    except ReconnectedToHome:
+                        logger.info('搜索对手中途掉线重连已回到家乡，跳过当前步骤')
+                        return dict(status='RECONNECTED', phase=phase)
                 if time.monotonic() >= deadline:
                     return dict(status='TIMEOUT', phase=phase)
                 if state == 'SEARCHING':
@@ -258,9 +272,16 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                         )
                         if (unchanged or (not matched and missing)) and detect_disconnect(frame) is not None:
                             interrupt_record = (lambda s, img: record(phase, s, img)) if record else None
-                            if handle_interrupt(device, frame, record=interrupt_record, counters=interrupt_counters) is not None:
-                                restart = True
-                                break
+                            try:
+                                if handle_interrupt(
+                                    device, frame, record=interrupt_record, counters=interrupt_counters,
+                                    raise_on_reconnect=True,
+                                ) is not None:
+                                    restart = True
+                                    break
+                            except ReconnectedToHome:
+                                logger.info('搜索对手中途掉线重连已回到家乡，跳过当前步骤')
+                                return dict(status='RECONNECTED', phase=phase)
                             sleep_jitter(0.45, 0.12)
                             continue
                         if unchanged and time.monotonic() - last_skip_at < NEXT_RETRY_DELAY:
@@ -327,9 +348,8 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                     except ValueError as failure:
                                         return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(failure))
                                     return dict(status='DEPLOYED', phase='BATTLE', loot=loot)
-                                logger.info('下兵前掉线已重连回营，重新开始搜索对手')
-                                restart = True
-                                break
+                                logger.info('下兵前掉线重连已回到家乡，跳过当前步骤')
+                                return dict(status='RECONNECTED', phase='BATTLE', loot=loot)
                             except ValueError as error:
                                 return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(error))
                             return dict(status='DEPLOYED', phase='BATTLE', loot=loot)

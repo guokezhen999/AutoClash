@@ -7,6 +7,10 @@ from uuid import uuid4
 
 from autoclash.device.adb_device import validate_resolution
 from autoclash.runner.queue import TASKS, build_queue, normalize_advanced_search
+from autoclash.vision.clan_games_catalog import (
+    clan_games_catalog_payload,
+    normalize_clan_games_config,
+)
 from autoclash.vision.magic_item_catalog import (
     BUY_ITEMS, DEFAULT_BUY_ITEMS, DEFAULT_SELL_ITEMS, SELL_ITEMS, magic_item_catalog_payload,
 )
@@ -87,6 +91,25 @@ def _merge_advanced_search(existing, patch_dict):
     return normalize_advanced_search(base)
 
 
+def _parse_clan_games(raw):
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (TypeError, ValueError):
+            raw = None
+    return normalize_clan_games_config(raw, strict=False)
+
+
+def _merge_clan_games(existing, patch_dict):
+    base = normalize_clan_games_config(existing, strict=False)
+    if not isinstance(patch_dict, dict):
+        return base
+    for key in ('enabled', 'mode', 'max_score', 'after_max_score', 'tasks'):
+        if key in patch_dict:
+            base[key] = patch_dict[key]
+    return normalize_clan_games_config(base, strict=False)
+
+
 def _account(row):
     return dict(id=row['id'], name=row['display_name'], village=row['village'], town_hall=row['town_hall'],
                 selected=bool(row['selected']), sell=bool(row['sell']), buy=bool(row['buy']),
@@ -98,6 +121,7 @@ def _account(row):
                 battles=row['battles'], max_skips=row['max_skips'], gold=row['gold'], elixir=row['elixir'],
                 dark_elixir=row['dark_elixir'],
                 advanced_search=_parse_advanced_search(row['advanced_search']),
+                clan_games=_parse_clan_games(row['clan_games']),
                 event_rewards=bool(row['event_rewards']),
                 wall_threshold=row['wall_threshold'], wall_spend_percent=row['wall_spend_percent'],
                 donate_reinforcements=bool(row['donate_reinforcements']),
@@ -123,7 +147,7 @@ class Store:
                 capital INTEGER DEFAULT 0, home_enabled INTEGER DEFAULT 0,
                 skip_storage_ratio INTEGER, capital_donate_threshold INTEGER DEFAULT 25000,
                 battles INTEGER DEFAULT 1, max_skips INTEGER DEFAULT 0, gold INTEGER, elixir INTEGER,
-                dark_elixir INTEGER, advanced_search TEXT, event_rewards INTEGER DEFAULT 0,
+                dark_elixir INTEGER, advanced_search TEXT, clan_games TEXT, event_rewards INTEGER DEFAULT 0,
                 wall_threshold INTEGER, wall_spend_percent INTEGER NOT NULL DEFAULT 20,
                 donate_reinforcements INTEGER NOT NULL DEFAULT 0,
                 request_reinforcements INTEGER NOT NULL DEFAULT 1,
@@ -171,6 +195,8 @@ class Store:
                 self.db.execute('ALTER TABLE accounts ADD COLUMN buy_items TEXT')
             if 'advanced_search' not in account_columns:
                 self.db.execute('ALTER TABLE accounts ADD COLUMN advanced_search TEXT')
+            if 'clan_games' not in account_columns:
+                self.db.execute('ALTER TABLE accounts ADD COLUMN clan_games TEXT')
             if 'capture_dir' not in run_columns:
                 self.db.execute('ALTER TABLE runs ADD COLUMN capture_dir TEXT')
             if 'skip_storage_ratio' not in run_columns:
@@ -221,7 +247,8 @@ class Store:
         rows = self.db.execute('SELECT * FROM accounts WHERE serial=? AND scan_id=? ORDER BY position',
                                (serial, device['scan_id']))
         return dict(device, accounts=[_account(row) for row in rows],
-                    magic_items=magic_item_catalog_payload())
+                    magic_items=magic_item_catalog_payload(),
+                    clan_games_tasks=clan_games_catalog_payload())
 
     def has_device(self, serial):
         return bool(self.db.execute('SELECT 1 FROM devices WHERE serial=?', (serial,)).fetchone())
@@ -328,10 +355,10 @@ class Store:
                 self.db.execute('''INSERT INTO accounts(
                         serial,display_name,village,town_hall,scan_id,position,selected,sell,buy,
                         sell_items,buy_items,capital,
-                        home_enabled,battles,max_skips,gold,elixir,dark_elixir,advanced_search,event_rewards,
+                        home_enabled,battles,max_skips,gold,elixir,dark_elixir,advanced_search,clan_games,event_rewards,
                         donate_reinforcements,request_reinforcements,restart_after_deploy,wall_threshold,wall_spend_percent,
                         skip_storage_ratio,capital_donate_threshold)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(serial,display_name) DO UPDATE SET
                         selected=excluded.selected,sell=excluded.sell,buy=excluded.buy,
                         sell_items=excluded.sell_items,buy_items=excluded.buy_items,
@@ -339,6 +366,7 @@ class Store:
                         home_enabled=excluded.home_enabled,battles=excluded.battles,max_skips=excluded.max_skips,
                         gold=excluded.gold,elixir=excluded.elixir,dark_elixir=excluded.dark_elixir,
                         advanced_search=excluded.advanced_search,
+                        clan_games=excluded.clan_games,
                         event_rewards=excluded.event_rewards,
                         donate_reinforcements=excluded.donate_reinforcements,
                         request_reinforcements=excluded.request_reinforcements,
@@ -350,7 +378,7 @@ class Store:
                     row['selected'], row['sell'], row['buy'], row['sell_items'], row['buy_items'],
                     row['capital'], row['home_enabled'], row['battles'],
                     row['max_skips'], row['gold'], row['elixir'], row['dark_elixir'], row['advanced_search'],
-                    row['event_rewards'],
+                    row['clan_games'], row['event_rewards'],
                     row['donate_reinforcements'], row['request_reinforcements'], row['restart_after_deploy'],
                     row['wall_threshold'], row['wall_spend_percent'],
                     row['skip_storage_ratio'], row['capital_donate_threshold']))
@@ -384,27 +412,38 @@ class Store:
         for key, value in fields.pop('home', {}).items():
             fields['home_enabled' if key == 'enabled' else key] = value
         adv_patch = fields.pop('advanced_search', None)
+        cg_patch = fields.pop('clan_games', None)
         for key in ('sell_items', 'buy_items'):
             if key in fields:
                 fields[key] = json.dumps(fields[key], ensure_ascii=False)
         with self.db:
-            if adv_patch is None:
+            if adv_patch is None and cg_patch is None:
                 assignments = ','.join(f'{key}=?' for key in fields)
                 self.db.executemany(f'UPDATE accounts SET {assignments} WHERE id=? AND serial=?',
                                     [(*fields.values(), account_id, serial) for account_id in ids])
             else:
-                existing_by_id = {account['id']: account['home']['advanced_search'] for account in data['accounts']}
-                update_keys = [*fields.keys(), 'advanced_search']
+                existing_by_id = {account['id']: account['home'] for account in data['accounts']}
+                update_keys = list(fields.keys())
+                if adv_patch is not None:
+                    update_keys.append('advanced_search')
+                if cg_patch is not None:
+                    update_keys.append('clan_games')
                 assignments = ','.join(f'{key}=?' for key in update_keys)
-                params = [
-                    (
-                        *fields.values(),
-                        json.dumps(_merge_advanced_search(existing_by_id[account_id], adv_patch), ensure_ascii=False),
-                        account_id,
-                        serial,
-                    )
-                    for account_id in ids
-                ]
+                params = []
+                for account_id in ids:
+                    row_values = list(fields.values())
+                    if adv_patch is not None:
+                        row_values.append(json.dumps(
+                            _merge_advanced_search(existing_by_id[account_id]['advanced_search'], adv_patch),
+                            ensure_ascii=False,
+                        ))
+                    if cg_patch is not None:
+                        row_values.append(json.dumps(
+                            _merge_clan_games(existing_by_id[account_id]['clan_games'], cg_patch),
+                            ensure_ascii=False,
+                        ))
+                    row_values.extend((account_id, serial))
+                    params.append(tuple(row_values))
                 self.db.executemany(f'UPDATE accounts SET {assignments} WHERE id=? AND serial=?', params)
             self.db.execute('UPDATE devices SET config_version=config_version+1 WHERE serial=?', (serial,))
         return {'config_version': patch.config_version + 1}

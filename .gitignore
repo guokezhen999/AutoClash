@@ -42,6 +42,7 @@ config.ini          # If it contains sensitive API keys/credentials
 !/res/template/reinforcement/*.png
 !/res/template/cwl_medal/*.png
 !/res/template/upgrade_wall/*.png
+!/res/template/clan_games/**/*.png
 
 # Private Supercell ID screenshots
 /cache/pipeline/store_reward/*.zip

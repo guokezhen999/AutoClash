@@ -1,0 +1,489 @@
+"""Tests for Clan Games catalog, vision, workflow, storage, and web API."""
+
+import asyncio
+import json
+from pathlib import Path
+import random
+import shutil
+import unittest
+from unittest.mock import patch
+
+import cv2
+from fastapi import HTTPException
+from fastapi.responses import FileResponse
+import numpy as np
+
+from autoclash.runner.queue import build_queue
+from autoclash.vision.clan_games import detect_clan_games, parse_score_text
+from autoclash.vision.clan_games_catalog import (
+    clan_games_catalog_payload,
+    clan_games_issue,
+    default_clan_games_tasks,
+    load_clan_games_catalog,
+    normalize_clan_games_config,
+    normalize_clan_games_tasks,
+)
+from autoclash.web.app import clan_games_catalog, clan_games_task_icon
+from autoclash.web.schemas import Patch
+from autoclash.web.store import Store
+from autoclash.workflows import clan_games as cg_workflow
+
+
+PIPELINE_DIR = Path(__file__).resolve().parents[1] / 'cache/pipeline/clan_competition'
+
+
+class ClanGamesCatalogTests(unittest.TestCase):
+    def test_default_catalog_loads_tasks_with_unified_icons(self):
+        catalog = load_clan_games_catalog()
+        expected_ids = [
+            'destroy_mortar',
+            'destroy_air_sweeper',
+            'queen_hunt',
+            'destroy_gold_mine',
+            'destroy_buildings',
+            'destruction_lord',
+            'destroy_builder_hut',
+            'destroy_air_defense',
+            'dark_elixir_heist',
+            'winning_streak',
+        ]
+        self.assertEqual(list(catalog.keys()), expected_ids)
+        self.assertEqual(catalog['destroy_mortar'].label, '摧毁迫击炮')
+        self.assertEqual(catalog['destroy_air_sweeper'].label, '摧毁空气炮')
+        self.assertEqual(catalog['queen_hunt'].label, '悬赏女皇')
+        self.assertEqual(catalog['destroy_gold_mine'].label, '摧毁金矿')
+        self.assertEqual(catalog['destroy_buildings'].label, '摧毁建筑')
+        self.assertEqual(catalog['destruction_lord'].label, '毁灭领主')
+        self.assertEqual(catalog['destroy_builder_hut'].label, '小屋破坏王')
+        self.assertEqual(catalog['destroy_air_defense'].label, '摧毁防空火箭')
+        self.assertEqual(catalog['dark_elixir_heist'].label, '暗黑重油大案')
+        self.assertEqual(catalog['winning_streak'].label, '连胜连捷')
+        for spec in catalog.values():
+            self.assertTrue(spec.icon_path.is_file())
+            img = cv2.imread(str(spec.icon_path))
+            self.assertEqual(img.shape[:2], (100, 100))
+        self.assertEqual(default_clan_games_tasks(), tuple(expected_ids))
+
+    def test_extensible_catalog_supports_manifest_and_auto_discovery(self):
+        tmp = Path(self.id().replace('.', '_'))
+        root = Path('/tmp') / f'autoclash_cg_test_{tmp.name}'
+        shutil.rmtree(root, ignore_errors=True)
+        try:
+            tasks_dir = root / 'tasks'
+            tasks_dir.mkdir(parents=True)
+            dummy = np.zeros((32, 32, 3), dtype=np.uint8)
+            cv2.imwrite(str(tasks_dir / 'custom_a.png'), dummy)
+            cv2.imwrite(str(tasks_dir / '摧毁加农炮.png'), dummy)
+            (root / 'tasks.json').write_text(json.dumps({
+                'tasks': [
+                    {'id': 'custom_a', 'label': '自定义任务A', 'icon': 'custom_a.png', 'default': True},
+                ]
+            }, ensure_ascii=False), encoding='utf-8')
+
+            catalog = load_clan_games_catalog(root)
+            self.assertIn('custom_a', catalog)
+            self.assertEqual(catalog['custom_a'].label, '自定义任务A')
+            self.assertTrue(catalog['custom_a'].default)
+            self.assertIn('摧毁加农炮', catalog)
+            self.assertEqual(catalog['摧毁加农炮'].label, '摧毁加农炮')
+            self.assertFalse(catalog['摧毁加农炮'].default)
+
+            payload = clan_games_catalog_payload(root)
+            self.assertEqual(len(payload), 2)
+            self.assertTrue(payload[0]['icon_url'].startswith('/api/clan-games/tasks/'))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_validation_and_normalization(self):
+        with self.assertRaises(ValueError):
+            normalize_clan_games_tasks(['nonexistent_task'], strict=True)
+
+        cfg = normalize_clan_games_config({'enabled': True, 'mode': 'accept', 'tasks': []})
+        self.assertIsNotNone(clan_games_issue(cfg))
+
+        abandon_cfg = normalize_clan_games_config({'enabled': True, 'mode': 'abandon_only', 'tasks': []})
+        self.assertIsNone(clan_games_issue(abandon_cfg))
+
+
+class ClanGamesVisionTests(unittest.TestCase):
+    def test_parse_score_text(self):
+        self.assertEqual(parse_score_text('0/10000'), (0, 10000))
+        self.assertEqual(parse_score_text('3,450 / 4,000'), (3450, 4000))
+        self.assertEqual(parse_score_text('O/4000'), (0, 4000))
+        self.assertEqual(parse_score_text('abc'), (None, None))
+
+    @unittest.skipUnless(PIPELINE_DIR.is_dir(), 'Reference clan_competition screenshots not present')
+    def test_detect_reference_screenshots(self):
+        home_img = cv2.imread(str(PIPELINE_DIR / '20261223_184830_543680.png'))
+        home = detect_clan_games(home_img)
+        self.assertEqual(home['state'], 'HOME')
+        self.assertIsNotNone(home['target'])
+        self.assertGreater(home['target'][1], 290)
+
+        board1_img = cv2.imread(str(PIPELINE_DIR / '20261223_184835_687194.png'))
+        board1 = detect_clan_games(board1_img)
+        self.assertEqual(board1['state'], 'BOARD')
+        self.assertEqual((board1['score'], board1['max_score']), (0, 10000))
+        self.assertFalse(board1['has_active_task'])
+        self.assertEqual(len(board1['cards']), 8)
+        self.assertEqual(board1['cards'][2]['task_id'], 'destroy_mortar')
+        self.assertEqual(board1['cards'][2]['points'], 300)
+        self.assertEqual(board1['cards'][3]['task_id'], 'destroy_mortar')
+        self.assertEqual(board1['cards'][3]['points'], 600)
+        self.assertEqual(board1['cards'][4]['task_id'], 'destroy_air_sweeper')
+        self.assertEqual(board1['cards'][5]['task_id'], 'queen_hunt')
+        self.assertIsNone(board1['cards'][0]['task_id'])
+        self.assertIsNone(board1['cards'][6]['task_id'])
+
+        board2_img = cv2.imread(str(PIPELINE_DIR / '20261223_184855_476917.png'))
+        board2 = detect_clan_games(board2_img)
+        self.assertEqual(board2['state'], 'BOARD')
+        self.assertEqual(board2['cards'][0]['task_id'], 'destroy_air_sweeper')
+        self.assertEqual(board2['cards'][1]['task_id'], 'queen_hunt')
+        self.assertEqual(board2['cards'][4]['task_id'], 'destroy_gold_mine')
+        self.assertEqual(board2['cards'][4]['points'], 600)
+        self.assertEqual(board2['cards'][7]['task_id'], 'winning_streak')
+        self.assertEqual(board2['cards'][7]['points'], 800)
+
+        board3_img = cv2.imread(str(PIPELINE_DIR / '20261224_115639_760564.png'))
+        if board3_img is not None:
+            board3 = detect_clan_games(board3_img)
+            self.assertEqual(board3['state'], 'BOARD')
+            self.assertEqual(
+                [c['task_id'] for c in board3['cards']],
+                [
+                    'destroy_mortar',
+                    None,
+                    None,
+                    'destroy_buildings',
+                    None,
+                    'destruction_lord',
+                    'destroy_builder_hut',
+                    'destroy_air_defense',
+                ],
+            )
+
+        board4_img = cv2.imread(str(PIPELINE_DIR / '20261224_115704_199066.png'))
+        if board4_img is not None:
+            board4 = detect_clan_games(board4_img)
+            self.assertEqual(board4['state'], 'BOARD')
+            self.assertEqual(
+                [c['task_id'] for c in board4['cards']],
+                [
+                    None,
+                    'destruction_lord',
+                    'destroy_builder_hut',
+                    'destroy_air_defense',
+                    'dark_elixir_heist',
+                    'destroy_air_sweeper',
+                    'winning_streak',
+                    None,
+                ],
+            )
+
+        detail1 = detect_clan_games(cv2.imread(str(PIPELINE_DIR / '20261223_184901_301626.png')))
+        self.assertEqual(detail1['state'], 'DETAIL_START')
+        self.assertIsNotNone(detail1['start'])
+
+        detail2 = detect_clan_games(cv2.imread(str(PIPELINE_DIR / '20261223_184908_490458.png')))
+        self.assertEqual(detail2['state'], 'DETAIL_START')
+        self.assertIsNotNone(detail2['start'])
+
+        abandon = detect_clan_games(cv2.imread(str(PIPELINE_DIR / '20261223_184917_129245.png')))
+        self.assertEqual(abandon['state'], 'DETAIL_ABANDON')
+        self.assertIsNotNone(abandon['abandon'])
+
+        confirm = detect_clan_games(cv2.imread(str(PIPELINE_DIR / '20261223_184922_151659.png')))
+        self.assertEqual(confirm['state'], 'CONFIRM_ABANDON')
+        self.assertIsNotNone(confirm['confirm'])
+        self.assertIsNotNone(confirm['cancel'])
+
+
+class _FakeDevice:
+    def __init__(self, frames):
+        self.frames = list(frames)
+        self.index = 0
+        self.taps = []
+        self.swipes = []
+
+    def screenshot(self):
+        frame = self.frames[min(self.index, len(self.frames) - 1)]
+        self.index += 1
+        return frame
+
+    def tap(self, x, y, **kwargs):
+        self.taps.append((x, y))
+
+    def swipe(self, x1, y1, x2, y2, duration, **kwargs):
+        self.swipes.append((x1, y1, x2, y2, duration))
+
+
+class ClanGamesWorkflowTests(unittest.TestCase):
+    def _dummy_frame(self, value):
+        return np.full((900, 1600, 3), value, dtype=np.uint8)
+
+    def test_accepts_highest_point_matching_task(self):
+        screens = [
+            {'state': 'HOME', 'target': (760, 326)},
+            {
+                'state': 'BOARD',
+                'score': 500,
+                'max_score': 4000,
+                'has_active_task': False,
+                'close': (1418, 56),
+                'active_card': (685, 255),
+                'cards': [
+                    {'target': (685, 257), 'task_id': None, 'label': None, 'match_score': 0.0, 'matched': False, 'points': 300},
+                    {'target': (1071, 257), 'task_id': 'destroy_mortar', 'label': '摧毁迫击炮', 'match_score': 0.99, 'matched': True, 'points': 300},
+                    {'target': (1265, 257), 'task_id': 'destroy_mortar', 'label': '摧毁迫击炮', 'match_score': 0.99, 'matched': True, 'points': 600},
+                ],
+            },
+            {'state': 'DETAIL_START', 'start': (810, 441), 'title': '摧毁迫击炮', 'close': (1418, 56)},
+            {'state': 'DETAIL_ABANDON', 'abandon': (810, 441), 'title': '摧毁迫击炮', 'close': (1418, 56)},
+            {'state': 'DETAIL_ABANDON', 'abandon': (810, 441), 'title': '摧毁迫击炮', 'close': (1418, 56)},
+            {'state': 'HOME', 'target': None},
+        ]
+        idx = {'i': 0}
+
+        def fake_detect(*args, **kwargs):
+            res = screens[min(idx['i'], len(screens) - 1)]
+            idx['i'] += 1
+            return res
+
+        device = _FakeDevice([self._dummy_frame(i * 10) for i in range(10)])
+        with patch.object(cg_workflow, 'detect_clan_games', side_effect=fake_detect), \
+                patch.object(cg_workflow, 'sleep_jitter'):
+            result = cg_workflow.run_clan_games(device, {
+                'enabled': True,
+                'mode': 'accept',
+                'max_score': 4000,
+                'after_max_score': 'stop',
+                'tasks': ['destroy_mortar'],
+            })
+        self.assertEqual(result['status'], 'ACCEPTED')
+        self.assertEqual(result['points'], 600)
+        self.assertIn((1265, 257), device.taps)
+        self.assertIn((810, 441), device.taps)
+
+    def test_abandons_random_card_when_no_matching_task(self):
+        screens = [
+            {
+                'state': 'BOARD',
+                'score': 0,
+                'max_score': 4000,
+                'has_active_task': False,
+                'close': (1418, 56),
+                'active_card': (685, 255),
+                'cards': [
+                    {'target': (685, 257), 'task_id': None, 'label': None, 'match_score': 0.0, 'matched': False, 'points': 300},
+                ],
+            },
+            {
+                'state': 'BOARD',
+                'score': 0,
+                'max_score': 4000,
+                'has_active_task': False,
+                'close': (1418, 56),
+                'active_card': (685, 255),
+                'cards': [
+                    {'target': (685, 257), 'task_id': None, 'label': None, 'match_score': 0.0, 'matched': False, 'points': 300},
+                ],
+            },
+            {'state': 'DETAIL_START', 'start': (1137, 441), 'title': '解除警戒', 'close': (1418, 56)},
+            {'state': 'DETAIL_ABANDON', 'abandon': (1137, 441), 'title': '解除警戒', 'close': (1418, 56)},
+            {'state': 'CONFIRM_ABANDON', 'confirm': (973, 584), 'cancel': (623, 584), 'close': (623, 584)},
+            {'state': 'BOARD', 'close': (1418, 56)},
+            {'state': 'BOARD', 'close': (1418, 56)},
+            {'state': 'HOME', 'target': None},
+        ]
+        idx = {'i': 0}
+
+        def fake_detect(*args, **kwargs):
+            res = screens[min(idx['i'], len(screens) - 1)]
+            idx['i'] += 1
+            return res
+
+        # Identical frames so scroll sees moved=False immediately after 1 swipe
+        device = _FakeDevice([self._dummy_frame(50) for _ in range(12)])
+        with patch.object(cg_workflow, 'detect_clan_games', side_effect=fake_detect), \
+                patch.object(cg_workflow, 'sleep_jitter'):
+            result = cg_workflow.run_clan_games(device, {
+                'enabled': True,
+                'mode': 'accept',
+                'max_score': 4000,
+                'after_max_score': 'stop',
+                'tasks': ['destroy_gold_mine'],
+            }, rng=random.Random(1))
+        self.assertEqual(result['status'], 'ABANDONED')
+        self.assertEqual(result['title'], '解除警戒')
+        self.assertIn((973, 584), device.taps)
+
+    def test_stops_when_max_score_reached(self):
+        screens = [
+            {
+                'state': 'BOARD',
+                'score': 4000,
+                'max_score': 10000,
+                'has_active_task': False,
+                'close': (1418, 56),
+                'active_card': (685, 255),
+                'cards': [],
+            },
+            {'state': 'BOARD', 'close': (1418, 56)},
+            {'state': 'HOME', 'target': None},
+        ]
+        idx = {'i': 0}
+
+        def fake_detect(*args, **kwargs):
+            res = screens[min(idx['i'], len(screens) - 1)]
+            idx['i'] += 1
+            return res
+
+        device = _FakeDevice([self._dummy_frame(10) for _ in range(6)])
+        with patch.object(cg_workflow, 'detect_clan_games', side_effect=fake_detect), \
+                patch.object(cg_workflow, 'sleep_jitter'):
+            result = cg_workflow.run_clan_games(device, {
+                'enabled': True,
+                'mode': 'accept',
+                'max_score': 4000,
+                'after_max_score': 'stop',
+                'tasks': ['destroy_mortar'],
+            })
+        self.assertEqual(result['status'], 'SCORE_REACHED')
+
+    def test_switches_to_abandon_non_target_after_max_score(self):
+        screens = [
+            {
+                'state': 'BOARD',
+                'score': 3500,
+                'max_score': 4000,
+                'has_active_task': False,
+                'close': (1418, 56),
+                'active_card': (685, 255),
+                'cards': [
+                    {'target': (685, 257), 'task_id': None, 'label': None, 'match_score': 0.0, 'matched': False, 'points': 300},
+                    {'target': (1265, 257), 'task_id': 'destroy_mortar', 'label': '摧毁迫击炮', 'match_score': 0.99, 'matched': True, 'points': 600},
+                ],
+            },
+            {'state': 'DETAIL_START', 'start': (1137, 441), 'title': '解除警戒', 'close': (1418, 56)},
+            {'state': 'DETAIL_ABANDON', 'abandon': (1137, 441), 'title': '解除警戒', 'close': (1418, 56)},
+            {'state': 'CONFIRM_ABANDON', 'confirm': (973, 584), 'cancel': (623, 584), 'close': (623, 584)},
+            {'state': 'BOARD', 'close': (1418, 56)},
+            {'state': 'BOARD', 'close': (1418, 56)},
+            {'state': 'HOME', 'target': None},
+        ]
+        idx = {'i': 0}
+
+        def fake_detect(*args, **kwargs):
+            res = screens[min(idx['i'], len(screens) - 1)]
+            idx['i'] += 1
+            return res
+
+        device = _FakeDevice([self._dummy_frame(10) for _ in range(10)])
+        with patch.object(cg_workflow, 'detect_clan_games', side_effect=fake_detect), \
+                patch.object(cg_workflow, 'sleep_jitter'):
+            result = cg_workflow.run_clan_games(device, {
+                'enabled': True,
+                'mode': 'accept',
+                'max_score': 3500,
+                'after_max_score': 'abandon_only',
+                'tasks': ['destroy_mortar'],
+            }, rng=random.Random(1))
+        self.assertEqual(result['status'], 'ABANDONED')
+        # Should have clicked the non-matching card (685, 257), NOT the mortar card (1265, 257)
+        self.assertIn((685, 257), device.taps)
+        self.assertNotIn((1265, 257), device.taps)
+
+
+class ClanGamesStoreAndApiTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp_dir = Path('/tmp/autoclash_test_cg_store')
+        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+        self.tmp_dir.mkdir(parents=True)
+        self.store = Store(self.tmp_dir / 'launcher.sqlite3')
+        self.store.devices({'emulator-5554': {'model': 'Test', 'state': 'device'}})
+        self.store.db.execute(
+            "UPDATE devices SET scan_id='s1', scan_state='done' WHERE serial='emulator-5554'"
+        )
+        self.store.db.execute(
+            "INSERT INTO accounts(serial, display_name, scan_id, position, selected, home_enabled, gold) "
+            "VALUES ('emulator-5554', 'Acc1', 's1', 0, 1, 1, 500000)"
+        )
+        self.store.db.commit()
+
+    def tearDown(self):
+        self.store.db.close()
+        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+
+    def test_store_patch_and_queue_validation(self):
+        expected_count = len(load_clan_games_catalog())
+        data = self.store.accounts('emulator-5554')
+        self.assertEqual(len(data['clan_games_tasks']), expected_count)
+        acc = data['accounts'][0]
+        self.assertFalse(acc['home']['clan_games']['enabled'])
+        self.assertEqual(len(acc['home']['clan_games']['tasks']), expected_count)
+
+        patch_body = Patch(
+            config_version=data['config_version'],
+            account_ids=[acc['id']],
+            changes={
+                'home': {
+                    'clan_games': {
+                        'enabled': True,
+                        'mode': 'accept',
+                        'max_score': 4000,
+                        'after_max_score': 'abandon_only',
+                        'tasks': ['destroy_mortar', 'destroy_gold_mine'],
+                    }
+                }
+            },
+        )
+        self.store.patch('emulator-5554', patch_body)
+        updated = self.store.accounts('emulator-5554')['accounts'][0]
+        self.assertTrue(updated['home']['clan_games']['enabled'])
+        self.assertEqual(updated['home']['clan_games']['max_score'], 4000)
+        self.assertEqual(updated['home']['clan_games']['after_max_score'], 'abandon_only')
+        self.assertEqual(updated['home']['clan_games']['tasks'], ['destroy_mortar', 'destroy_gold_mine'])
+
+        queue = build_queue([updated])
+        self.assertEqual(len(queue), 1)
+
+        # Invalid when accept mode has no tasks
+        bad = dict(updated, home=dict(updated['home'], clan_games={
+            'enabled': True, 'mode': 'accept', 'max_score': None, 'after_max_score': 'stop', 'tasks': [],
+        }))
+        with self.assertRaises(ValueError):
+            build_queue([bad])
+
+    def test_store_migrate_preserves_clan_games(self):
+        self.store.devices({'emulator-5556': {'model': 'Target', 'state': 'device'}})
+        data = self.store.accounts('emulator-5554')
+        acc_id = data['accounts'][0]['id']
+        self.store.patch('emulator-5554', Patch(
+            config_version=data['config_version'],
+            account_ids=[acc_id],
+            changes={'home': {'clan_games': {'enabled': True, 'mode': 'abandon_only', 'tasks': ['queen_hunt']}}},
+        ))
+        self.store.migrate('emulator-5554', 'emulator-5556')
+        migrated = self.store.accounts('emulator-5556')['accounts'][0]
+        self.assertTrue(migrated['home']['clan_games']['enabled'])
+        self.assertEqual(migrated['home']['clan_games']['mode'], 'abandon_only')
+        self.assertEqual(migrated['home']['clan_games']['tasks'], ['queen_hunt'])
+
+    def test_web_api_catalog_and_icon_endpoint(self):
+        payload = asyncio.run(clan_games_catalog())
+        tasks = payload['tasks']
+        self.assertEqual(len(tasks), len(load_clan_games_catalog()))
+
+        resp = asyncio.run(clan_games_task_icon(tasks[0]['id']))
+        self.assertIsInstance(resp, FileResponse)
+        self.assertEqual(resp.media_type, 'image/png')
+        self.assertTrue(Path(resp.path).is_file())
+
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(clan_games_task_icon('does_not_exist'))
+        self.assertEqual(ctx.exception.status_code, 404)
+
+
+if __name__ == '__main__':
+    unittest.main()

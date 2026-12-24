@@ -1,7 +1,8 @@
-from typing import Annotated, Optional, Union
+from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from autoclash.vision.clan_games_catalog import normalize_clan_games_tasks
 from autoclash.vision.magic_item_catalog import normalize_buy_items, normalize_sell_items
 
 
@@ -45,6 +46,19 @@ class AdvancedSearch(StrictModel):
     combo: ComboCondition = Field(default_factory=ComboCondition)
 
 
+class ClanGames(StrictModel):
+    enabled: bool = False
+    mode: Literal['accept', 'abandon_only'] = 'accept'
+    max_score: Optional[Count] = None
+    after_max_score: Literal['stop', 'abandon_only'] = 'stop'
+    tasks: list[str] = Field(default_factory=list)
+
+    @field_validator('tasks')
+    @classmethod
+    def check_tasks(cls, value):
+        return list(normalize_clan_games_tasks(value, strict=True))
+
+
 class Home(StrictModel):
     enabled: bool = False
     battles: Positive = 1
@@ -53,6 +67,7 @@ class Home(StrictModel):
     elixir: Optional[Count] = None
     dark_elixir: Optional[Count] = None
     advanced_search: AdvancedSearch = Field(default_factory=AdvancedSearch)
+    clan_games: ClanGames = Field(default_factory=ClanGames)
     wall_threshold: Optional[Percent] = None
     wall_spend_percent: Percent = 20
     event_rewards: bool = False
@@ -86,8 +101,9 @@ class Changes(StrictModel):
     def check_fields(self):
         home_fields = set(self.home.model_fields_set)
         adv_set = 'advanced_search' in home_fields and bool(self.home.advanced_search.model_fields_set)
-        other_home_fields = home_fields - {'advanced_search'}
-        if not (self.model_fields_set - {'home'} or other_home_fields or adv_set):
+        cg_set = 'clan_games' in home_fields and bool(self.home.clan_games.model_fields_set)
+        other_home_fields = home_fields - {'advanced_search', 'clan_games'}
+        if not (self.model_fields_set - {'home'} or other_home_fields or adv_set or cg_set):
             raise ValueError('请选择要修改的字段')
         return self
 

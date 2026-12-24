@@ -26,6 +26,10 @@ WELCOME_JITTER = (20, 10)
 RATING_JITTER = (14, 6)
 
 
+class ReconnectedToHome(Exception):
+    """Raised when a disconnect triggers reconnect() and returns the game to HOME."""
+
+
 def dismiss_update_dialog(device, *, frame=None, record=None):
     """Tap outside the update dialog window once if the update prompt is visible."""
     current = device.screenshot() if frame is None else frame
@@ -68,7 +72,8 @@ def dismiss_raid_weekend_dialog(device, *, frame=None, record=None):
     return True
 
 
-def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reconnect=True, counters=None):
+def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reconnect=True,
+                     counters=None, raise_on_reconnect=False):
     """Handle one blocking popup/chest/disconnect on `frame`; return its kind or None."""
     counts = counters if counters is not None else {}
 
@@ -79,7 +84,11 @@ def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reco
         from autoclash.workflows.reconnect import reconnect
 
         result = reconnect(device, frame=frame, record=record)
-        if result in ('HOME', 'SCREEN_CHANGED'):
+        if result == 'HOME':
+            if raise_on_reconnect:
+                raise ReconnectedToHome('掉线重连已回到家乡')
+            return 'DISCONNECT'
+        if result == 'SCREEN_CHANGED':
             return 'DISCONNECT'
         if result != 'NO_DIALOG':
             raise ValueError('掉线重连超时，未能回到家乡')
