@@ -20,7 +20,7 @@ class ClanGamesTaskSpec:
     icon_path: Path
     icon_paths: tuple[Path, ...] = ()
     threshold: float = DEFAULT_THRESHOLD
-    default: bool = False
+    default: bool = True
     order: int = 0
     ocr_aliases: tuple[str, ...] = ()
 
@@ -115,7 +115,7 @@ def load_clan_games_catalog(root: Path | None = None) -> dict[str, ClanGamesTask
                 icon_path=icon_path,
                 icon_paths=icon_paths,
                 threshold=threshold,
-                default=bool(entry.get('default', False)),
+                default=bool(entry.get('default', True)),
                 order=int(entry.get('order', order)),
                 ocr_aliases=aliases,
             )
@@ -138,7 +138,7 @@ def load_clan_games_catalog(root: Path | None = None) -> dict[str, ClanGamesTask
                 icon_path=resolved_path,
                 icon_paths=(resolved_path,),
                 threshold=DEFAULT_THRESHOLD,
-                default=False,
+                default=True,
                 order=order,
             )
 

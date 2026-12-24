@@ -1,14 +1,12 @@
 import {ICONS, api, byId, devicePath, element} from './api.js';
-import {accountName, accountSubtitle, initAccountNames} from './account_names.js';
+import {accountName, initAccountNames} from './account_names.js';
 import {firstIssue, formatResolution, runKindLabel, navigate, parseHash, setClanGamesCatalog, setMagicItemCatalog} from './state.js';
 import {DEFAULT_SPECIAL_MODE, renderSpecialView, resolveSpecialMode} from './special_view.js';
 import {renderConfigView, syncConfigControls} from './config_view.js';
-import {renderClanGamesView} from './clan_games_view.js';
 import {initLaunchBar, launchParams, syncLaunchBar, syncLaunchLive} from './launch_bar.js';
 import {hideDrawer, initDrawer} from './drawer.js';
 import {renderAccountDrawer} from './account_view.js';
 import {
-    applyBatchClanGamesDraft, getBatchClanGamesDraft, markPreserveBatchDraft,
     prefillBatchFromAccount, prefillBatchFromExternal, renderBatchDrawer,
 } from './batch_view.js';
 import {initRunView, liveSummary, renderRunView, watch} from './run_view.js';
@@ -155,7 +153,7 @@ function sidebar() {
         }
         btn.onclick = () => {
             if (selected) return;
-            if (route.page === 'clan-games' || route.drawer) openConfig();
+            if (route.drawer) openConfig();
             if (route.page === 'history' && route.runId) openHistory();
             select(device);
         };
@@ -209,15 +207,6 @@ function openBatch() {
     go({page: 'config', drawer: 'batch'});
 }
 
-function openClanGamesAccount(accountId) {
-    lastAccountId = accountId;
-    go({page: 'clan-games', clanGamesScope: 'account', accountId});
-}
-
-function openClanGamesBatch() {
-    go({page: 'clan-games', clanGamesScope: 'batch'});
-}
-
 function openConfig() {
     go({page: 'config'});
 }
@@ -235,7 +224,7 @@ function renderActiveView(force = false) {
     if (activePage !== 'config' || route.drawer || !current?.data.accounts.length) {
         byId('config-details').close();
     }
-    const navPage = activePage === 'clan-games' ? 'config' : activePage;
+    const navPage = activePage;
     for (const link of document.querySelectorAll('.nav-link')) {
         const active = link.dataset.page === 'workbench' ? navPage !== 'statistics' : link.dataset.page === navPage;
         if (active) link.setAttribute('aria-current', 'page');
@@ -254,7 +243,6 @@ function renderActiveView(force = false) {
     const accounts = current.data.accounts;
     const {editLocked, locked} = viewMeta();
     byId('view-config').hidden = activePage !== 'config';
-    byId('view-clan-games').hidden = activePage !== 'clan-games';
     byId('view-special').hidden = activePage !== 'special';
     byId('view-run').hidden = activePage !== 'run';
     byId('view-history').hidden = activePage !== 'history';
@@ -267,7 +255,6 @@ function renderActiveView(force = false) {
     const stateKey = [
         current.device.serial,
         activePage,
-        activePage === 'clan-games' ? (route.clanGamesScope || '') : '',
         activePage === 'special' ? specialMode : '',
         drawerKind || '',
         route.accountId ?? '',
@@ -297,7 +284,6 @@ function renderActiveView(force = false) {
                 locked: editLocked,
                 onSaveBatch: saveBatch,
                 onSelectAccount: openAccount,
-                onOpenClanGames: openClanGamesAccount,
                 onImportToAccount: account => openImportConfigDialog({targetIds: [account.id]}),
                 onCopyToBatch: account => {
                     prefillBatchFromAccount(account);
@@ -315,53 +301,13 @@ function renderActiveView(force = false) {
             renderBatchDrawer(accounts, {
                 locked: editLocked,
                 onSaveBatch: saveBatch,
-                onOpenClanGames: openClanGamesBatch,
             });
         }
-    } else if (activePage === 'clan-games') {
-        if (!accounts.length) {
-            openConfig();
-            return;
-        }
-        if (route.clanGamesScope === 'batch') {
-            renderClanGamesView({
-                scopeLabel: '批量编辑草稿',
-                subtitle: '确认后返回批量编辑抽屉，再点击「应用到已选账号」统一保存。',
-                backLabel: '返回批量编辑',
-                submitLabel: '确定并返回',
-                value: getBatchClanGamesDraft(accounts),
-                locked: editLocked,
-                onSave: next => {
-                    applyBatchClanGamesDraft(next);
-                    openBatch();
-                },
-                onBack: () => {
-                    markPreserveBatchDraft();
-                    openBatch();
-                },
-            });
-        } else {
-            const account = accounts.find(item => item.id === (route.accountId ?? lastAccountId)) || accounts[0];
-            lastAccountId = account.id;
-            if (route.accountId !== account.id) {
-                navigate({page: 'clan-games', clanGamesScope: 'account', accountId: account.id}, true);
-                route = parseHash();
-            }
-            renderClanGamesView({
-                scopeLabel: accountName(account),
-                subtitle: accountSubtitle(account) || '配置该账号在家乡进攻时的部落竞赛策略与接收任务。',
-                backLabel: '返回账号设置',
-                submitLabel: '保存并返回',
-                value: account.home.clan_games,
-                locked: editLocked,
-                onSave: next => {
-                    saveBatch([{targets: [account], changes: {home: {clan_games: next}}}], false, {
-                        info: `已保存 ${accountName(account)} 的部落竞赛配置。`,
-                    });
-                    openAccount(account.id);
-                },
-                onBack: () => openAccount(account.id),
-            });
+        // Old bookmarks open the same modal over the corresponding drawer.
+        if (route.openClanGames && drawerKind && accounts.length && !editLocked) {
+            route.openClanGames = false;
+            const form = byId(drawerKind === 'batch' ? 'batch-sections' : 'account-detail');
+            form.querySelector('[aria-controls="clan-games-dialog"]')?.click();
         }
     } else if (activePage === 'special') {
         lastSpecialMode = specialMode;
@@ -533,6 +479,7 @@ function observe(view) {
 
 async function select(device, info = '') {
     if (current?.pending) await current.writes;
+    byId('clan-games-dialog').close();
     closeDeviceDialog();
     closeAccountsDialog();
     closeImportConfigDialog();
@@ -596,7 +543,7 @@ async function refresh() {
             const configChanged = current.data.config_version !== device.config_version
                 || current.data.scan_state !== device.scan_state;
             // 仅运行状态变化时保留配置页、部落竞赛配置页与特殊功能页正在输入的内容和草稿。
-            if ((!current.fault && configChanged) || (runChanged && !['config', 'clan-games', 'special'].includes(route.page))) {
+            if ((!current.fault && configChanged) || (runChanged && !['config', 'special'].includes(route.page))) {
                 await select(device);
             } else {
                 current.device = device;
@@ -708,7 +655,7 @@ async function act(kind, payload) {
 // Initialize modules
 initSidebarToggle();
 initAccountNames(() => {
-    if (['config', 'clan-games', 'special'].includes(route.page)) renderActiveView(true);
+    if (['config', 'special'].includes(route.page)) renderActiveView(true);
     if (route.page === 'statistics') renderStatisticsRows();
     controls();
 });
@@ -846,6 +793,7 @@ byId('connect').onsubmit = event => {
 byId('scan').onclick = () => act('scan');
 
 window.addEventListener('hashchange', () => {
+    byId('clan-games-dialog').close();
     const prevPage = route.page;
     route = parseHash();
     navigate(route, true);

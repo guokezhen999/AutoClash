@@ -108,6 +108,41 @@
       "icon": "destroy_elixir_collector.png",
       "threshold": 0.82,
       "default": true
+    },
+    {
+      "id": "destroy_clan_castle",
+      "label": "攻占部落城堡",
+      "icon": "destroy_clan_castle.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_bomb_tower",
+      "label": "摧毁炸弹塔",
+      "icon": "destroy_bomb_tower.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "hero_hunt",
+      "label": "悬赏英雄",
+      "icon": "hero_hunt.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_laboratory",
+      "label": "扫荡实验室",
+      "icon": "destroy_laboratory.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_spell_factory",
+      "label": "破坏法术工厂",
+      "icon": "destroy_spell_factory.png",
+      "threshold": 0.82,
+      "default": true
     }
   ]
 }

@@ -56,6 +56,11 @@ class ClanGamesCatalogTests(unittest.TestCase):
             'dark_elixir_challenge',
             'destroy_elixir_storage',
             'destroy_elixir_collector',
+            'destroy_clan_castle',
+            'destroy_bomb_tower',
+            'hero_hunt',
+            'destroy_laboratory',
+            'destroy_spell_factory',
         ]
         self.assertEqual(list(catalog.keys()), expected_ids)
         self.assertEqual(catalog['destroy_mortar'].label, '摧毁迫击炮')
@@ -73,12 +78,17 @@ class ClanGamesCatalogTests(unittest.TestCase):
         self.assertEqual(catalog['dark_elixir_challenge'].label, '暗黑重油挑战')
         self.assertEqual(catalog['destroy_elixir_storage'].label, '摧毁圣水瓶')
         self.assertEqual(catalog['destroy_elixir_collector'].label, '拆除圣水收集器')
+        self.assertEqual(catalog['destroy_clan_castle'].label, '攻占部落城堡')
+        self.assertEqual(catalog['destroy_bomb_tower'].label, '摧毁炸弹塔')
+        self.assertEqual(catalog['hero_hunt'].label, '悬赏英雄')
+        self.assertEqual(catalog['destroy_laboratory'].label, '扫荡实验室')
+        self.assertEqual(catalog['destroy_spell_factory'].label, '破坏法术工厂')
         for spec in catalog.values():
             self.assertTrue(spec.icon_path.is_file())
             for path in (spec.icon_paths or (spec.icon_path,)):
                 self.assertTrue(path.is_file())
                 img = cv2.imread(str(path))
-                self.assertEqual(img.shape[:2], (100, 100))
+                self.assertEqual(img.shape[:2], (96, 120))
         self.assertEqual(len(catalog['destroy_gold_mine'].icon_paths), 2)
         self.assertEqual(default_clan_games_tasks(), tuple(expected_ids))
 
@@ -104,7 +114,8 @@ class ClanGamesCatalogTests(unittest.TestCase):
             self.assertTrue(catalog['custom_a'].default)
             self.assertIn('摧毁加农炮', catalog)
             self.assertEqual(catalog['摧毁加农炮'].label, '摧毁加农炮')
-            self.assertFalse(catalog['摧毁加农炮'].default)
+            self.assertTrue(catalog['摧毁加农炮'].default)
+            self.assertEqual(default_clan_games_tasks(root), ('custom_a', '摧毁加农炮'))
 
             payload = clan_games_catalog_payload(root)
             self.assertEqual(len(payload), 2)
@@ -586,6 +597,20 @@ class ClanGamesStoreAndApiTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_queue([bad])
 
+    def test_store_patch_all_tasks_persists_dynamic_default(self):
+        data = self.store.accounts('emulator-5554')
+        acc = data['accounts'][0]
+        all_tasks = list(default_clan_games_tasks())
+        self.store.patch('emulator-5554', Patch(
+            config_version=data['config_version'],
+            account_ids=[acc['id']],
+            changes={'home': {'clan_games': {'enabled': True, 'mode': 'accept', 'tasks': all_tasks}}},
+        ))
+        raw = self.store.db.execute('SELECT clan_games FROM accounts WHERE id=?', (acc['id'],)).fetchone()['clan_games']
+        self.assertIsNone(json.loads(raw)['tasks'])
+        loaded = self.store.accounts('emulator-5554')['accounts'][0]
+        self.assertEqual(loaded['home']['clan_games']['tasks'], all_tasks)
+
     def test_store_migrate_preserves_clan_games(self):
         self.store.devices({'emulator-5556': {'model': 'Target', 'state': 'device'}})
         data = self.store.accounts('emulator-5554')
@@ -663,7 +688,7 @@ class ClanGamesCropCliTests(unittest.TestCase):
                 root=tmp_root,
             )
             self.assertEqual(res2[0]['layout'], 'bottom')
-            self.assertEqual(res2[0]['size'], [100, 100])
+            self.assertEqual(res2[0]['size'], [120, 96])
 
             # Adding a second variant to an existing task by Chinese label
             res3 = save_cropped_tasks(

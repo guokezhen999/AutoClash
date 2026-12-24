@@ -1,4 +1,5 @@
 import {openAdvancedSearchDialog} from './advanced_search_dialog.js';
+import {openClanGamesDialog} from './clan_games_view.js';
 import {checkbox, element} from './api.js';
 import {
     ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS,
@@ -28,7 +29,7 @@ export function settingsValues(account) {
 
 export function renderSettings(
     container, draft, locked,
-    {onSwitch, onNumber, onItems, onAdvanced, onClanGames, onOpenClanGames, batch = false},
+    {onSwitch, onNumber, onItems, onAdvanced, onClanGames, batch = false, accountLabel = ''},
 ) {
     const {switches, numbers} = draft;
     const catalog = getMagicItemCatalog();
@@ -190,6 +191,8 @@ export function renderSettings(
     const cgSummary = element('span', '', 'advanced-search-summary');
     const cgBtn = element('button', '详细配置', 'row-edit-btn');
     cgBtn.type = 'button';
+    cgBtn.setAttribute('aria-haspopup', 'dialog');
+    cgBtn.setAttribute('aria-controls', 'clan-games-dialog');
     cgBtn.disabled = locked;
 
     const cgCheckbox = checkbox('启用部落竞赛', currentClanGames.enabled, value => {
@@ -206,7 +209,15 @@ export function renderSettings(
         cgBar.classList.toggle('is-on', currentClanGames.enabled);
     }
 
-    cgBtn.onclick = () => onOpenClanGames?.(currentClanGames);
+    cgBtn.onclick = () => openClanGamesDialog({
+        value: currentClanGames,
+        scopeLabel: batch ? '批量编辑草稿' : accountLabel,
+        submitLabel: batch ? '确定' : '保存',
+        onSave: next => {
+            syncClanGamesBar(next);
+            onClanGames(next);
+        },
+    });
 
     cgToggleRow.append(cgCheckbox, '启用部落竞赛');
     cgLeft.append(cgToggleRow, cgSummary);

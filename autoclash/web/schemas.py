@@ -2,7 +2,7 @@ from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from autoclash.vision.clan_games_catalog import normalize_clan_games_tasks
+from autoclash.vision.clan_games_catalog import default_clan_games_tasks, normalize_clan_games_tasks
 from autoclash.vision.magic_item_catalog import normalize_buy_items, normalize_sell_items
 
 
@@ -51,7 +51,7 @@ class ClanGames(StrictModel):
     mode: Literal['accept', 'abandon_only'] = 'accept'
     max_score: Optional[Count] = None
     after_max_score: Literal['stop', 'abandon_only'] = 'stop'
-    tasks: list[str] = Field(default_factory=list)
+    tasks: list[str] = Field(default_factory=lambda: list(default_clan_games_tasks()))
 
     @field_validator('tasks')
     @classmethod

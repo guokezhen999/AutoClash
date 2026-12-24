@@ -164,95 +164,6 @@
                     </div>
                 </section>
 
-                <!-- 部落竞赛详细配置 -->
-                <section id="view-clan-games" class="page" aria-labelledby="cg-title" hidden>
-                    <header class="page-head">
-                        <div class="page-title">
-                            <div class="heading">
-                                <button type="button" id="cg-back" class="plain cg-back-btn">
-                                    ← <span id="cg-back-label">返回</span>
-                                </button>
-                                <h1 id="cg-title">部落竞赛配置</h1>
-                                <span id="cg-scope-badge" class="badge"></span>
-                            </div>
-                            <p class="page-sub" id="cg-sub"></p>
-                        </div>
-                        <div class="page-actions">
-                            <button type="button" id="cg-cancel">取消</button>
-                            <button type="submit" form="cg-form" id="cg-save" class="primary">保存并返回</button>
-                        </div>
-                    </header>
-
-                    <form id="cg-form" class="page-stack" novalidate>
-                        <p id="cg-feedback" class="dialog-feedback error" role="alert" hidden></p>
-
-                        <section class="panel cg-panel">
-                            <div class="cg-panel-head">
-                                <div>
-                                    <h2>接取与积分策略</h2>
-                                    <p class="muted">进入家乡后自动滑至左上方点击「选择」下方入口，识别当前积分与竞赛任务。</p>
-                                </div>
-                                <label class="cg-enable-toggle">
-                                    <input type="checkbox" id="cg-enabled">
-                                    <span>启用部落竞赛</span>
-                                </label>
-                            </div>
-
-                            <div class="cg-mode-grid" role="radiogroup" aria-label="部落竞赛执行模式">
-                                <label id="cg-mode-card-accept" class="cg-mode-card">
-                                    <input type="radio" name="cg-mode" id="cg-mode-accept" value="accept">
-                                    <div>
-                                        <strong>正常接取任务</strong>
-                                        <p class="muted">优先接收下方勾选的任务；若当前无匹配任务，则随机点击一项并放弃以刷新任务板。</p>
-                                    </div>
-                                </label>
-                                <label id="cg-mode-card-abandon" class="cg-mode-card">
-                                    <input type="radio" name="cg-mode" id="cg-mode-abandon" value="abandon_only">
-                                    <div>
-                                        <strong>只放弃不在范围的任务</strong>
-                                        <p class="muted">不接取目标任务，仅随机接取并放弃不在下方勾选范围内的任务（帮部落清理任务板）。</p>
-                                    </div>
-                                </label>
-                            </div>
-
-                            <div id="cg-score-row" class="cg-score-grid">
-                                <label class="field-label">
-                                    多少分后不接收任务
-                                    <input type="number" id="cg-max-score" min="0" max="2147483647" step="1" placeholder="不限（按游戏内上限）">
-                                </label>
-                                <label class="field-label">
-                                    达到该分数后
-                                    <select id="cg-after-max-score">
-                                        <option value="stop">不再接收任务（直接跳过）</option>
-                                        <option value="abandon_only">转为只放弃不在范围的任务</option>
-                                    </select>
-                                </label>
-                            </div>
-                        </section>
-
-                        <section class="panel cg-panel">
-                            <div class="cg-panel-head">
-                                <div>
-                                    <div class="heading">
-                                        <h2>任务范围</h2>
-                                        <span id="cg-tasks-count" class="muted"></span>
-                                    </div>
-                                    <p id="cg-tasks-desc" class="muted"></p>
-                                </div>
-                                <div class="cg-task-actions">
-                                    <button type="button" id="cg-tasks-all" class="plain">全选</button>
-                                    <button type="button" id="cg-tasks-default" class="plain">默认</button>
-                                    <button type="button" id="cg-tasks-clear" class="plain">清空</button>
-                                    <button type="button" id="cg-tasks-refresh" class="plain">刷新任务库</button>
-                                </div>
-                            </div>
-                            <div id="cg-tasks-empty" class="placeholder" hidden>暂无可用竞赛任务图标，请检查 res/template/clan_games/tasks/ 目录。</div>
-                            <div id="cg-task-grid" class="cg-task-grid"></div>
-                            <p class="muted cg-ext-hint">扩展方式：将任务图标（PNG）放入 <code>res/template/clan_games/tasks/</code> 并在 <code>res/template/clan_games/tasks.json</code> 中登记名称即可自动加载。</p>
-                        </section>
-                    </form>
-                </section>
-
                 <section id="view-special" class="page" aria-labelledby="special-title" hidden>
                     <header class="page-head">
                         <div class="page-title">
@@ -552,6 +463,90 @@
             </footer>
         </aside>
     </div>
+
+    <dialog id="clan-games-dialog" class="dialog clan-games-dialog" aria-labelledby="cg-title">
+        <header class="dialog-head">
+            <div class="heading">
+                <h2 id="cg-title">部落竞赛配置</h2>
+                <span id="cg-scope-badge" class="badge"></span>
+            </div>
+            <button type="button" id="cg-close" class="icon-btn" aria-label="关闭部落竞赛配置" autofocus>
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </header>
+        <form id="cg-form" novalidate>
+            <div class="dialog-body">
+                <section class="cg-panel">
+                    <div class="cg-panel-head">
+                        <div>
+                            <h2>接取与积分策略</h2>
+                            <p class="muted">进入家乡后自动识别竞赛积分与任务。</p>
+                        </div>
+                        <label class="cg-enable-toggle">
+                            <input type="checkbox" id="cg-enabled">
+                            <span>启用部落竞赛</span>
+                        </label>
+                    </div>
+
+                    <div class="cg-mode-grid" role="radiogroup" aria-label="部落竞赛执行模式">
+                        <label id="cg-mode-card-accept" class="cg-mode-card">
+                            <input type="radio" name="cg-mode" id="cg-mode-accept" value="accept">
+                            <div>
+                                <strong>正常接取任务</strong>
+                                <p class="muted">优先接取勾选的任务。没有匹配项时，随机接取一项再放弃。</p>
+                            </div>
+                        </label>
+                        <label id="cg-mode-card-abandon" class="cg-mode-card">
+                            <input type="radio" name="cg-mode" id="cg-mode-abandon" value="abandon_only">
+                            <div>
+                                <strong>只放弃不在范围的任务</strong>
+                                <p class="muted">保留勾选的任务，随机接取并放弃其他任务。</p>
+                            </div>
+                        </label>
+                    </div>
+
+                    <div id="cg-score-row" class="cg-score-grid">
+                        <label class="field-label">
+                            积分上限
+                            <input type="number" id="cg-max-score" min="0" max="2147483647" step="1" placeholder="不限（按游戏内上限）">
+                        </label>
+                        <label class="field-label">
+                            达到上限后
+                            <select id="cg-after-max-score">
+                                <option value="stop">不再接收任务（直接跳过）</option>
+                                <option value="abandon_only">转为只放弃不在范围的任务</option>
+                            </select>
+                        </label>
+                    </div>
+                </section>
+
+                <section class="cg-panel">
+                    <div class="cg-panel-head">
+                        <div>
+                            <div class="heading">
+                                <h2>任务范围</h2>
+                                <span id="cg-tasks-count" class="muted"></span>
+                            </div>
+                            <p id="cg-tasks-desc" class="muted"></p>
+                        </div>
+                        <div class="cg-task-actions">
+                            <button type="button" id="cg-tasks-all" class="plain">全选</button>
+                            <button type="button" id="cg-tasks-default" class="plain">恢复默认</button>
+                            <button type="button" id="cg-tasks-clear" class="plain">清空</button>
+                            <button type="button" id="cg-tasks-refresh" class="plain">刷新任务库</button>
+                        </div>
+                    </div>
+                    <div id="cg-tasks-empty" class="placeholder" hidden>暂无可用竞赛任务图标，请检查 res/template/clan_games/tasks/ 目录。</div>
+                    <div id="cg-task-grid" class="cg-task-grid"></div>
+                </section>
+            </div>
+            <footer class="drawer-foot">
+                <p id="cg-feedback" class="dialog-feedback error" role="alert" hidden></p>
+                <button type="button" id="cg-cancel">取消</button>
+                <button type="submit" id="cg-save" class="primary">保存</button>
+            </footer>
+        </form>
+    </dialog>
 
     <!-- 高级搜索条件弹窗 -->
     <dialog id="advanced-search-dialog" class="dialog advanced-search-dialog" aria-labelledby="adv-title">

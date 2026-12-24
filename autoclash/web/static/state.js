@@ -68,7 +68,7 @@ export function getClanGamesCatalog() {
 }
 
 export function defaultClanGamesTasks() {
-    return clanGamesCatalog.filter(item => item.default).map(item => item.id);
+    return clanGamesCatalog.filter(item => item.default !== false).map(item => item.id);
 }
 
 export function normalizeClanGames(raw) {
@@ -320,18 +320,16 @@ const SPECIAL_MODE = /^[a-z0-9-]+$/;
 export function parseHash() {
     const raw = window.location.hash.replace(/^#\/?/, '').trim();
     const [head, first, second, third] = raw.split('/').filter(Boolean);
-    const base = {page: 'config', drawer: null, accountId: null, runId: null, specialMode: null, clanGamesScope: null};
+    const base = {page: 'config', drawer: null, accountId: null, runId: null, specialMode: null};
     const accountId = value => (ACCOUNT_ID.test(value || '') ? Number(value) : null);
 
     if (head === 'config') {
         if (first === 'batch') {
-            if (second === 'clan-games') return {...base, page: 'clan-games', clanGamesScope: 'batch'};
-            return {...base, drawer: 'batch'};
+            return {...base, drawer: 'batch', openClanGames: second === 'clan-games'};
         }
         if (first === 'account') {
             const id = accountId(second);
-            if (third === 'clan-games') return {...base, page: 'clan-games', clanGamesScope: 'account', accountId: id};
-            return {...base, drawer: 'account', accountId: id};
+            return {...base, drawer: 'account', accountId: id, openClanGames: third === 'clan-games'};
         }
         return base;
     }
@@ -349,10 +347,6 @@ export function parseHash() {
 }
 
 export function routeHash(route) {
-    if (route.page === 'clan-games') {
-        if (route.clanGamesScope === 'batch') return '#/config/batch/clan-games';
-        return route.accountId != null ? `#/config/account/${route.accountId}/clan-games` : '#/config';
-    }
     if (route.page === 'special') {
         return route.specialMode ? `#/special/${route.specialMode}` : '#/special';
     }
@@ -368,7 +362,7 @@ export function routeHash(route) {
 
 export function navigate(route, replace = false) {
     const target = routeHash({
-        page: 'config', drawer: null, accountId: null, runId: null, specialMode: null, clanGamesScope: null, ...route,
+        page: 'config', drawer: null, accountId: null, runId: null, specialMode: null, ...route,
     });
     if (window.location.hash === target) return false;
     if (replace) {

@@ -37,7 +37,7 @@ function renderDetail(account, locked) {
         onItems: (key, items) => save({[key]: items}),
         onAdvanced: next => save({home: {advanced_search: next}}),
         onClanGames: next => save({home: {clan_games: next}}),
-        onOpenClanGames: () => latestContext.onOpenClanGames(account.id),
+        accountLabel: accountName(account),
     });
 
     const footerActions = element('div', null, 'account-detail-actions');

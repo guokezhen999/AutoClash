@@ -1604,26 +1604,33 @@ body:has(.config-details[open]) { overflow: hidden }
 .adv-num-sm { width: 98px }
 .adv-num-md { width: 100px }
 
-/* Clan Games detailed config page */
-.cg-back-btn {
-    padding: 4px 10px;
-    font-size: 13px;
-}
+/* Clan Games modal above the account or batch drawer */
+.clan-games-dialog { width: min(790px, calc(100vw - 24px)); max-height: 90dvh; overflow: hidden }
+.clan-games-dialog[open] { display: flex; flex-direction: column }
+.clan-games-dialog .dialog-head { align-items: center; flex: none }
+.clan-games-dialog .heading { min-width: 0 }
+#cg-title { flex: none }
+#cg-scope-badge { overflow: hidden; text-overflow: ellipsis }
+#cg-form { display: flex; flex-direction: column; min-height: 0 }
+#cg-form .dialog-body { display: block; overflow-y: auto; overscroll-behavior: contain }
+#cg-form .drawer-foot { flex: none; justify-content: flex-end; gap: 8px; padding: 10px 16px }
+#cg-feedback { color: var(--red); padding: 6px 9px }
 .cg-panel {
-    padding: 18px 20px;
     display: grid;
-    gap: 16px;
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr);
 }
+.cg-panel + .cg-panel { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px }
 .cg-panel-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 6px;
     flex-wrap: wrap;
 }
 .cg-panel-head h2 {
     margin: 0;
-    font-size: 16px;
+    font-size: 14px;
 }
 .cg-panel-head p {
     margin: 4px 0 0;
@@ -1643,14 +1650,14 @@ body:has(.config-details[open]) { overflow: hidden }
 }
 .cg-mode-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    gap: 8px;
 }
 .cg-mode-card {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 12px 14px;
+    padding: 9px 10px;
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--surface-subtle);
@@ -1677,10 +1684,11 @@ body:has(.config-details[open]) { overflow: hidden }
 }
 .cg-score-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 14px;
-    padding-top: 4px;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    gap: 10px;
 }
+.cg-score-grid .field-label { flex-direction: column; align-items: stretch; gap: 4px; font-size: 13px }
+.cg-score-grid input, .cg-score-grid select { min-width: 0; height: 36px }
 .cg-score-grid.is-inactive {
     opacity: 0.55;
 }
@@ -1702,14 +1710,14 @@ body:has(.config-details[open]) { overflow: hidden }
 }
 .cg-task-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(min(215px, 100%), 1fr));
+    gap: 6px;
 }
 .cg-task-card {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 10px 12px;
+    gap: 8px;
+    padding: 6px 8px;
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--surface-subtle);
@@ -1727,8 +1735,8 @@ body:has(.config-details[open]) { overflow: hidden }
     flex: none;
 }
 .cg-task-thumb {
-    width: 52px;
-    height: 52px;
+    width: 36px;
+    height: 36px;
     border-radius: 8px;
     overflow: hidden;
     flex: none;
@@ -1750,7 +1758,7 @@ body:has(.config-details[open]) { overflow: hidden }
     min-width: 0;
 }
 .cg-task-info strong {
-    font-size: 14px;
+    font-size: 13px;
     color: var(--ink);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1762,13 +1770,6 @@ body:has(.config-details[open]) { overflow: hidden }
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-.cg-ext-hint {
-    margin: 0;
-    font-size: 12px;
-}
-.cg-ext-hint code {
-    font-size: 11.5px;
 }
 
 .accounts-dialog { width: min(680px, calc(100vw - 32px)); }

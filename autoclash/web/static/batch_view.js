@@ -11,7 +11,6 @@ let draft = null;
 let copySourceId = null;
 let externalSourceAccount = null;
 let externalTargetIds = null;
-let preserveDraft = false;
 let targetIds = new Set();
 let latestAccounts = [];
 let latestContext = null;
@@ -21,32 +20,12 @@ export function prefillBatchFromAccount(account) {
     copySourceId = account.id;
     externalSourceAccount = null;
     externalTargetIds = null;
-    preserveDraft = false;
 }
 
 export function prefillBatchFromExternal(account, preferredTargetIds = null) {
     copySourceId = null;
     externalSourceAccount = account;
     externalTargetIds = preferredTargetIds ? [...preferredTargetIds] : null;
-    preserveDraft = false;
-}
-
-export function getBatchClanGamesDraft(accounts) {
-    if (!draft && accounts?.length) {
-        draft = settingsValues(accounts[0]);
-    }
-    return normalizeClanGames(draft?.clan_games);
-}
-
-export function applyBatchClanGamesDraft(next) {
-    if (draft) {
-        draft.clan_games = normalizeClanGames(next);
-    }
-    preserveDraft = true;
-}
-
-export function markPreserveBatchDraft() {
-    if (draft) preserveDraft = true;
 }
 
 function buildPayload() {
@@ -158,9 +137,7 @@ export function renderBatchDrawer(accounts, context) {
     if (!accounts.length) return false;
     if (showDrawer('batch') || externalSourceAccount) {
         setDrawerHeader('批量编辑');
-        if (preserveDraft && draft && !externalSourceAccount) {
-            preserveDraft = false;
-        } else if (externalSourceAccount) {
+        if (externalSourceAccount) {
             draft = settingsValues(externalSourceAccount);
             externalSourceAccount = null;
             const validIds = new Set(accounts.map(account => account.id));
@@ -201,10 +178,6 @@ export function renderBatchDrawer(accounts, context) {
         onClanGames: next => {
             draft.clan_games = normalizeClanGames(next);
             updatePreview();
-        },
-        onOpenClanGames: () => {
-            preserveDraft = true;
-            context.onOpenClanGames?.();
         },
     });
     updatePreview();

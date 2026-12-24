@@ -48,8 +48,8 @@ function syncModeUi() {
     byId('cg-after-max-score').disabled = locked || isAbandonOnly || !hasMaxScore;
 
     byId('cg-tasks-desc').textContent = isAbandonOnly
-        ? '勾选要保留的目标任务；不在勾选范围内的任务将被随机接取并放弃。'
-        : '勾选需要接收的竞赛任务；当前页面无匹配任务时，将随机点击一项并放弃。';
+        ? '勾选要保留的任务'
+        : '勾选要接取的任务';
 
     const catalog = getClanGamesCatalog();
     const selectedCount = draft.tasks.length;
@@ -127,8 +127,13 @@ function initClanGamesView() {
     if (initialized) return;
     initialized = true;
 
-    byId('cg-back').onclick = () => currentState?.onBack();
-    byId('cg-cancel').onclick = () => currentState?.onBack();
+    const dialog = byId('clan-games-dialog');
+    byId('cg-close').onclick = byId('cg-cancel').onclick = () => dialog.close();
+    dialog.addEventListener('close', () => {
+        if (dialog.open) return;
+        currentState = null;
+        draft = null;
+    });
 
     byId('cg-enabled').onchange = () => {
         if (!draft) return;
@@ -166,7 +171,7 @@ function initClanGamesView() {
     };
     byId('cg-tasks-default').onclick = () => {
         if (!draft || currentState?.locked) return;
-        draft.tasks = getClanGamesCatalog().filter(item => item.default).map(item => item.id);
+        draft.tasks = getClanGamesCatalog().filter(item => item.default !== false).map(item => item.id);
         showError('');
         renderTaskGrid();
     };
@@ -178,21 +183,31 @@ function initClanGamesView() {
     };
     byId('cg-tasks-refresh').onclick = async () => {
         const btn = byId('cg-tasks-refresh');
+        const session = currentState;
         btn.disabled = true;
         try {
             const result = await api('/clan-games/catalog');
+            if (session !== currentState || !dialog.open) return;
             if (Array.isArray(result?.tasks)) {
+                const prevIds = new Set(getClanGamesCatalog().map(item => item.id));
+                const wasAllSelected = prevIds.size > 0 && draft && draft.tasks.length === prevIds.size;
                 setClanGamesCatalog(result.tasks);
                 if (draft) {
                     const valid = new Set(result.tasks.map(item => item.id));
-                    draft.tasks = draft.tasks.filter(id => valid.has(id));
+                    const kept = new Set(draft.tasks.filter(id => valid.has(id)));
+                    for (const item of result.tasks) {
+                        if (item.default !== false && (!prevIds.has(item.id) || wasAllSelected)) {
+                            kept.add(item.id);
+                        }
+                    }
+                    draft.tasks = result.tasks.filter(item => kept.has(item.id)).map(item => item.id);
                 }
                 renderTaskGrid();
             }
         } catch (error) {
-            showError(error.message || '刷新任务列表失败');
+            if (session === currentState) showError(error.message || '刷新任务列表失败');
         } finally {
-            btn.disabled = false;
+            if (session === currentState) btn.disabled = false;
         }
     };
 
@@ -204,31 +219,32 @@ function initClanGamesView() {
             showError(error);
             return;
         }
-        currentState.onSave(value);
+        const {onSave} = currentState;
+        dialog.close();
+        onSave(value);
     };
 }
 
-export function renderClanGamesView({
+export function openClanGamesDialog({
     scopeLabel,
-    subtitle,
-    backLabel,
     submitLabel,
     value,
     locked = false,
     onSave,
-    onBack,
 }) {
     initClanGamesView();
-    currentState = {locked, onSave, onBack};
+    currentState = {locked, onSave};
     draft = normalizeClanGames(value);
 
     byId('cg-scope-badge').textContent = scopeLabel;
-    byId('cg-sub').textContent = subtitle;
-    byId('cg-back-label').textContent = backLabel;
+    byId('cg-tasks-refresh').disabled = false;
     byId('cg-save').textContent = submitLabel;
 
     byId('cg-max-score').value = draft.max_score ?? '';
     byId('cg-after-max-score').value = draft.after_max_score;
     showError('');
     renderTaskGrid();
+    const dialog = byId('clan-games-dialog');
+    dialog.showModal();
+    dialog.querySelector('.dialog-body').scrollTop = 0;
 }

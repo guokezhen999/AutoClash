@@ -9,6 +9,7 @@ from autoclash.device.adb_device import validate_resolution
 from autoclash.runner.queue import TASKS, build_queue, normalize_advanced_search
 from autoclash.vision.clan_games_catalog import (
     clan_games_catalog_payload,
+    default_clan_games_tasks,
     normalize_clan_games_config,
 )
 from autoclash.vision.magic_item_catalog import (
@@ -116,6 +117,14 @@ def _merge_clan_games(existing, patch_dict):
         if key in patch_dict:
             base[key] = patch_dict[key]
     return normalize_clan_games_config(base, strict=False)
+
+
+def _dump_clan_games(cfg):
+    normalized = normalize_clan_games_config(cfg, strict=False)
+    defaults = list(default_clan_games_tasks())
+    if defaults and normalized['tasks'] == defaults:
+        normalized['tasks'] = None
+    return json.dumps(normalized, ensure_ascii=False)
 
 
 def _account(row):
@@ -459,9 +468,8 @@ class Store:
                             ensure_ascii=False,
                         ))
                     if cg_patch is not None:
-                        row_values.append(json.dumps(
+                        row_values.append(_dump_clan_games(
                             _merge_clan_games(existing_by_id[account_id]['clan_games'], cg_patch),
-                            ensure_ascii=False,
                         ))
                     row_values.extend((account_id, serial))
                     params.append(tuple(row_values))

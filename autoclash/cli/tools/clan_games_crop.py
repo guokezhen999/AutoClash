@@ -1,4 +1,4 @@
-"""从 1600×900 部落竞赛面板截图按行列坐标裁切 100×100 任务图标并更新 tasks.json。
+"""从 1600×900 部落竞赛面板截图按行列坐标裁切 120×96 任务图标并更新 tasks.json。
 .venv/bin/python -m autoclash.cli.tools.clan_games_crop <截图> <行,列> <名称> [--id <ID>] [--variant]
 """
 
@@ -17,8 +17,9 @@ from autoclash.vision.clan_games import BOARD_ROI
 from autoclash.vision.clan_games_catalog import CLAN_GAMES_DIR, DEFAULT_THRESHOLD
 
 
-TEMPLATE_SIZE = 100
-DEFAULT_Y_OFFSET = 22
+TEMPLATE_WIDTH = 120
+TEMPLATE_HEIGHT = 96
+CROP_Y_OFFSET = 41  # 统一避开顶部旋转星星区 (y<=38) 与底部边框阴影 (y>=138)
 
 # Fixed reference icon_roi rectangles (x1, y1, x2, y2) for the two 1600x900 scroll positions:
 # - top:    rows 1-2 visible at top    (pill y ~ 327, 571; icon_roi y ~ 171, 415)
@@ -101,6 +102,8 @@ def _detect_pill_boxes(frame) -> list[tuple[int, int, int, int]]:
         if 120 <= width <= 175 and 25 <= height <= 55 and area > 2000:
             px1 = x1 + int(left)
             py1 = y1 + int(top)
+            if py1 - 156 < 140:
+                continue
             pills.append((px1, py1, px1 + int(width), py1 + int(height)))
     pills.sort(key=lambda box: (box[1] // 80, box[0]))
     return pills
@@ -152,10 +155,8 @@ def crop_card_icon(
     col: int,
     *,
     layout: str = 'auto',
-    size: int = TEMPLATE_SIZE,
-    y_offset: int = DEFAULT_Y_OFFSET,
 ):
-    """Crop a unified square icon template from a 1600x900 Clan Games board screenshot."""
+    """Crop a unified 100x100 icon template from a 1600x900 Clan Games board screenshot."""
     if frame is None or frame.shape != (900, 1600, 3):
         shape = None if frame is None else frame.shape
         raise ValueError(f'截图尺寸需为 1600×900 (900, 1600, 3)，当前为 {shape}')
@@ -168,12 +169,12 @@ def crop_card_icon(
         detected_layout = layout
         rois = _fixed_layout_rois(layout)
 
-    ix1, iy1, ix2, iy2 = rois[(row, col)]
+    ix1, iy1, ix2, _ = rois[(row, col)]
     cx = (ix1 + ix2) // 2
-    x1 = cx - size // 2
-    y1 = iy1 + y_offset
-    x2 = x1 + size
-    y2 = y1 + size
+    x1 = cx - TEMPLATE_WIDTH // 2
+    y1 = iy1 + CROP_Y_OFFSET
+    x2 = x1 + TEMPLATE_WIDTH
+    y2 = y1 + TEMPLATE_HEIGHT
     if x1 < 0 or y1 < 0 or x2 > frame.shape[1] or y2 > frame.shape[0]:
         raise ValueError(f'裁切区域越界: ({x1}, {y1}, {x2}, {y2})')
     crop = frame[y1:y2, x1:x2].copy()
@@ -196,8 +197,6 @@ def save_cropped_tasks(
     *,
     root: Path | None = None,
     layout: str = 'auto',
-    size: int = TEMPLATE_SIZE,
-    y_offset: int = DEFAULT_Y_OFFSET,
     threshold: float = DEFAULT_THRESHOLD,
     default: bool = True,
     variant: bool = False,
@@ -238,9 +237,7 @@ def save_cropped_tasks(
                 existing_entry = entry
                 break
 
-        crop, detected_layout, box = crop_card_icon(
-            frame, row, col, layout=layout, size=size, y_offset=y_offset,
-        )
+        crop, detected_layout, box = crop_card_icon(frame, row, col, layout=layout)
 
         if existing_entry is not None and update_manifest:
             task_id = existing_entry['id']
@@ -294,7 +291,7 @@ def save_cropped_tasks(
             'col': col,
             'layout': detected_layout,
             'crop_box': box,
-            'size': [size, size],
+            'size': [TEMPLATE_WIDTH, TEMPLATE_HEIGHT],
             'id': task_id,
             'label': existing_entry.get('label', label) if existing_entry else label,
             'icon': str(out_path),
@@ -312,7 +309,7 @@ def save_cropped_tasks(
 
 def main():
     parser = argparse.ArgumentParser(
-        description='从部落竞赛 1600×900 截图中按坐标自动裁切 100×100 任务模版图标（支持顶部/底部两种滚屏位置）。',
+        description='从部落竞赛 1600×900 截图中按坐标自动裁切 120×96 任务模版图标（支持顶部/底部两种滚屏位置）。',
     )
     parser.add_argument('image', help='部落竞赛看板截图路径')
     parser.add_argument(
@@ -326,13 +323,6 @@ def main():
         choices=('auto', 'top', 'bottom'),
         default='auto',
         help='面板滚屏位置：auto 自动判断（默认），top 顶部位置，bottom 底部位置',
-    )
-    parser.add_argument('--size', type=int, default=TEMPLATE_SIZE, help=f'模版尺寸（正方形，默认 {TEMPLATE_SIZE}）')
-    parser.add_argument(
-        '--y-offset',
-        type=int,
-        default=DEFAULT_Y_OFFSET,
-        help=f'图标框内纵向起始偏移（默认 {DEFAULT_Y_OFFSET}；若顶部有旋转星星可设 35）',
     )
     parser.add_argument('--threshold', type=float, default=DEFAULT_THRESHOLD, help=f'匹配阈值（默认 {DEFAULT_THRESHOLD}）')
     parser.add_argument('--no-default', action='store_true', help='写入 tasks.json 时不默认勾选')
@@ -349,8 +339,6 @@ def main():
             items,
             root=Path(args.root) if args.root else None,
             layout=args.layout,
-            size=args.size,
-            y_offset=args.y_offset,
             threshold=args.threshold,
             default=not args.no_default,
             variant=args.variant,
