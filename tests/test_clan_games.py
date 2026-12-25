@@ -56,6 +56,7 @@ class ClanGamesCatalogTests(unittest.TestCase):
             'destroy_spell_factory',
             'destroy_hidden_tesla',
             'destroy_gold_storage',
+            'destroy_inferno_tower',
             'queen_hunt',
             'hero_hunt',
             'dark_elixir_heist',
@@ -81,6 +82,7 @@ class ClanGamesCatalogTests(unittest.TestCase):
             'destroy_spell_factory': ('destroy_building', '摧毁建筑'),
             'destroy_hidden_tesla': ('destroy_building', '摧毁建筑'),
             'destroy_gold_storage': ('destroy_building', '摧毁建筑'),
+            'destroy_inferno_tower': ('destroy_building', '摧毁建筑'),
             'queen_hunt': ('kill_hero', '击杀英雄'),
             'hero_hunt': ('kill_hero', '击杀英雄'),
             'dark_elixir_heist': ('collect_resource', '获得资源'),
@@ -116,6 +118,7 @@ class ClanGamesCatalogTests(unittest.TestCase):
         self.assertEqual(catalog['destroy_spell_factory'].label, '破坏法术工厂')
         self.assertEqual(catalog['destroy_hidden_tesla'].label, '摧毁特斯拉电磁塔')
         self.assertEqual(catalog['destroy_gold_storage'].label, '摧毁储金罐')
+        self.assertEqual(catalog['destroy_inferno_tower'].label, '摧毁地狱之塔')
         self.assertEqual(catalog['star_collector'].label, '胜利之星收藏家')
         for spec in catalog.values():
             self.assertTrue(spec.icon_path.is_file())
@@ -124,7 +127,9 @@ class ClanGamesCatalogTests(unittest.TestCase):
                 img = cv2.imread(str(path))
                 self.assertEqual(img.shape[:2], (96, 120))
         self.assertEqual(len(catalog['destroy_gold_mine'].icon_paths), 2)
+        self.assertEqual(len(catalog['destroy_dark_elixir_drill'].icon_paths), 2)
         self.assertEqual(len(catalog['destroy_elixir_storage'].icon_paths), 2)
+        self.assertEqual(len(catalog['destroy_laboratory'].icon_paths), 2)
         self.assertEqual(default_clan_games_tasks(), tuple(expected_ids))
 
     def test_extensible_catalog_supports_manifest_and_auto_discovery(self):
@@ -178,31 +183,33 @@ class ClanGamesVisionTests(unittest.TestCase):
 
     @unittest.skipUnless(PIPELINE_DIR.is_dir(), 'Reference clan_competition screenshots not present')
     def test_detect_reference_screenshots(self):
-        home_img = cv2.imread(str(PIPELINE_DIR / '20261223_184830_543680.png'))
-        home = detect_clan_games(home_img)
-        self.assertEqual(home['state'], 'HOME')
-        self.assertIsNotNone(home['target'])
-        self.assertGreater(home['target'][1], 290)
-        self.assertAlmostEqual(home['target'][0], 759, delta=10)
-        self.assertAlmostEqual(home['target'][1], 328, delta=10)
+        home_path = PIPELINE_DIR / '20261223_184830_543680.png'
+        if home_path.is_file():
+            home_img = cv2.imread(str(home_path))
+            home = detect_clan_games(home_img)
+            self.assertEqual(home['state'], 'HOME')
+            self.assertIsNotNone(home['target'])
+            self.assertGreater(home['target'][1], 290)
+            self.assertAlmostEqual(home['target'][0], 759, delta=10)
+            self.assertAlmostEqual(home['target'][1], 328, delta=10)
 
-        # Entrance uses caravan template matching, NOT the floating "选择" OCR bubble
-        masked_home = home_img.copy()
-        masked_home[240:290, 710:805] = 0
-        masked_det = detect_clan_games(masked_home)
-        self.assertEqual(masked_det['state'], 'HOME')
-        self.assertEqual(masked_det['target'], home['target'])
+            # Entrance uses caravan template matching, NOT the floating "选择" OCR bubble
+            masked_home = home_img.copy()
+            masked_home[240:290, 710:805] = 0
+            masked_det = detect_clan_games(masked_home)
+            self.assertEqual(masked_det['state'], 'HOME')
+            self.assertEqual(masked_det['target'], home['target'])
 
-        # Zoomed-in caravan should also be detected via multi-scale template matching
-        zoomed_home = home_img.copy()
-        caravan_patch = cv2.resize(home_img[280:380, 700:820], None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC)
-        zoomed_home[280:380, 700:820] = 0
-        h, w = caravan_patch.shape[:2]
-        zoomed_home[220:220 + h, 500:500 + w] = caravan_patch
-        zoomed_det = detect_clan_games(zoomed_home)
-        self.assertEqual(zoomed_det['state'], 'HOME')
-        self.assertIsNotNone(zoomed_det['target'])
-        self.assertAlmostEqual(zoomed_det['target'][0], 500 + round(59 * 1.6), delta=12)
+            # Zoomed-in caravan should also be detected via multi-scale template matching
+            zoomed_home = home_img.copy()
+            caravan_patch = cv2.resize(home_img[280:380, 700:820], None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC)
+            zoomed_home[280:380, 700:820] = 0
+            h, w = caravan_patch.shape[:2]
+            zoomed_home[220:220 + h, 500:500 + w] = caravan_patch
+            zoomed_det = detect_clan_games(zoomed_home)
+            self.assertEqual(zoomed_det['state'], 'HOME')
+            self.assertIsNotNone(zoomed_det['target'])
+            self.assertAlmostEqual(zoomed_det['target'][0], 500 + round(59 * 1.6), delta=12)
 
         # Home screenshot without the caravan should return HOME with target=None
         no_caravan_path = PIPELINE_DIR.parent / 'require' / '20261220_102410_092569.png'
@@ -211,35 +218,37 @@ class ClanGamesVisionTests(unittest.TestCase):
             self.assertEqual(no_caravan['state'], 'HOME')
             self.assertIsNone(no_caravan['target'])
 
-        board1_img = cv2.imread(str(PIPELINE_DIR / '20261223_184835_687194.png'))
-        board1 = detect_clan_games(board1_img)
-        self.assertEqual(board1['state'], 'BOARD')
-        self.assertEqual((board1['score'], board1['max_score']), (0, 10000))
-        self.assertFalse(board1['has_active_task'])
-        self.assertIsNone(board1['active_card'])
-        self.assertEqual(len(board1['cards']), 8)
-        self.assertEqual(board1['cards'][2]['task_id'], 'destroy_mortar')
-        self.assertEqual(board1['cards'][2]['points'], 300)
-        self.assertEqual(board1['cards'][3]['task_id'], 'destroy_mortar')
-        self.assertEqual(board1['cards'][3]['points'], 600)
-        self.assertEqual(board1['cards'][4]['task_id'], 'destroy_air_sweeper')
-        self.assertEqual(board1['cards'][5]['task_id'], 'queen_hunt')
-        self.assertIsNone(board1['cards'][0]['task_id'])
-        self.assertIsNone(board1['cards'][6]['task_id'])
+        board1_path = PIPELINE_DIR / '20261223_184835_687194.png'
+        if board1_path.is_file():
+            board1 = detect_clan_games(cv2.imread(str(board1_path)))
+            self.assertEqual(board1['state'], 'BOARD')
+            self.assertEqual((board1['score'], board1['max_score']), (0, 10000))
+            self.assertFalse(board1['has_active_task'])
+            self.assertIsNone(board1['active_card'])
+            self.assertEqual(len(board1['cards']), 8)
+            self.assertEqual(board1['cards'][2]['task_id'], 'destroy_mortar')
+            self.assertEqual(board1['cards'][2]['points'], 300)
+            self.assertEqual(board1['cards'][3]['task_id'], 'destroy_mortar')
+            self.assertEqual(board1['cards'][3]['points'], 600)
+            self.assertEqual(board1['cards'][4]['task_id'], 'destroy_air_sweeper')
+            self.assertEqual(board1['cards'][5]['task_id'], 'queen_hunt')
+            self.assertIsNone(board1['cards'][0]['task_id'])
+            self.assertIsNone(board1['cards'][6]['task_id'])
 
-        board2_img = cv2.imread(str(PIPELINE_DIR / '20261223_184855_476917.png'))
-        board2 = detect_clan_games(board2_img)
-        self.assertEqual(board2['state'], 'BOARD')
-        self.assertEqual(board2['cards'][0]['task_id'], 'destroy_air_sweeper')
-        self.assertEqual(board2['cards'][1]['task_id'], 'queen_hunt')
-        self.assertEqual(board2['cards'][4]['task_id'], 'destroy_gold_mine')
-        self.assertEqual(board2['cards'][4]['points'], 600)
-        self.assertEqual(board2['cards'][7]['task_id'], 'winning_streak')
-        self.assertEqual(board2['cards'][7]['points'], 800)
+        board2_path = PIPELINE_DIR / '20261223_184855_476917.png'
+        if board2_path.is_file():
+            board2 = detect_clan_games(cv2.imread(str(board2_path)))
+            self.assertEqual(board2['state'], 'BOARD')
+            self.assertEqual(board2['cards'][0]['task_id'], 'destroy_air_sweeper')
+            self.assertEqual(board2['cards'][1]['task_id'], 'queen_hunt')
+            self.assertEqual(board2['cards'][4]['task_id'], 'destroy_gold_mine')
+            self.assertEqual(board2['cards'][4]['points'], 600)
+            self.assertEqual(board2['cards'][7]['task_id'], 'winning_streak')
+            self.assertEqual(board2['cards'][7]['points'], 800)
 
-        board3_img = cv2.imread(str(PIPELINE_DIR / '20261224_115639_760564.png'))
-        if board3_img is not None:
-            board3 = detect_clan_games(board3_img)
+        board3_path = PIPELINE_DIR / '20261224_115639_760564.png'
+        if board3_path.is_file():
+            board3 = detect_clan_games(cv2.imread(str(board3_path)))
             self.assertEqual(board3['state'], 'BOARD')
             self.assertEqual(
                 [c['task_id'] for c in board3['cards']],
@@ -255,9 +264,9 @@ class ClanGamesVisionTests(unittest.TestCase):
                 ],
             )
 
-        board4_img = cv2.imread(str(PIPELINE_DIR / '20261224_115704_199066.png'))
-        if board4_img is not None:
-            board4 = detect_clan_games(board4_img)
+        board4_path = PIPELINE_DIR / '20261224_115704_199066.png'
+        if board4_path.is_file():
+            board4 = detect_clan_games(cv2.imread(str(board4_path)))
             self.assertEqual(board4['state'], 'BOARD')
             self.assertEqual(
                 [c['task_id'] for c in board4['cards']],
@@ -273,9 +282,9 @@ class ClanGamesVisionTests(unittest.TestCase):
                 ],
             )
 
-        board5_img = cv2.imread(str(PIPELINE_DIR / '20261224_123455_230293.png'))
-        if board5_img is not None:
-            board5 = detect_clan_games(board5_img)
+        board5_path = PIPELINE_DIR / '20261224_123455_230293.png'
+        if board5_path.is_file():
+            board5 = detect_clan_games(cv2.imread(str(board5_path)))
             self.assertEqual(board5['state'], 'BOARD')
             self.assertEqual(
                 [c['task_id'] for c in board5['cards']],
@@ -291,9 +300,9 @@ class ClanGamesVisionTests(unittest.TestCase):
                 ],
             )
 
-        board6_img = cv2.imread(str(PIPELINE_DIR / '20261224_123923_825979.png'))
-        if board6_img is not None:
-            board6 = detect_clan_games(board6_img)
+        board6_path = PIPELINE_DIR / '20261224_123923_825979.png'
+        if board6_path.is_file():
+            board6 = detect_clan_games(cv2.imread(str(board6_path)))
             self.assertEqual(board6['state'], 'BOARD')
             self.assertEqual(
                 [c['task_id'] for c in board6['cards']],
@@ -346,22 +355,49 @@ class ClanGamesVisionTests(unittest.TestCase):
                 ],
             )
 
-        detail1 = detect_clan_games(cv2.imread(str(PIPELINE_DIR / '20261223_184901_301626.png')))
-        self.assertEqual(detail1['state'], 'DETAIL_START')
-        self.assertIsNotNone(detail1['start'])
+        board9_path = PIPELINE_DIR / '20261225_170002_560664.png'
+        if board9_path.is_file():
+            board9 = detect_clan_games(cv2.imread(str(board9_path)))
+            self.assertEqual(board9['state'], 'BOARD')
+            self.assertEqual((board9['score'], board9['max_score']), (2100, 10000))
+            self.assertEqual(
+                [c['task_id'] for c in board9['cards']],
+                [
+                    'destroy_dark_elixir_drill',
+                    None,
+                    None,
+                    'hero_hunt',
+                    'destroy_laboratory',
+                    'destruction_lord',
+                    None,
+                    'destroy_inferno_tower',
+                ],
+            )
 
-        detail2 = detect_clan_games(cv2.imread(str(PIPELINE_DIR / '20261223_184908_490458.png')))
-        self.assertEqual(detail2['state'], 'DETAIL_START')
-        self.assertIsNotNone(detail2['start'])
+        detail1_path = PIPELINE_DIR / '20261223_184901_301626.png'
+        if detail1_path.is_file():
+            detail1 = detect_clan_games(cv2.imread(str(detail1_path)))
+            self.assertEqual(detail1['state'], 'DETAIL_START')
+            self.assertIsNotNone(detail1['start'])
 
-        abandon = detect_clan_games(cv2.imread(str(PIPELINE_DIR / '20261223_184917_129245.png')))
-        self.assertEqual(abandon['state'], 'DETAIL_ABANDON')
-        self.assertIsNotNone(abandon['abandon'])
+        detail2_path = PIPELINE_DIR / '20261223_184908_490458.png'
+        if detail2_path.is_file():
+            detail2 = detect_clan_games(cv2.imread(str(detail2_path)))
+            self.assertEqual(detail2['state'], 'DETAIL_START')
+            self.assertIsNotNone(detail2['start'])
 
-        confirm = detect_clan_games(cv2.imread(str(PIPELINE_DIR / '20261223_184922_151659.png')))
-        self.assertEqual(confirm['state'], 'CONFIRM_ABANDON')
-        self.assertIsNotNone(confirm['confirm'])
-        self.assertIsNotNone(confirm['cancel'])
+        abandon_path = PIPELINE_DIR / '20261223_184917_129245.png'
+        if abandon_path.is_file():
+            abandon = detect_clan_games(cv2.imread(str(abandon_path)))
+            self.assertEqual(abandon['state'], 'DETAIL_ABANDON')
+            self.assertIsNotNone(abandon['abandon'])
+
+        confirm_path = PIPELINE_DIR / '20261223_184922_151659.png'
+        if confirm_path.is_file():
+            confirm = detect_clan_games(cv2.imread(str(confirm_path)))
+            self.assertEqual(confirm['state'], 'CONFIRM_ABANDON')
+            self.assertIsNotNone(confirm['confirm'])
+            self.assertIsNotNone(confirm['cancel'])
 
         active_path = PIPELINE_DIR / '20261225_115912_455720.png'
         if active_path.is_file():

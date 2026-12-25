@@ -57,6 +57,10 @@
       "label": "摧毁暗黑重油钻井",
       "category": "destroy_building",
       "icon": "destroy_dark_elixir_drill.png",
+      "icons": [
+        "destroy_dark_elixir_drill.png",
+        "destroy_dark_elixir_drill_2.png"
+      ],
       "threshold": 0.82,
       "default": true
     },
@@ -101,6 +105,10 @@
       "label": "扫荡实验室",
       "category": "destroy_building",
       "icon": "destroy_laboratory.png",
+      "icons": [
+        "destroy_laboratory.png",
+        "destroy_laboratory_2.png"
+      ],
       "threshold": 0.82,
       "default": true
     },
@@ -125,6 +133,14 @@
       "label": "摧毁储金罐",
       "category": "destroy_building",
       "icon": "destroy_gold_storage.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_inferno_tower",
+      "label": "摧毁地狱之塔",
+      "category": "destroy_building",
+      "icon": "destroy_inferno_tower.png",
       "threshold": 0.82,
       "default": true
     },
