@@ -50,11 +50,11 @@ def recover_home(device, task, *, record=None):
         elif task == 'cwl_medals':
             screen = {'state': 'SHOP', 'close': shop_close(frame)}
         elif task == 'clan_games':
-            screen = detect_clan_games(frame, include_cards=False, include_score=False)
+            screen = detect_clan_games(frame, include_cards=False, include_score=False, include_entrance=False)
         elif task in ('home', 'donate'):
             screen = detect_reinforcement(frame)
             if not screen.get('close'):
-                screen = detect_clan_games(frame, include_cards=False, include_score=False)
+                screen = detect_clan_games(frame, include_cards=False, include_score=False, include_entrance=False)
         elif task is None:
             screen = detect_account_screen(frame, read_cards=False)
         else:

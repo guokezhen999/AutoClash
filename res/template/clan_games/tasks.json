@@ -3,6 +3,7 @@
     {
       "id": "destroy_mortar",
       "label": "摧毁迫击炮",
+      "category": "destroy_building",
       "icon": "destroy_mortar.png",
       "threshold": 0.82,
       "default": true
@@ -10,20 +11,15 @@
     {
       "id": "destroy_air_sweeper",
       "label": "摧毁空气炮",
+      "category": "destroy_building",
       "icon": "destroy_air_sweeper.png",
-      "threshold": 0.82,
-      "default": true
-    },
-    {
-      "id": "queen_hunt",
-      "label": "悬赏女皇",
-      "icon": "queen_hunt.png",
       "threshold": 0.82,
       "default": true
     },
     {
       "id": "destroy_gold_mine",
       "label": "摧毁金矿",
+      "category": "destroy_building",
       "icon": "destroy_gold_mine.png",
       "icons": [
         "destroy_gold_mine.png",
@@ -35,20 +31,15 @@
     {
       "id": "destroy_buildings",
       "label": "摧毁建筑",
+      "category": "destroy_building",
       "icon": "destroy_buildings.png",
-      "threshold": 0.82,
-      "default": true
-    },
-    {
-      "id": "destruction_lord",
-      "label": "毁灭领主",
-      "icon": "destruction_lord.png",
       "threshold": 0.82,
       "default": true
     },
     {
       "id": "destroy_builder_hut",
       "label": "小屋破坏王",
+      "category": "destroy_building",
       "icon": "destroy_builder_hut.png",
       "threshold": 0.82,
       "default": true
@@ -56,55 +47,35 @@
     {
       "id": "destroy_air_defense",
       "label": "摧毁防空火箭",
+      "category": "destroy_building",
       "icon": "destroy_air_defense.png",
-      "threshold": 0.82,
-      "default": true
-    },
-    {
-      "id": "dark_elixir_heist",
-      "label": "暗黑重油大案",
-      "icon": "dark_elixir_heist.png",
-      "threshold": 0.82,
-      "default": true
-    },
-    {
-      "id": "winning_streak",
-      "label": "连胜连捷",
-      "icon": "winning_streak.png",
       "threshold": 0.82,
       "default": true
     },
     {
       "id": "destroy_dark_elixir_drill",
       "label": "摧毁暗黑重油钻井",
+      "category": "destroy_building",
       "icon": "destroy_dark_elixir_drill.png",
-      "threshold": 0.82,
-      "default": true
-    },
-    {
-      "id": "gold_hunter",
-      "label": "金币猎手",
-      "icon": "gold_hunter.png",
-      "threshold": 0.82,
-      "default": true
-    },
-    {
-      "id": "dark_elixir_challenge",
-      "label": "暗黑重油挑战",
-      "icon": "dark_elixir_challenge.png",
       "threshold": 0.82,
       "default": true
     },
     {
       "id": "destroy_elixir_storage",
       "label": "摧毁圣水瓶",
+      "category": "destroy_building",
       "icon": "destroy_elixir_storage.png",
+      "icons": [
+        "destroy_elixir_storage.png",
+        "destroy_elixir_storage_2.png"
+      ],
       "threshold": 0.82,
       "default": true
     },
     {
       "id": "destroy_elixir_collector",
       "label": "拆除圣水收集器",
+      "category": "destroy_building",
       "icon": "destroy_elixir_collector.png",
       "threshold": 0.82,
       "default": true
@@ -112,6 +83,7 @@
     {
       "id": "destroy_clan_castle",
       "label": "攻占部落城堡",
+      "category": "destroy_building",
       "icon": "destroy_clan_castle.png",
       "threshold": 0.82,
       "default": true
@@ -119,20 +91,15 @@
     {
       "id": "destroy_bomb_tower",
       "label": "摧毁炸弹塔",
+      "category": "destroy_building",
       "icon": "destroy_bomb_tower.png",
-      "threshold": 0.82,
-      "default": true
-    },
-    {
-      "id": "hero_hunt",
-      "label": "悬赏英雄",
-      "icon": "hero_hunt.png",
       "threshold": 0.82,
       "default": true
     },
     {
       "id": "destroy_laboratory",
       "label": "扫荡实验室",
+      "category": "destroy_building",
       "icon": "destroy_laboratory.png",
       "threshold": 0.82,
       "default": true
@@ -140,7 +107,88 @@
     {
       "id": "destroy_spell_factory",
       "label": "破坏法术工厂",
+      "category": "destroy_building",
       "icon": "destroy_spell_factory.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_hidden_tesla",
+      "label": "摧毁特斯拉电磁塔",
+      "category": "destroy_building",
+      "icon": "destroy_hidden_tesla.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destroy_gold_storage",
+      "label": "摧毁储金罐",
+      "category": "destroy_building",
+      "icon": "destroy_gold_storage.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "queen_hunt",
+      "label": "悬赏女皇",
+      "category": "kill_hero",
+      "icon": "queen_hunt.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "hero_hunt",
+      "label": "悬赏英雄",
+      "category": "kill_hero",
+      "icon": "hero_hunt.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "dark_elixir_heist",
+      "label": "暗黑重油大案",
+      "category": "collect_resource",
+      "icon": "dark_elixir_heist.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "gold_hunter",
+      "label": "金币猎手",
+      "category": "collect_resource",
+      "icon": "gold_hunter.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "dark_elixir_challenge",
+      "label": "暗黑重油挑战",
+      "category": "collect_resource",
+      "icon": "dark_elixir_challenge.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "destruction_lord",
+      "label": "毁灭领主",
+      "category": "attack",
+      "icon": "destruction_lord.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "winning_streak",
+      "label": "连胜连捷",
+      "category": "attack",
+      "icon": "winning_streak.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "star_collector",
+      "label": "胜利之星收藏家",
+      "category": "attack",
+      "icon": "star_collector.png",
       "threshold": 0.82,
       "default": true
     }

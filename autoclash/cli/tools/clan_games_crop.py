@@ -14,7 +14,11 @@ import cv2
 
 from autoclash.cli._common import dump_json
 from autoclash.vision.clan_games import detect_pill_boxes, pill_icon_roi
-from autoclash.vision.clan_games_catalog import CLAN_GAMES_DIR, DEFAULT_THRESHOLD
+from autoclash.vision.clan_games_catalog import (
+    CLAN_GAMES_DIR,
+    DEFAULT_THRESHOLD,
+    TASK_CATEGORY_ALIASES,
+)
 
 
 TEMPLATE_WIDTH = 120
@@ -181,6 +185,7 @@ def save_cropped_tasks(
     layout: str = 'auto',
     threshold: float = DEFAULT_THRESHOLD,
     default: bool = True,
+    category: str | None = None,
     variant: bool = False,
     overwrite: bool = False,
     update_manifest: bool = True,
@@ -201,6 +206,15 @@ def save_cropped_tasks(
         entries = list(manifest.get('tasks', [])) if isinstance(manifest, dict) else []
     else:
         entries = []
+
+    resolved_category = None
+    if category is not None and str(category).strip():
+        raw_cat = str(category).strip()
+        resolved_category = TASK_CATEGORY_ALIASES.get(raw_cat)
+        if resolved_category is None:
+            raise ValueError(
+                f'不支持的任务分类: {category!r}，可选: destroy_building/摧毁建筑, kill_hero/击杀英雄, collect_resource/获得资源, attack/进攻任务'
+            )
 
     results = []
     for item in items:
@@ -239,9 +253,13 @@ def save_cropped_tasks(
                 existing_icons.append(icon_name)
                 existing_entry['icon'] = existing_icons[0]
                 existing_entry['icons'] = existing_icons
+                if resolved_category is not None:
+                    existing_entry['category'] = resolved_category
                 action = 'added_variant'
             elif overwrite:
                 icon_name = existing_icons[0]
+                if resolved_category is not None:
+                    existing_entry['category'] = resolved_category
                 action = 'overwritten'
             else:
                 raise ValueError(
@@ -255,13 +273,18 @@ def save_cropped_tasks(
             if out_file.exists() and not overwrite:
                 raise ValueError(f'文件已存在: {out_file}，如需覆盖请加 --overwrite')
             if update_manifest:
-                entries.append({
+                new_entry = {
                     'id': task_id,
                     'label': label,
+                }
+                if resolved_category is not None:
+                    new_entry['category'] = resolved_category
+                new_entry.update({
                     'icon': icon_name,
                     'threshold': threshold,
                     'default': default,
                 })
+                entries.append(new_entry)
             action = 'created'
 
         out_path = tasks_dir / icon_name
@@ -307,6 +330,7 @@ def main():
         help='面板滚屏位置：auto 自动判断（默认），top 顶部位置，bottom 底部位置',
     )
     parser.add_argument('--threshold', type=float, default=DEFAULT_THRESHOLD, help=f'匹配阈值（默认 {DEFAULT_THRESHOLD}）')
+    parser.add_argument('--category', default=None, help='任务分类（摧毁建筑/击杀英雄/获得资源/进攻任务 或对应英文 key）')
     parser.add_argument('--no-default', action='store_true', help='写入 tasks.json 时不默认勾选')
     parser.add_argument('--variant', action='store_true', help='为已存在任务追加新变体图标（自动命名 _2.png 等并写入 icons）')
     parser.add_argument('--overwrite', action='store_true', help='允许覆盖已有同名图标文件')
@@ -323,6 +347,7 @@ def main():
             layout=args.layout,
             threshold=args.threshold,
             default=not args.no_default,
+            category=args.category,
             variant=args.variant,
             overwrite=args.overwrite,
             update_manifest=not args.no_manifest,

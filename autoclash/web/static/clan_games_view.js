@@ -11,6 +11,29 @@ let initialized = false;
 let currentState = null;
 let draft = null;
 
+const CATEGORY_ORDER = [
+    ['destroy_building', '摧毁建筑'],
+    ['kill_hero', '击杀英雄'],
+    ['collect_resource', '获得资源'],
+    ['attack', '进攻任务'],
+];
+
+function groupCatalogTasks(catalog) {
+    const groups = new Map();
+    for (const [key, label] of CATEGORY_ORDER) {
+        groups.set(key, {key, label, tasks: []});
+    }
+    for (const task of catalog) {
+        const key = String(task.category || 'other').trim() || 'other';
+        const label = String(task.category_label || '').trim() || (key === 'other' ? '其他任务' : key);
+        if (!groups.has(key)) {
+            groups.set(key, {key, label, tasks: []});
+        }
+        groups.get(key).tasks.push(task);
+    }
+    return [...groups.values()].filter(group => group.tasks.length > 0);
+}
+
 function showError(message) {
     const node = byId('cg-feedback');
     node.textContent = message || '';
@@ -61,47 +84,87 @@ function syncModeUi() {
 }
 
 function renderTaskGrid() {
-    const grid = byId('cg-task-grid');
+    const container = byId('cg-task-grid');
     const empty = byId('cg-tasks-empty');
     const catalog = getClanGamesCatalog();
     const locked = Boolean(currentState?.locked);
     const selected = new Set(draft?.tasks || []);
 
-    grid.replaceChildren();
+    container.replaceChildren();
     empty.hidden = catalog.length > 0;
 
-    for (const task of catalog) {
-        const isChecked = selected.has(task.id);
-        const card = element('label', null, `cg-task-card${isChecked ? ' is-selected' : ''}`);
-        const input = element('input');
-        input.type = 'checkbox';
-        input.checked = isChecked;
-        input.disabled = locked;
-        input.setAttribute('aria-label', task.label);
-        input.onchange = () => {
-            if (input.checked) selected.add(task.id);
-            else selected.delete(task.id);
-            draft.tasks = catalog.filter(item => selected.has(item.id)).map(item => item.id);
-            card.classList.toggle('is-selected', input.checked);
-            showError('');
-            syncModeUi();
+    for (const group of groupCatalogTasks(catalog)) {
+        const section = element('section', null, 'cg-task-group');
+        const head = element('div', null, 'cg-group-head');
+        const titleWrap = element('div', null, 'cg-group-title');
+        const title = element('h3', group.label);
+        const countBadge = element('span', null, 'cg-group-count muted');
+        titleWrap.append(title, countBadge);
+
+        const toggleBtn = element('button', null, 'plain cg-group-toggle');
+        toggleBtn.type = 'button';
+        toggleBtn.disabled = locked;
+        head.append(titleWrap, toggleBtn);
+
+        const grid = element('div', null, 'cg-task-grid');
+
+        const syncGroupHead = () => {
+            const groupSelected = group.tasks.filter(task => selected.has(task.id)).length;
+            const allSelected = groupSelected === group.tasks.length;
+            countBadge.textContent = `${groupSelected} / ${group.tasks.length}`;
+            toggleBtn.textContent = allSelected ? '取消全选' : '全选本类';
         };
 
-        const thumb = element('div', null, 'cg-task-thumb');
-        const img = element('img');
-        img.src = task.icon_url;
-        img.alt = task.label;
-        img.loading = 'lazy';
-        thumb.append(img);
+        toggleBtn.onclick = () => {
+            if (!draft || currentState?.locked) return;
+            const allSelected = group.tasks.every(task => selected.has(task.id));
+            for (const task of group.tasks) {
+                if (allSelected) selected.delete(task.id);
+                else selected.add(task.id);
+            }
+            draft.tasks = catalog.filter(item => selected.has(item.id)).map(item => item.id);
+            showError('');
+            renderTaskGrid();
+        };
 
-        const info = element('div', null, 'cg-task-info');
-        info.append(
-            element('strong', task.label),
-            element('code', task.id),
-        );
+        for (const task of group.tasks) {
+            const isChecked = selected.has(task.id);
+            const card = element('label', null, `cg-task-card${isChecked ? ' is-selected' : ''}`);
+            const input = element('input');
+            input.type = 'checkbox';
+            input.checked = isChecked;
+            input.disabled = locked;
+            input.setAttribute('aria-label', task.label);
+            input.onchange = () => {
+                if (input.checked) selected.add(task.id);
+                else selected.delete(task.id);
+                draft.tasks = catalog.filter(item => selected.has(item.id)).map(item => item.id);
+                card.classList.toggle('is-selected', input.checked);
+                showError('');
+                syncGroupHead();
+                syncModeUi();
+            };
 
-        card.append(input, thumb, info);
-        grid.append(card);
+            const thumb = element('div', null, 'cg-task-thumb');
+            const img = element('img');
+            img.src = task.icon_url;
+            img.alt = task.label;
+            img.loading = 'lazy';
+            thumb.append(img);
+
+            const info = element('div', null, 'cg-task-info');
+            info.append(
+                element('strong', task.label),
+                element('code', task.id),
+            );
+
+            card.append(input, thumb, info);
+            grid.append(card);
+        }
+
+        syncGroupHead();
+        section.append(head, grid);
+        container.append(section);
     }
     syncModeUi();
 }

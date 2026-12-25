@@ -43,26 +43,57 @@ class ClanGamesCatalogTests(unittest.TestCase):
         expected_ids = [
             'destroy_mortar',
             'destroy_air_sweeper',
-            'queen_hunt',
             'destroy_gold_mine',
             'destroy_buildings',
-            'destruction_lord',
             'destroy_builder_hut',
             'destroy_air_defense',
-            'dark_elixir_heist',
-            'winning_streak',
             'destroy_dark_elixir_drill',
-            'gold_hunter',
-            'dark_elixir_challenge',
             'destroy_elixir_storage',
             'destroy_elixir_collector',
             'destroy_clan_castle',
             'destroy_bomb_tower',
-            'hero_hunt',
             'destroy_laboratory',
             'destroy_spell_factory',
+            'destroy_hidden_tesla',
+            'destroy_gold_storage',
+            'queen_hunt',
+            'hero_hunt',
+            'dark_elixir_heist',
+            'gold_hunter',
+            'dark_elixir_challenge',
+            'destruction_lord',
+            'winning_streak',
+            'star_collector',
         ]
+        expected_categories = {
+            'destroy_mortar': ('destroy_building', '摧毁建筑'),
+            'destroy_air_sweeper': ('destroy_building', '摧毁建筑'),
+            'destroy_gold_mine': ('destroy_building', '摧毁建筑'),
+            'destroy_buildings': ('destroy_building', '摧毁建筑'),
+            'destroy_builder_hut': ('destroy_building', '摧毁建筑'),
+            'destroy_air_defense': ('destroy_building', '摧毁建筑'),
+            'destroy_dark_elixir_drill': ('destroy_building', '摧毁建筑'),
+            'destroy_elixir_storage': ('destroy_building', '摧毁建筑'),
+            'destroy_elixir_collector': ('destroy_building', '摧毁建筑'),
+            'destroy_clan_castle': ('destroy_building', '摧毁建筑'),
+            'destroy_bomb_tower': ('destroy_building', '摧毁建筑'),
+            'destroy_laboratory': ('destroy_building', '摧毁建筑'),
+            'destroy_spell_factory': ('destroy_building', '摧毁建筑'),
+            'destroy_hidden_tesla': ('destroy_building', '摧毁建筑'),
+            'destroy_gold_storage': ('destroy_building', '摧毁建筑'),
+            'queen_hunt': ('kill_hero', '击杀英雄'),
+            'hero_hunt': ('kill_hero', '击杀英雄'),
+            'dark_elixir_heist': ('collect_resource', '获得资源'),
+            'gold_hunter': ('collect_resource', '获得资源'),
+            'dark_elixir_challenge': ('collect_resource', '获得资源'),
+            'destruction_lord': ('attack', '进攻任务'),
+            'winning_streak': ('attack', '进攻任务'),
+            'star_collector': ('attack', '进攻任务'),
+        }
         self.assertEqual(list(catalog.keys()), expected_ids)
+        for task_id, (cat_key, cat_label) in expected_categories.items():
+            self.assertEqual(catalog[task_id].category, cat_key)
+            self.assertEqual(catalog[task_id].category_label, cat_label)
         self.assertEqual(catalog['destroy_mortar'].label, '摧毁迫击炮')
         self.assertEqual(catalog['destroy_air_sweeper'].label, '摧毁空气炮')
         self.assertEqual(catalog['queen_hunt'].label, '悬赏女皇')
@@ -83,6 +114,9 @@ class ClanGamesCatalogTests(unittest.TestCase):
         self.assertEqual(catalog['hero_hunt'].label, '悬赏英雄')
         self.assertEqual(catalog['destroy_laboratory'].label, '扫荡实验室')
         self.assertEqual(catalog['destroy_spell_factory'].label, '破坏法术工厂')
+        self.assertEqual(catalog['destroy_hidden_tesla'].label, '摧毁特斯拉电磁塔')
+        self.assertEqual(catalog['destroy_gold_storage'].label, '摧毁储金罐')
+        self.assertEqual(catalog['star_collector'].label, '胜利之星收藏家')
         for spec in catalog.values():
             self.assertTrue(spec.icon_path.is_file())
             for path in (spec.icon_paths or (spec.icon_path,)):
@@ -90,6 +124,7 @@ class ClanGamesCatalogTests(unittest.TestCase):
                 img = cv2.imread(str(path))
                 self.assertEqual(img.shape[:2], (96, 120))
         self.assertEqual(len(catalog['destroy_gold_mine'].icon_paths), 2)
+        self.assertEqual(len(catalog['destroy_elixir_storage'].icon_paths), 2)
         self.assertEqual(default_clan_games_tasks(), tuple(expected_ids))
 
     def test_extensible_catalog_supports_manifest_and_auto_discovery(self):
@@ -148,6 +183,33 @@ class ClanGamesVisionTests(unittest.TestCase):
         self.assertEqual(home['state'], 'HOME')
         self.assertIsNotNone(home['target'])
         self.assertGreater(home['target'][1], 290)
+        self.assertAlmostEqual(home['target'][0], 759, delta=10)
+        self.assertAlmostEqual(home['target'][1], 328, delta=10)
+
+        # Entrance uses caravan template matching, NOT the floating "选择" OCR bubble
+        masked_home = home_img.copy()
+        masked_home[240:290, 710:805] = 0
+        masked_det = detect_clan_games(masked_home)
+        self.assertEqual(masked_det['state'], 'HOME')
+        self.assertEqual(masked_det['target'], home['target'])
+
+        # Zoomed-in caravan should also be detected via multi-scale template matching
+        zoomed_home = home_img.copy()
+        caravan_patch = cv2.resize(home_img[280:380, 700:820], None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC)
+        zoomed_home[280:380, 700:820] = 0
+        h, w = caravan_patch.shape[:2]
+        zoomed_home[220:220 + h, 500:500 + w] = caravan_patch
+        zoomed_det = detect_clan_games(zoomed_home)
+        self.assertEqual(zoomed_det['state'], 'HOME')
+        self.assertIsNotNone(zoomed_det['target'])
+        self.assertAlmostEqual(zoomed_det['target'][0], 500 + round(59 * 1.6), delta=12)
+
+        # Home screenshot without the caravan should return HOME with target=None
+        no_caravan_path = PIPELINE_DIR.parent / 'require' / '20261220_102410_092569.png'
+        if no_caravan_path.is_file():
+            no_caravan = detect_clan_games(cv2.imread(str(no_caravan_path)))
+            self.assertEqual(no_caravan['state'], 'HOME')
+            self.assertIsNone(no_caravan['target'])
 
         board1_img = cv2.imread(str(PIPELINE_DIR / '20261223_184835_687194.png'))
         board1 = detect_clan_games(board1_img)
@@ -265,6 +327,25 @@ class ClanGamesVisionTests(unittest.TestCase):
                 ],
             )
 
+        board8_path = PIPELINE_DIR / '20261225_115301_363589.png'
+        if board8_path.is_file():
+            board8 = detect_clan_games(cv2.imread(str(board8_path)))
+            self.assertEqual(board8['state'], 'BOARD')
+            self.assertEqual((board8['score'], board8['max_score']), (1100, 10000))
+            self.assertEqual(
+                [c['task_id'] for c in board8['cards']],
+                [
+                    'destroy_hidden_tesla',
+                    'destroy_gold_storage',
+                    'star_collector',
+                    'gold_hunter',
+                    'destroy_hidden_tesla',
+                    'destruction_lord',
+                    'destroy_elixir_storage',
+                    'gold_hunter',
+                ],
+            )
+
         detail1 = detect_clan_games(cv2.imread(str(PIPELINE_DIR / '20261223_184901_301626.png')))
         self.assertEqual(detail1['state'], 'DETAIL_START')
         self.assertIsNotNone(detail1['start'])
@@ -281,6 +362,41 @@ class ClanGamesVisionTests(unittest.TestCase):
         self.assertEqual(confirm['state'], 'CONFIRM_ABANDON')
         self.assertIsNotNone(confirm['confirm'])
         self.assertIsNotNone(confirm['cancel'])
+
+        active_path = PIPELINE_DIR / '20261225_115912_455720.png'
+        if active_path.is_file():
+            active = detect_clan_games(cv2.imread(str(active_path)))
+            self.assertEqual(active['state'], 'BOARD')
+            self.assertEqual(active['board_state'], 'ACTIVE_TASK')
+            self.assertTrue(active['has_active_task'])
+            self.assertIsNotNone(active['active_card'])
+            self.assertFalse(active['has_failed_task'])
+            self.assertEqual((active['score'], active['max_score']), (1100, 10000))
+
+        failed_path = PIPELINE_DIR / '20261225_115330_980034.png'
+        if failed_path.is_file():
+            failed = detect_clan_games(cv2.imread(str(failed_path)))
+            self.assertEqual(failed['state'], 'BOARD')
+            self.assertEqual(failed['board_state'], 'FAILED_TASK')
+            self.assertTrue(failed['has_failed_task'])
+            self.assertIsNotNone(failed['failed_card'])
+            self.assertFalse(failed['has_active_task'])
+            self.assertEqual((failed['score'], failed['max_score']), (900, 10000))
+
+        failed_detail_path = PIPELINE_DIR / '20261225_115335_936088.png'
+        if failed_detail_path.is_file():
+            failed_detail = detect_clan_games(cv2.imread(str(failed_detail_path)))
+            self.assertEqual(failed_detail['state'], 'DETAIL_ABANDON')
+            self.assertIsNotNone(failed_detail['abandon'])
+            self.assertAlmostEqual(failed_detail['abandon'][0], 1287, delta=15)
+            self.assertAlmostEqual(failed_detail['abandon'][1], 432, delta=15)
+
+        cooldown_path = PIPELINE_DIR / '20261225_121215_643350.png'
+        if cooldown_path.is_file():
+            cooldown = detect_clan_games(cv2.imread(str(cooldown_path)))
+            self.assertEqual(cooldown['state'], 'COOLDOWN')
+            self.assertIsNotNone(cooldown['close'])
+            self.assertEqual((cooldown['score'], cooldown['max_score']), (900, 10000))
 
 
 class _FakeDevice:
@@ -536,6 +652,93 @@ class ClanGamesWorkflowTests(unittest.TestCase):
         self.assertIn((1137, 441), device.taps)
         self.assertIn((973, 584), device.taps)
 
+    def test_cooldown_board_closes_immediately(self):
+        screens = [
+            {'state': 'HOME', 'target': (759, 328)},
+            {'state': 'COOLDOWN', 'score': 900, 'max_score': 10000, 'close': (1418, 56)},
+            {'state': 'COOLDOWN', 'score': 900, 'max_score': 10000, 'close': (1418, 56)},
+            {'state': 'HOME', 'target': None},
+        ]
+        idx = {'i': 0}
+
+        def fake_detect(*args, **kwargs):
+            res = screens[min(idx['i'], len(screens) - 1)]
+            idx['i'] += 1
+            return res
+
+        device = _FakeDevice([self._dummy_frame(10) for _ in range(6)])
+        with patch.object(cg_workflow, 'detect_clan_games', side_effect=fake_detect), \
+                patch.object(cg_workflow, 'sleep_jitter'):
+            result = cg_workflow.run_clan_games(device, {
+                'enabled': True,
+                'mode': 'accept',
+                'tasks': ['destroy_mortar'],
+            })
+        self.assertEqual(result['status'], 'COOLDOWN')
+        self.assertEqual(result['score'], 900)
+        self.assertIn((1418, 56), device.taps)
+
+    def test_failed_task_abandons_closes_and_reenters_to_accept(self):
+        idle_board = {
+            'state': 'BOARD',
+            'board_state': 'IDLE',
+            'score': 900,
+            'max_score': 10000,
+            'has_active_task': False,
+            'active_card': None,
+            'has_failed_task': False,
+            'failed_card': None,
+            'close': (1418, 56),
+            'cards': [
+                {'target': (1265, 257), 'task_id': 'destroy_mortar', 'label': '摧毁迫击炮', 'match_score': 0.99, 'matched': True, 'points': 600},
+            ],
+        }
+        screens = [
+            # First entry: HOME -> BOARD (FAILED_TASK)
+            {'state': 'HOME', 'target': (759, 328)},
+            {'state': 'BOARD', 'board_state': 'FAILED_TASK', 'score': 900, 'max_score': 10000,
+             'has_active_task': False, 'active_card': None, 'has_failed_task': True,
+             'failed_card': (685, 272), 'cards': [], 'close': (1418, 56)},
+            {'state': 'BOARD', 'board_state': 'FAILED_TASK', 'score': 900, 'max_score': 10000,
+             'has_active_task': False, 'active_card': None, 'has_failed_task': True,
+             'failed_card': (685, 272), 'cards': [], 'close': (1418, 56)},
+            # Tap failed card -> DETAIL_ABANDON -> tap abandon -> BOARD
+            {'state': 'DETAIL_ABANDON', 'abandon': (1287, 432), 'title': '捣毁金矿', 'close': (1418, 56)},
+            {'state': 'BOARD', 'close': (1418, 56)},
+            # Close back to HOME
+            {'state': 'BOARD', 'close': (1418, 56)},
+            {'state': 'HOME', 'target': None},
+            # Re-enter from HOME -> BOARD (IDLE) -> accept task -> close
+            {'state': 'HOME', 'target': (759, 328)},
+            idle_board,
+            idle_board,
+            {'state': 'DETAIL_START', 'start': (810, 441), 'title': '摧毁迫击炮', 'close': (1418, 56)},
+            {'state': 'DETAIL_ABANDON', 'abandon': (810, 441), 'title': '摧毁迫击炮', 'close': (1418, 56)},
+            {'state': 'DETAIL_ABANDON', 'abandon': (810, 441), 'title': '摧毁迫击炮', 'close': (1418, 56)},
+            {'state': 'HOME', 'target': None},
+        ]
+        idx = {'i': 0}
+
+        def fake_detect(*args, **kwargs):
+            res = screens[min(idx['i'], len(screens) - 1)]
+            idx['i'] += 1
+            return res
+
+        device = _FakeDevice([self._dummy_frame(i * 10) for i in range(20)])
+        with patch.object(cg_workflow, 'detect_clan_games', side_effect=fake_detect), \
+                patch.object(cg_workflow, 'sleep_jitter'):
+            result = cg_workflow.run_clan_games(device, {
+                'enabled': True,
+                'mode': 'accept',
+                'tasks': ['destroy_mortar'],
+            })
+        self.assertEqual(result['status'], 'ACCEPTED')
+        self.assertEqual(result['task'], 'destroy_mortar')
+        self.assertEqual(device.taps.count((759, 328)), 2)
+        self.assertIn((685, 272), device.taps)
+        self.assertIn((1287, 432), device.taps)
+        self.assertIn((1265, 257), device.taps)
+
 
 class ClanGamesStoreAndApiTests(unittest.TestCase):
     def setUp(self):
@@ -630,6 +833,15 @@ class ClanGamesStoreAndApiTests(unittest.TestCase):
         payload = asyncio.run(clan_games_catalog())
         tasks = payload['tasks']
         self.assertEqual(len(tasks), len(load_clan_games_catalog()))
+        self.assertEqual(tasks[0]['category'], 'destroy_building')
+        self.assertEqual(tasks[0]['category_label'], '摧毁建筑')
+        categories = {item['category']: item['category_label'] for item in tasks}
+        self.assertEqual(categories, {
+            'destroy_building': '摧毁建筑',
+            'kill_hero': '击杀英雄',
+            'collect_resource': '获得资源',
+            'attack': '进攻任务',
+        })
 
         resp = asyncio.run(clan_games_task_icon(tasks[0]['id']))
         self.assertIsInstance(resp, FileResponse)

@@ -1709,9 +1709,47 @@ body:has(.config-details[open]) { overflow: hidden }
     gap: 6px;
     flex-wrap: wrap;
 }
+.cg-task-groups {
+    display: grid;
+    gap: 12px;
+}
+.cg-task-group {
+    display: grid;
+    gap: 7px;
+    padding: 9px 10px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+}
+.cg-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.cg-group-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.cg-group-title h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--ink);
+}
+.cg-group-count {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.cg-group-toggle {
+    padding: 2px 7px;
+    font-size: 12px;
+}
 .cg-task-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(215px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(205px, 100%), 1fr));
     gap: 6px;
 }
 .cg-task-card {

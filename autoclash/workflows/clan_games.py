@@ -86,7 +86,7 @@ def _close_clan_games(device, record=None):
     counters = {}
     for _ in range(6):
         frame = device.screenshot()
-        screen = detect_clan_games(frame, include_cards=False, include_score=False)
+        screen = detect_clan_games(frame, include_cards=False, include_score=False, include_entrance=False)
         state = screen['state']
         if state == 'HOME':
             if record:
@@ -105,7 +105,7 @@ def _close_clan_games(device, record=None):
 
 
 def _open_board(device, record, *, target_tasks, catalog):
-    all_states = ('HOME', 'BOARD', 'TABS', 'DETAIL_START', 'DETAIL_ABANDON', 'DETAIL_BLOCKED', 'CONFIRM_ABANDON')
+    all_states = ('HOME', 'BOARD', 'COOLDOWN', 'TABS', 'DETAIL_START', 'DETAIL_ABANDON', 'DETAIL_BLOCKED', 'CONFIRM_ABANDON')
     frame, screen = _wait(
         device, all_states, record,
         target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
@@ -114,11 +114,13 @@ def _open_board(device, record, *, target_tasks, catalog):
     entered_from_outside = False
     for _ in range(5):
         state = screen['state']
+        if state == 'COOLDOWN':
+            return frame, screen
         if state == 'BOARD':
             if entered_from_outside:
                 sleep_jitter(*BOARD_SETTLE_DELAY)
                 frame, screen = _wait(
-                    device, ('BOARD',), record,
+                    device, ('BOARD', 'COOLDOWN'), record,
                     target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
                     catalog=catalog,
                 )
@@ -126,7 +128,7 @@ def _open_board(device, record, *, target_tasks, catalog):
         if state == 'CONFIRM_ABANDON':
             _tap(device, screen['cancel'], jitter=BUTTON_JITTER, delay=CLOSE_SETTLE_DELAY)
             frame, screen = _wait(
-                device, ('BOARD', 'DETAIL_ABANDON', 'DETAIL_START', 'HOME'), record,
+                device, ('BOARD', 'COOLDOWN', 'DETAIL_ABANDON', 'DETAIL_START', 'HOME'), record,
                 target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
                 catalog=catalog,
             )
@@ -134,7 +136,7 @@ def _open_board(device, record, *, target_tasks, catalog):
         if state in ('DETAIL_START', 'DETAIL_ABANDON', 'DETAIL_BLOCKED'):
             _tap(device, screen['close'], jitter=CLOSE_JITTER, delay=CLOSE_SETTLE_DELAY)
             frame, screen = _wait(
-                device, ('BOARD', 'HOME'), record,
+                device, ('BOARD', 'COOLDOWN', 'HOME'), record,
                 target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
                 catalog=catalog,
             )
@@ -143,7 +145,7 @@ def _open_board(device, record, *, target_tasks, catalog):
             entered_from_outside = True
             _tap(device, screen['target'], jitter=TAB_JITTER, delay=ENTER_BOARD_DELAY)
             frame, screen = _wait(
-                device, ('BOARD',), record,
+                device, ('BOARD', 'COOLDOWN'), record,
                 target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
                 recover_states=all_states, catalog=catalog,
             )
@@ -165,7 +167,7 @@ def _open_board(device, record, *, target_tasks, catalog):
             entered_from_outside = True
             _tap(device, screen['target'], jitter=ENTRANCE_JITTER, delay=ENTER_BOARD_DELAY)
             frame, screen = _wait(
-                device, ('BOARD', 'TABS'), record,
+                device, ('BOARD', 'COOLDOWN', 'TABS'), record,
                 target_tasks=target_tasks, include_cards=True, include_points=True, include_score=True,
                 recover_states=all_states, catalog=catalog,
             )
@@ -321,6 +323,30 @@ def _abandon_card(device, card, record, *, score, max_score, catalog):
     }
 
 
+def _clear_failed_task(device, failed_card, record, *, catalog):
+    """Open the failed/expired challenge card and tap Abandon."""
+    _tap(device, failed_card, jitter=CARD_JITTER, delay=OPEN_DETAIL_DELAY)
+    _, detail = _wait(
+        device, ('DETAIL_ABANDON', 'COOLDOWN', 'BOARD'), record,
+        include_cards=False, include_score=False, catalog=catalog,
+    )
+    if detail['state'] != 'DETAIL_ABANDON':
+        return
+    title = detail.get('title') or '失败任务'
+    _tap(device, detail['abandon'], jitter=BUTTON_JITTER, delay=AFTER_ABANDON_DELAY)
+    _, after = _wait(
+        device, ('CONFIRM_ABANDON', 'BOARD', 'COOLDOWN', 'HOME'), record,
+        include_cards=False, include_score=False, catalog=catalog,
+    )
+    if after['state'] == 'CONFIRM_ABANDON':
+        _tap(device, after['confirm'], jitter=BUTTON_JITTER, delay=AFTER_CONFIRM_DELAY)
+        _wait(
+            device, ('BOARD', 'COOLDOWN', 'HOME'), record,
+            include_cards=False, include_score=False, catalog=catalog,
+        )
+    logger.info('已放弃失败的部落竞赛任务：%s', title)
+
+
 def run_clan_games(device, config, *, record=None, on_error=None, rng=None, catalog=None):
     """Execute one Clan Games check/accept/abandon pass from Home Village."""
     cfg = normalize_clan_games_config(config, strict=False)
@@ -332,20 +358,41 @@ def run_clan_games(device, config, *, record=None, on_error=None, rng=None, cata
     chooser = rng or random
 
     try:
-        frame, screen = _open_board(device, record, target_tasks=target_tasks, catalog=specs)
-        if screen is None:
-            logger.info('未找到部落竞赛入口（选择），跳过部落竞赛')
-            return {'status': 'NO_ENTRANCE'}
+        frame = None
+        screen = None
+        for attempt in range(2):
+            frame, screen = _open_board(device, record, target_tasks=target_tasks, catalog=specs)
+            if screen is None:
+                logger.info('未找到部落竞赛入口（大篷车），跳过部落竞赛')
+                return {'status': 'NO_ENTRANCE'}
+
+            score = screen.get('score')
+            max_score = screen.get('max_score')
+            if score is not None and max_score is not None:
+                logger.info('部落竞赛当前积分：%d/%d', score, max_score)
+
+            if screen['state'] == 'COOLDOWN':
+                logger.info('部落竞赛处于冷却倒计时，关闭界面')
+                _close_clan_games(device, record)
+                return {'status': 'COOLDOWN', 'score': score, 'max_score': max_score}
+
+            if screen.get('has_active_task'):
+                logger.info('当前已有进行中的部落竞赛任务，关闭界面')
+                _close_clan_games(device, record)
+                return {'status': 'ACTIVE_TASK', 'score': score, 'max_score': max_score}
+
+            if screen.get('has_failed_task') and screen.get('failed_card') is not None:
+                if attempt > 0:
+                    raise ValueError('放弃失败任务后重新进入仍检测到失败任务')
+                logger.info('检测到部落竞赛任务失败，点击放弃并重新进入')
+                _clear_failed_task(device, screen['failed_card'], record, catalog=specs)
+                _close_clan_games(device, record)
+                continue
+
+            break
 
         score = screen.get('score')
         max_score = screen.get('max_score')
-        if score is not None and max_score is not None:
-            logger.info('部落竞赛当前积分：%d/%d', score, max_score)
-
-        if screen.get('has_active_task'):
-            logger.info('当前已有进行中的部落竞赛任务，跳过')
-            _close_clan_games(device, record)
-            return {'status': 'ACTIVE_TASK', 'score': score, 'max_score': max_score}
 
         if score is not None and max_score is not None and score >= max_score:
             logger.info('部落竞赛积分已达游戏上限（%d/%d），跳过', score, max_score)

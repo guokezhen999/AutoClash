@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 
 from autoclash.vision._common import hsv_red_mask, red_close_button
-from autoclash.vision.clan_games_catalog import load_clan_games_catalog
+from autoclash.vision.clan_games_catalog import CLAN_GAMES_DIR, load_clan_games_catalog
 from autoclash.vision.hud_ocr import is_home
-from autoclash.vision.ocr import find_text, has_text, read_int, read_text
+from autoclash.vision.ocr import has_text, read_int, read_text
 from autoclash.vision.template import load_template, match_template
 
 
@@ -17,7 +17,13 @@ CHALLENGE_TAB_POS = (621, 61)
 CONFIRM_ABANDON_POS = (973, 584)
 CANCEL_ABANDON_POS = (623, 584)
 
-ENTRANCE_ROI = (120, 80, 1440, 740)
+ENTRANCE_ROI = (113, 88, 1413, 781)
+ENTRANCE_TEMPLATE = CLAN_GAMES_DIR / 'caravan.png'
+ENTRANCE_THRESHOLD = 0.78
+ENTRANCE_SCALES = (1.0, 1.12, 1.26, 1.42, 1.6, 1.8, 2.05, 2.35, 2.7, 0.88)
+ACTIVE_TIMER_TEMPLATE = CLAN_GAMES_DIR / 'active_timer.png'
+ACTIVE_TIMER_THRESHOLD = 0.80
+COOLDOWN_TITLE_ROI = (820, 215, 1140, 280)
 BOARD_ROI = (560, 140, 1400, 680)
 POPUP_ROI = (280, 110, 1520, 740)
 SCORE_ROIS = (
@@ -59,16 +65,42 @@ def read_clan_games_score(frame) -> tuple[int | None, int | None]:
     return None, None
 
 
+def _entrance_templates():
+    paths = []
+    if ENTRANCE_TEMPLATE.is_file():
+        paths.append(ENTRANCE_TEMPLATE)
+    paths.extend(sorted(CLAN_GAMES_DIR.glob('caravan_*.png')))
+    templates = []
+    for path in paths:
+        try:
+            templates.append(load_template(path, color=True))
+        except FileNotFoundError:
+            continue
+    return templates
+
+
 def find_entrance(frame) -> tuple[int, int] | None:
-    x1, y1, x2, y2 = ENTRANCE_ROI
-    region = frame[y1:y2, x1:x2]
-    for mode in ('raw', 'white'):
-        box = find_text(region, '选择', exact=True, mode=mode, lang='chi_sim+eng')
-        if box is not None:
-            cx = x1 + box.center[0]
-            cy = min(frame.shape[0] - 20, y1 + box.bottom + 48)
-            return int(cx), int(cy)
-    return None
+    best = None
+    for tpl in _entrance_templates():
+        hit = match_template(
+            frame,
+            tpl,
+            roi=ENTRANCE_ROI,
+            threshold=ENTRANCE_THRESHOLD,
+            scales=ENTRANCE_SCALES,
+            mode='color',
+            early_stop=0.92,
+            name='caravan',
+        )
+        if hit is not None and (best is None or hit.score > best.score):
+            best = hit
+            if best.score >= 0.92:
+                break
+    if best is None:
+        return None
+    cx, cy = best.center
+    cy = min(frame.shape[0] - 20, cy + round(10 * best.scale))
+    return int(cx), int(cy)
 
 
 def _find_popup_header(frame):
@@ -80,14 +112,15 @@ def _find_popup_header(frame):
     best = None
     for idx in range(1, count):
         left, top, width, height, area = stats[idx]
-        if width >= 350 and 35 <= height <= 95 and area >= 14000:
+        if width >= 350 and 35 <= height <= 420 and area >= 14000:
             bbox = (x1 + int(left), y1 + int(top), x1 + int(left + width), y1 + int(top + height))
             if best is None or area > best[0]:
                 best = (area, bbox)
     if best is None:
         return None, ''
     bx1, by1, bx2, by2 = best[1]
-    title = read_text(frame[by1:by2, bx1 + 40:bx2 - 40], mode='auto', lang='chi_sim+eng')
+    title_bottom = min(by2, by1 + 65)
+    title = read_text(frame[by1:title_bottom, bx1 + 40:bx2 - 40], mode='auto', lang='chi_sim+eng')
     return best[1], title
 
 
@@ -105,7 +138,7 @@ def _find_action_button(frame, kind: str) -> tuple[int, int] | None:
     candidates = []
     for idx in range(1, count):
         left, top, width, height, area = stats[idx]
-        if width >= 180 and height >= 75 and area >= 10000:
+        if width >= 140 and 75 <= height <= 150 and area >= 9000:
             bx1, by1 = x1 + int(left), y1 + int(top)
             bx2, by2 = bx1 + int(width), by1 + int(height)
             candidates.append((area, (bx1, by1, bx2, by2), (x1 + int(centroids[idx][0]), y1 + int(centroids[idx][1]))))
@@ -114,6 +147,11 @@ def _find_action_button(frame, kind: str) -> tuple[int, int] | None:
         if has_text(frame[by1:by2, bx1:bx2], expected, exact=False):
             return center
     return None
+
+
+def _is_cooldown_dialog(frame) -> bool:
+    x1, y1, x2, y2 = COOLDOWN_TITLE_ROI
+    return has_text(frame[y1:y2, x1:x2], '冷却时间', exact=False)
 
 
 def _detect_confirm_abandon(frame):
@@ -167,22 +205,59 @@ def _has_green_pills(frame) -> bool:
     return bool(detect_pill_boxes(frame))
 
 
+def _active_timer_mask(shape: tuple[int, int]) -> np.ndarray:
+    """Ring mask covering the stopwatch rim and top crown, ignoring rotating hands and corners."""
+    height, width = shape
+    mask = np.zeros((height, width), dtype=np.uint8)
+    cx, cy = width // 2, round(height * 19 / 33)
+    cv2.circle(mask, (cx, cy), min(width, height) // 2 - 2, 255, -1)
+    cv2.circle(mask, (cx, cy), max(1, round(min(width, height) * 8 / 30)), 0, -1)
+    mask[1:max(2, round(height * 8 / 33)), max(0, cx - 4):min(width, cx + 4)] = 255
+    return mask
+
+
 def _find_active_card(frame, cards=None) -> tuple[int, int] | None:
+    if cards or _has_green_pills(frame):
+        return None
+    if not ACTIVE_TIMER_TEMPLATE.is_file():
+        return None
+    tpl = load_template(ACTIVE_TIMER_TEMPLATE, color=True)
+    mask = _active_timer_mask(tpl.shape[:2])
+    hit = match_template(
+        frame,
+        tpl,
+        roi=BOARD_ROI,
+        threshold=ACTIVE_TIMER_THRESHOLD,
+        scales=(1.0,),
+        mode='color',
+        mask=mask,
+        early_stop=0.95,
+        name='active_timer',
+    )
+    if hit is None:
+        return None
+    x1, y1, x2, y2 = BOARD_ROI
+    cx = min(x2 - 20, max(x1 + 20, hit.left + 64))
+    cy = min(y2 - 20, max(y1 + 20, hit.top + 93))
+    return int(cx), int(cy)
+
+
+def _find_failed_card(frame, cards=None) -> tuple[int, int] | None:
     if cards or _has_green_pills(frame):
         return None
     x1, y1, x2, y2 = BOARD_ROI
     hsv = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
-    yellow = cv2.inRange(hsv, (18, 120, 150), (35, 255, 255))
-    if int(cv2.countNonZero(yellow)) < 4000:
+    red = hsv_red_mask(hsv, min_sat=150, min_val=150)
+    if int(cv2.countNonZero(red)) < 4000:
         return None
-    merged = cv2.dilate(yellow, np.ones((15, 15), np.uint8), iterations=1)
+    merged = cv2.dilate(red, np.ones((15, 15), np.uint8), iterations=1)
     count, _, stats, _ = cv2.connectedComponentsWithStats(merged)
     best = None
     for idx in range(1, count):
-        left, top, width, height, area = stats[idx]
-        if width < 100 or height < 100 or width > 280 or height > 300:
+        left, top, width, height, _ = stats[idx]
+        if not (100 <= width <= 280 and 100 <= height <= 300):
             continue
-        raw_area = int(cv2.countNonZero(yellow[top:top + height, left:left + width]))
+        raw_area = int(cv2.countNonZero(red[top:top + height, left:left + width]))
         if raw_area < 4000:
             continue
         if best is None or raw_area > best[0]:
@@ -239,7 +314,7 @@ def _detect_cards(frame, *, target_tasks=None, include_points=True, catalog=None
 
 
 def detect_clan_games(frame, *, target_tasks=None, include_cards=True, include_points=True,
-                      include_score=True, catalog=None):
+                      include_score=True, include_entrance=True, catalog=None):
     if frame is None or frame.shape != (900, 1600, 3):
         return {'state': 'UNKNOWN'}
 
@@ -262,6 +337,9 @@ def detect_clan_games(frame, *, target_tasks=None, include_cards=True, include_p
             _, title = _find_popup_header(frame)
             return {**base, 'state': 'DETAIL_ABANDON', 'abandon': abandon_btn, 'title': title}
 
+        if _is_cooldown_dialog(frame):
+            return {**base, 'state': 'COOLDOWN'}
+
         header_bbox, title = _find_popup_header(frame)
         if header_bbox is not None:
             return {**base, 'state': 'DETAIL_BLOCKED', 'title': title}
@@ -272,16 +350,29 @@ def detect_clan_games(frame, *, target_tasks=None, include_cards=True, include_p
         cards = _detect_cards(
             frame, target_tasks=target_tasks, include_points=include_points, catalog=catalog,
         ) if include_cards else []
-        active_card = _find_active_card(frame, cards)
+        has_idle_cards = bool(cards) if include_cards else _has_green_pills(frame)
+        failed_card = None if has_idle_cards else _find_failed_card(frame, cards)
+        active_card = None if (has_idle_cards or failed_card is not None) else _find_active_card(frame, cards)
+        if has_idle_cards:
+            board_state = 'IDLE'
+        elif failed_card is not None:
+            board_state = 'FAILED_TASK'
+        elif active_card is not None:
+            board_state = 'ACTIVE_TASK'
+        else:
+            board_state = 'UNKNOWN'
         return {
             **base,
             'state': 'BOARD',
+            'board_state': board_state,
             'cards': cards,
             'has_active_task': active_card is not None,
             'active_card': active_card,
+            'has_failed_task': failed_card is not None,
+            'failed_card': failed_card,
         }
 
     if is_home(frame):
-        return {'state': 'HOME', 'target': find_entrance(frame)}
+        return {'state': 'HOME', 'target': find_entrance(frame) if include_entrance else None}
 
     return {'state': 'UNKNOWN'}

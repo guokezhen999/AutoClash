@@ -10,6 +10,29 @@ CLAN_GAMES_DIR = Path(__file__).resolve().parents[2] / 'res/template/clan_games'
 DEFAULT_THRESHOLD = 0.82
 VALID_MODES = ('accept', 'abandon_only')
 VALID_AFTER_MAX_SCORE = ('stop', 'abandon_only')
+TASK_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ('destroy_building', '摧毁建筑'),
+    ('kill_hero', '击杀英雄'),
+    ('collect_resource', '获得资源'),
+    ('attack', '进攻任务'),
+)
+TASK_CATEGORY_LABELS = dict(TASK_CATEGORIES)
+TASK_CATEGORY_ALIASES = {
+    **{key: key for key, _ in TASK_CATEGORIES},
+    **{label: key for key, label in TASK_CATEGORIES},
+}
+DEFAULT_CATEGORY = 'other'
+DEFAULT_CATEGORY_LABEL = '其他任务'
+
+
+def normalize_task_category(raw: str | None) -> tuple[str, str]:
+    text = str(raw or '').strip()
+    if not text:
+        return DEFAULT_CATEGORY, DEFAULT_CATEGORY_LABEL
+    key = TASK_CATEGORY_ALIASES.get(text)
+    if key is not None:
+        return key, TASK_CATEGORY_LABELS[key]
+    return text, TASK_CATEGORY_LABELS.get(text, text)
 
 
 @dataclass(frozen=True)
@@ -23,6 +46,8 @@ class ClanGamesTaskSpec:
     default: bool = True
     order: int = 0
     ocr_aliases: tuple[str, ...] = ()
+    category: str = DEFAULT_CATEGORY
+    category_label: str = DEFAULT_CATEGORY_LABEL
 
 
 _CACHE: dict[Path, tuple[tuple, dict[str, ClanGamesTaskSpec]]] = {}
@@ -107,6 +132,7 @@ def load_clan_games_catalog(root: Path | None = None) -> dict[str, ClanGamesTask
                 for alias in (entry.get('ocr_aliases') or ())
                 if str(alias).strip()
             )
+            category, category_label = normalize_task_category(entry.get('category'))
             order += 10
             specs[task_id] = ClanGamesTaskSpec(
                 id=task_id,
@@ -118,6 +144,8 @@ def load_clan_games_catalog(root: Path | None = None) -> dict[str, ClanGamesTask
                 default=bool(entry.get('default', True)),
                 order=int(entry.get('order', order)),
                 ocr_aliases=aliases,
+                category=category,
+                category_label=category_label,
             )
             for name, _ in resolved:
                 used_icons.add(name)
@@ -219,6 +247,8 @@ def clan_games_catalog_payload(root: Path | None = None) -> list[dict]:
         {
             'id': spec.id,
             'label': spec.label,
+            'category': spec.category,
+            'category_label': spec.category_label,
             'icon_url': f'/api/clan-games/tasks/{quote(spec.id, safe="")}/icon',
             'default': spec.default,
         }
