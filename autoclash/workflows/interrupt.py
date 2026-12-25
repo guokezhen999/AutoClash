@@ -61,8 +61,6 @@ def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reco
             if raise_on_reconnect:
                 raise ReconnectedToHome('掉线重连已回到家乡')
             return 'DISCONNECT'
-        if result == 'SCREEN_CHANGED':
-            return 'DISCONNECT'
         if result != 'NO_DIALOG':
             raise ValueError('掉线重连超时，未能回到家乡')
 

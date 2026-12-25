@@ -13,6 +13,7 @@ from autoclash.workflows import (
     clan_games as cg_wf,
     cwl_medal as cwl_wf,
     interrupt as interrupt_wf,
+    reconnect as reconnect_wf,
     reinforcement as reinf_wf,
     search_opponent as search_wf,
     sell_magic_item as sell_wf,
@@ -29,8 +30,11 @@ class _DummyDevice:
     def __init__(self):
         self.taps = []
         self.swipes = []
+        self.restarts = 0
+        self.screenshots = 0
 
     def screenshot(self):
+        self.screenshots += 1
         return _frame()
 
     def tap(self, x, y, **kwargs):
@@ -39,6 +43,9 @@ class _DummyDevice:
 
     def swipe(self, x1, y1, x2, y2, duration, **kwargs):
         self.swipes.append((x1, y1, x2, y2, duration))
+
+    def restart_game(self):
+        self.restarts += 1
 
 
 class ReconnectSkipTests(unittest.TestCase):
@@ -51,11 +58,116 @@ class ReconnectSkipTests(unittest.TestCase):
                 interrupt_wf.handle_interrupt(device, _frame(), raise_on_reconnect=True)
 
         with patch.object(interrupt_wf, 'detect_disconnect', return_value=(800, 500)), \
-                patch('autoclash.workflows.reconnect.reconnect', return_value='SCREEN_CHANGED'):
-            self.assertEqual(
-                interrupt_wf.handle_interrupt(device, _frame(), raise_on_reconnect=True),
-                'DISCONNECT',
-            )
+                patch('autoclash.workflows.reconnect.reconnect', return_value='TIMEOUT'):
+            with self.assertRaises(ValueError):
+                interrupt_wf.handle_interrupt(device, _frame(), raise_on_reconnect=True)
+
+    def test_reconnect_taps_immediately_without_second_screenshot(self):
+        device = _DummyDevice()
+        events = []
+
+        def fake_tap(x, y, **kwargs):
+            events.append(('tap', device.screenshots, (x, y)))
+            device.taps.append((x, y))
+            return (x, y)
+
+        device.tap = fake_tap
+        detect_results = iter([(800, 500), None, None])
+        home_results = iter([True, True])
+        with patch.object(reconnect_wf, 'detect_disconnect', side_effect=lambda _: next(detect_results, None)), \
+                patch.object(reconnect_wf, 'handle_interrupt', return_value=None), \
+                patch.object(reconnect_wf, 'is_home', side_effect=lambda _: next(home_results, False)), \
+                patch.object(reconnect_wf, 'sleep_jitter'):
+            res = reconnect_wf.reconnect(device, frame=_frame())
+        self.assertEqual(res, 'HOME')
+        self.assertEqual(events, [('tap', 0, (800, 500))])
+        self.assertEqual(device.restarts, 0)
+
+    def test_reconnect_retries_tap_after_interval_before_returning_home(self):
+        device = _DummyDevice()
+        now = [0.0]
+
+        def fake_sleep(*_args, **_kwargs):
+            now[0] += 1.0
+
+        # Initial frame + 3 frames still disconnected (t=1,2,3 -> tap #2 at t=3) + 2 home frames
+        detect_results = iter([(800, 500), (800, 500), (800, 500), (801, 501), None, None])
+        home_results = iter([True, True])
+        with patch.object(reconnect_wf, 'detect_disconnect', side_effect=lambda _: next(detect_results, None)), \
+                patch.object(reconnect_wf, 'handle_interrupt', return_value=None), \
+                patch.object(reconnect_wf, 'is_home', side_effect=lambda _: next(home_results, False)), \
+                patch.object(reconnect_wf, 'sleep_jitter', side_effect=fake_sleep), \
+                patch.object(reconnect_wf.time, 'monotonic', side_effect=lambda: now[0]):
+            res = reconnect_wf.reconnect(device, frame=_frame(), max_taps=3, retry_interval=3.0)
+        self.assertEqual(res, 'HOME')
+        self.assertEqual(device.taps, [(800, 500), (801, 501)])
+        self.assertEqual(device.restarts, 0)
+
+    def test_reconnect_restarts_game_after_three_failed_taps(self):
+        device = _DummyDevice()
+        now = [0.0]
+
+        def fake_sleep(*_args, **_kwargs):
+            now[0] += 1.5
+
+        # Phase 1: stays disconnected across 3 taps (t=0, t=3.0, t=6.0), then at t=9.0 triggers restart.
+        # Phase 2 (after restart): returns HOME after 2 frames.
+        def fake_detect(_frame_img):
+            return (800, 500) if device.restarts == 0 else None
+
+        def fake_home(_frame_img):
+            return device.restarts == 1
+
+        with patch.object(reconnect_wf, 'detect_disconnect', side_effect=fake_detect), \
+                patch.object(reconnect_wf, 'handle_interrupt', return_value=None), \
+                patch.object(reconnect_wf, 'is_home', side_effect=fake_home), \
+                patch.object(reconnect_wf, 'sleep_jitter', side_effect=fake_sleep), \
+                patch.object(reconnect_wf.time, 'monotonic', side_effect=lambda: now[0]):
+            res = reconnect_wf.reconnect(device, timeout=45, frame=_frame(), max_taps=3, retry_interval=3.0)
+        self.assertEqual(res, 'HOME')
+        self.assertEqual(len(device.taps), 3)
+        self.assertEqual(device.restarts, 1)
+        # Should break into restart around ~9s instead of waiting out 45s timeout
+        self.assertLess(now[0], 20.0)
+
+    def test_reconnect_returns_timeout_when_still_disconnected_after_restart(self):
+        device = _DummyDevice()
+        now = [0.0]
+
+        def fake_sleep(*_args, **_kwargs):
+            now[0] += 3.0
+
+        with patch.object(reconnect_wf, 'detect_disconnect', return_value=(800, 500)), \
+                patch.object(reconnect_wf, 'handle_interrupt', return_value=None), \
+                patch.object(reconnect_wf, 'is_home', return_value=False), \
+                patch.object(reconnect_wf, 'sleep_jitter', side_effect=fake_sleep), \
+                patch.object(reconnect_wf.time, 'monotonic', side_effect=lambda: now[0]):
+            res = reconnect_wf.reconnect(device, timeout=45, frame=_frame(), max_taps=3, retry_interval=3.0)
+        self.assertEqual(res, 'TIMEOUT')
+        self.assertEqual(device.restarts, 1)
+        self.assertEqual(len(device.taps), 6)
+
+    def test_reconnect_restarts_on_loading_timeout_and_handles_restart_error(self):
+        device = _DummyDevice()
+        now = [0.0]
+
+        def fake_sleep(*_args, **_kwargs):
+            now[0] += 5.0
+
+        def broken_restart():
+            device.restarts += 1
+            raise ValueError('游戏不在前台，不结束进程')
+
+        device.restart_game = broken_restart
+        detect_results = iter([(800, 500)])
+        with patch.object(reconnect_wf, 'detect_disconnect', side_effect=lambda _: next(detect_results, None)), \
+                patch.object(reconnect_wf, 'handle_interrupt', return_value=None), \
+                patch.object(reconnect_wf, 'is_home', return_value=False), \
+                patch.object(reconnect_wf, 'sleep_jitter', side_effect=fake_sleep), \
+                patch.object(reconnect_wf.time, 'monotonic', side_effect=lambda: now[0]):
+            res = reconnect_wf.reconnect(device, timeout=10, frame=_frame())
+        self.assertEqual(res, 'TIMEOUT')
+        self.assertEqual(device.restarts, 1)
 
     def test_sell_magic_item_skips_immediately_on_reconnect(self):
         device = _DummyDevice()

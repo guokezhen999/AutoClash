@@ -16,7 +16,7 @@ def main():
     parser = argparse.ArgumentParser(description='识别长时间未操作或服务器连接中断弹窗，默认只读')
     parser.add_argument('-s', '--serial', help='ADB 设备序列号，留空自动识别')
     parser.add_argument('--resolution', help=RESOLUTION_HELP)
-    parser.add_argument('--reload', action='store_true', help='复核后点击重载一次并等待返回家乡')
+    parser.add_argument('--reload', action='store_true', help='点击重连并等待返回家乡，多次无效时重启游戏')
     args = parser.parse_args()
     configure_logging()
     try:

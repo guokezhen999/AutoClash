@@ -333,7 +333,7 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                                 reason='连续触发掉线重连次数已达上限')
                                 battle_record = (lambda s, img: record('BATTLE', s, img)) if record else None
                                 reconnected = reconnect(device, frame=error.frame, record=battle_record)
-                                if reconnected == 'TIMEOUT':
+                                if reconnected != 'HOME':
                                     return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot,
                                                 reason='掉线重连超时，未能回到家乡')
                                 if error.deployed:
