@@ -1,67 +1,13 @@
-import math
-
 from autoclash.vision.clan_games_catalog import clan_games_issue
 from autoclash.vision.magic_item_catalog import DEFAULT_BUY_ITEMS, DEFAULT_SELL_ITEMS
+from autoclash.workflows.search_config import (
+    RESOURCES,
+    advanced_search_issue,
+    has_active_advanced_search,
+    normalize_advanced_search,
+)
 
 TASKS = {'sell': '出售', 'buy': '购买', 'capital': '都城进攻', 'home': '家乡进攻'}
-RESOURCES = ('gold', 'elixir', 'dark_elixir')
-
-
-def _clean_number(value, *, allow_float=False):
-    if value is None or isinstance(value, bool):
-        return None
-    if allow_float:
-        if isinstance(value, (int, float)) and math.isfinite(value) and value >= 0:
-            return value
-        return None
-    if isinstance(value, int) and value >= 0:
-        return value
-    return None
-
-
-def normalize_advanced_search(raw):
-    data = raw if isinstance(raw, dict) else {}
-    weighted = data.get('weighted') if isinstance(data.get('weighted'), dict) else {}
-    combo = data.get('combo') if isinstance(data.get('combo'), dict) else {}
-    return {
-        'enabled': bool(data.get('enabled', False)),
-        'weighted': {
-            'enabled': bool(weighted.get('enabled', False)),
-            'dark_weight': _clean_number(weighted.get('dark_weight'), allow_float=True),
-            'threshold': _clean_number(weighted.get('threshold')),
-        },
-        'combo': {
-            'enabled': bool(combo.get('enabled', False)),
-            'gold_elixir_threshold': _clean_number(combo.get('gold_elixir_threshold')),
-            'dark_elixir_threshold': _clean_number(combo.get('dark_elixir_threshold')),
-        },
-    }
-
-
-def has_active_advanced_search(advanced_search):
-    adv = normalize_advanced_search(advanced_search)
-    if not adv['enabled']:
-        return False
-    w = adv['weighted']
-    c = adv['combo']
-    weighted_ok = w['enabled'] and w['dark_weight'] is not None and w['threshold'] is not None
-    combo_ok = c['enabled'] and c['gold_elixir_threshold'] is not None and c['dark_elixir_threshold'] is not None
-    return weighted_ok or combo_ok
-
-
-def advanced_search_issue(advanced_search):
-    adv = normalize_advanced_search(advanced_search)
-    if not adv['enabled']:
-        return None
-    w = adv['weighted']
-    c = adv['combo']
-    if w['enabled'] and (w['dark_weight'] is None or w['threshold'] is None):
-        return '高级条件 1 参数不完整'
-    if c['enabled'] and (c['gold_elixir_threshold'] is None or c['dark_elixir_threshold'] is None):
-        return '高级条件 2 参数不完整'
-    if not w['enabled'] and not c['enabled']:
-        return '已启用高级条件，请至少勾选并填写一项高级条件'
-    return None
 
 
 def build_queue(accounts):

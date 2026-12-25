@@ -5,6 +5,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
+from autoclash.vision._common import color_coverage, hsv_red_mask
 from autoclash.vision.battle import (
     _HUD_BOXES, ARMY_DIR, UnitType, _inner_grass, battle_cards, deployment_region,
     filter_deployment, load_templates, sample_deployment_points,
@@ -173,8 +174,7 @@ def return_home_button(frame):
 def _red_close_point(frame, top, bottom, left, right, fallback):
     roi = frame[top:bottom, left:right]
     hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
-    red = cv2.inRange(hsv, (0, 140, 140), (10, 255, 255))
-    red |= cv2.inRange(hsv, (170, 140, 140), (179, 255, 255))
+    red = hsv_red_mask(hsv, min_sat=140, min_val=140)
     _, _, stats, centroids = cv2.connectedComponentsWithStats(red)
     best = None
     for stat, centroid in zip(stats[1:], centroids[1:]):
@@ -234,16 +234,14 @@ def treasury_button(frame):
 def treasury_contribute_ready(frame):
     button = frame[750:850, 1070:1320]
     hsv = cv2.cvtColor(button, cv2.COLOR_BGR2HSV)
-    green = cv2.inRange(hsv, (30, 80, 140), (80, 255, 255))
-    return (cv2.countNonZero(green) > green.size * 0.35
+    return (color_coverage(hsv, (30, 80, 140), (80, 255, 255)) > 0.35
             and has_text(button, '贡献', exact=False))
 
 
 def _next_raid(frame):
     button = cv2.cvtColor(frame[769:844, 656:944], cv2.COLOR_BGR2HSV)
-    green = cv2.inRange(button, (30, 80, 140), (80, 255, 255))
-    return (cv2.countNonZero(green) > green.size * 0.6 and
-            has_text(frame[788:825, 744:856], '下次突袭'))
+    return (color_coverage(button, (30, 80, 140), (80, 255, 255)) > 0.6
+            and has_text(frame[788:825, 744:856], '下次突袭'))
 
 
 def _battle_ready(frame):

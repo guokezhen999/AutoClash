@@ -7,10 +7,18 @@ from decimal import Decimal
 
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.battle import MissingDeploymentArea
-from autoclash.vision.battle_end import end_button_visible, exit_control, reward_layout
+from autoclash.vision.battle_end import (
+    CONFIRM_END_POS,
+    END_BATTLE_POS,
+    RETURN_HOME_POS,
+    end_button_visible,
+    exit_control,
+    reward_layout,
+)
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.opponent import inspect_opponent
+from autoclash.workflows._common import CONFIRM_JITTER, END_JITTER, RETURN_JITTER
 from autoclash.workflows.battle import (
     BattleDisconnected,
     BattleReturnedHome,
@@ -21,24 +29,21 @@ from autoclash.workflows.battle import (
 from autoclash.workflows.chest import dismiss_rating
 from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
 from autoclash.workflows.reconnect import reconnect
+from autoclash.workflows.search_config import RESOURCES, prepare_advanced_search
 
 
 logger = logging.getLogger(__name__)
-RESOURCES = ('gold', 'elixir', 'dark_elixir')
 MAX_ABORT_RETRIES = 3
 NEXT_RETRY_DELAY = 3.0
 ATTACK_JITTER = (18, 14)
 BUTTON_JITTER = (24, 12)
-END_JITTER = (18, 10)
-CONFIRM_JITTER = (22, 10)
-RETURN_JITTER = (24, 12)
 
 
 def exit_preview(device):
     frame = device.screenshot()
     if not end_button_visible(frame) or inspect_opponent(frame)['state'] != 'OPPONENT_PREVIEW':
         raise ValueError('未确认仍处于对手预览，停止退出操作')
-    device.tap(114, 705, jitter=END_JITTER)
+    device.tap(*END_BATTLE_POS, jitter=END_JITTER)
     deadline = time.monotonic() + 30
     confirmed = returning = False
     while time.monotonic() < deadline:
@@ -48,10 +53,10 @@ def exit_preview(device):
             return
         control = exit_control(frame)
         if control == 'CONFIRM_END' and not confirmed and not returning:
-            device.tap(974, 581, jitter=CONFIRM_JITTER)
+            device.tap(*CONFIRM_END_POS, jitter=CONFIRM_JITTER)
             confirmed = True
         elif control == 'RETURN_HOME' and not returning:
-            device.tap(800, 775, jitter=RETURN_JITTER)
+            device.tap(*RETURN_HOME_POS, jitter=RETURN_JITTER)
             returning = True
         elif control is None and detect_disconnect(frame) is not None:
             if reconnect(device, frame=frame) == 'HOME':
@@ -75,26 +80,26 @@ def _abort_battle(device, *, record=None, event_rewards=False):
         control = exit_control(frame)
         if control == 'RETURN_HOME':
             if now - last_taps.get('RETURN_HOME', -999) >= 3.0:
-                logger.info('放弃战斗：点击回营 (800, 775)')
+                logger.info('放弃战斗：点击回营 %s', RETURN_HOME_POS)
                 if record:
                     record('BATTLE', {'state': 'ABORT_RETURN_HOME'}, frame)
-                device.tap(800, 775, jitter=RETURN_JITTER)
+                device.tap(*RETURN_HOME_POS, jitter=RETURN_JITTER)
                 last_taps['RETURN_HOME'] = now
         elif control == 'CONFIRM_END':
             if now - last_taps.get('CONFIRM_END', -999) >= 3.0:
-                logger.info('放弃战斗：点击确定 (974, 581)')
+                logger.info('放弃战斗：点击确定 %s', CONFIRM_END_POS)
                 if record:
                     record('BATTLE', {'state': 'ABORT_CONFIRM_END'}, frame)
-                device.tap(974, 581, jitter=CONFIRM_JITTER)
+                device.tap(*CONFIRM_END_POS, jitter=CONFIRM_JITTER)
                 last_taps['CONFIRM_END'] = now
         elif control is None and dismiss_rating(device, frame=frame):
             continue
         elif end_button_visible(frame):
             if now - last_taps.get('END_BATTLE', -999) >= 3.0:
-                logger.info('未检测到可部署区域且无搜索按钮，点击放弃战斗 (114, 705)')
+                logger.info('未检测到可部署区域且无搜索按钮，点击放弃战斗 %s', END_BATTLE_POS)
                 if record:
                     record('BATTLE', {'state': 'ABORT_END_BATTLE'}, frame)
-                device.tap(114, 705, jitter=END_JITTER)
+                device.tap(*END_BATTLE_POS, jitter=END_JITTER)
                 last_taps['END_BATTLE'] = now
         elif control is None and detect_disconnect(frame) is not None:
             abort_record = (lambda s, img: record('BATTLE', s, img)) if record else None
@@ -102,37 +107,6 @@ def _abort_battle(device, *, record=None, event_rewards=False):
                 return
         sleep_jitter(0.5, 0.12)
     raise ValueError('放弃战斗后未确认回到家乡')
-
-
-def _is_valid_non_neg_number(value, *, allow_float=False):
-    if value is None or isinstance(value, bool):
-        return False
-    if allow_float:
-        return isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
-    return isinstance(value, int) and value >= 0
-
-
-def _prepare_advanced_search(advanced_search):
-    if not advanced_search or not advanced_search.get('enabled'):
-        return None
-    weighted = advanced_search.get('weighted') or {}
-    combo = advanced_search.get('combo') or {}
-    active = {}
-    if weighted.get('enabled'):
-        dark_weight = weighted.get('dark_weight')
-        threshold = weighted.get('threshold')
-        if not (_is_valid_non_neg_number(dark_weight, allow_float=True) and _is_valid_non_neg_number(threshold)):
-            raise ValueError('高级条件 1（金+水+黑×k > 阈值）参数无效')
-        active['weighted'] = {'dark_weight': dark_weight, 'threshold': threshold}
-    if combo.get('enabled'):
-        ge = combo.get('gold_elixir_threshold')
-        de = combo.get('dark_elixir_threshold')
-        if not (_is_valid_non_neg_number(ge) and _is_valid_non_neg_number(de)):
-            raise ValueError('高级条件 2（金+水 > 阈值1 且 黑 > 阈值2）参数无效')
-        active['combo'] = {'gold_elixir_threshold': ge, 'dark_elixir_threshold': de}
-    if not active:
-        raise ValueError('已启用高级条件，请至少启用一项高级规则')
-    return active
 
 
 def _scale_advanced_search(active_advanced, multiplier):
@@ -197,7 +171,7 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
     minimums = dict(minimums or {})
     if any(key not in RESOURCES or isinstance(value, bool) or value < 0 for key, value in minimums.items()):
         raise ValueError('请指定至少一项非负资源门槛')
-    active_advanced = _prepare_advanced_search(advanced_search)
+    active_advanced = prepare_advanced_search(advanced_search)
     if not minimums and not active_advanced:
         raise ValueError('请指定至少一项非负资源门槛或启用高级条件')
     if max_skips is not None and max_skips < 0:

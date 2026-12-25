@@ -1,13 +1,11 @@
 """Verify each item once, then sell the initial quantity at fixed intervals."""
 
 import logging
-import time
-
-import cv2
 
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.magic_item_catalog import SELL_ITEMS, normalize_sell_items
 from autoclash.vision.sell_magic_item import ITEMS, detect_sell_magic_item, item_count
+from autoclash.workflows._common import CLOSE_JITTER, region_moved, tap_with_delay, wait_state
 from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 
 
@@ -16,7 +14,6 @@ TAP_INTERVAL = 0.2
 TAP_INTERVAL_JITTER = 0.05
 DETAIL_ATTEMPTS = 3
 ENTRY_JITTER = (12, 10)
-CLOSE_JITTER = (8, 8)
 ITEM_JITTER = (14, 10)
 BUTTON_JITTER = (20, 10)
 SWIPE_JITTER = (24, 12)
@@ -24,35 +21,25 @@ SWIPE_DURATION_JITTER = 60
 
 
 def _wait(device, states, *, item=None, timeout=12, record=None, recover_states=None, items=None):
-    active_states = states
-    deadline = time.monotonic() + timeout
-    previous = None
-    counters = {}
-    while time.monotonic() < deadline:
-        frame = device.screenshot()
-        screen = detect_sell_magic_item(frame, states=active_states, include_counts=False, items=items)
-        if screen['state'] in active_states:
-            if record and screen != previous:
-                record(screen, frame)
-            if item and screen.get('item') not in (None, item):
-                raise ValueError(f'{ITEMS[item]} 弹窗未通过复核：{screen}')
-            if not item or (screen.get('item') == item and screen.get('target')):
-                return frame, screen
-        else:
-            if handle_interrupt(
-                device, frame, record=record, counters=counters,
-                raise_on_reconnect='HOME' not in active_states,
-            ) is not None:
-                previous = None
-                deadline = time.monotonic() + timeout
-                if recover_states is not None:
-                    active_states = recover_states
-                continue
-            if record and screen != previous:
-                record(screen, frame)
-        previous = screen
-        sleep_jitter(0.06, 0.02)
-    raise ValueError(f'等待 {active_states} 超时，最后识别结果：{previous}')
+    def check_item(_frame, screen):
+        if item and screen.get('item') not in (None, item):
+            raise ValueError(f'{ITEMS[item]} 弹窗未通过复核：{screen}')
+        return not item or bool(screen.get('item') == item and screen.get('target'))
+
+    return wait_state(
+        device,
+        states,
+        lambda frame, active: detect_sell_magic_item(frame, states=active, include_counts=False, items=items),
+        timeout=timeout,
+        interval=(0.06, 0.02),
+        record=record,
+        record_non_match=True,
+        dedup_record=True,
+        recover_states=recover_states,
+        predicate=check_item,
+        interrupt_handler=handle_interrupt,
+        sleep_fn=sleep_jitter,
+    )
 
 
 def _scroll(device, frame, down, *, items=None):
@@ -64,9 +51,7 @@ def _scroll(device, frame, down, *, items=None):
     )
     sleep_jitter(0.15, 0.04)
     current, screen = _wait(device, ('INVENTORY',), items=items)
-    before = frame[169:763:6, 94:1500:6]
-    after = current[169:763:6, 94:1500:6]
-    moved = cv2.mean(cv2.absdiff(before, after))[1] > 10
+    moved = region_moved(frame, current, (94, 169, 1500, 763), step=6, channel=1, threshold=10, strict=True)
     return (current, screen), moved
 
 
@@ -108,8 +93,10 @@ def _close_inventory(device, view, record):
 
 
 def _tap(device, target, *, jitter=ITEM_JITTER):
-    device.tap(*target, jitter=jitter)
-    sleep_jitter(TAP_INTERVAL, TAP_INTERVAL_JITTER)
+    tap_with_delay(
+        device, target, jitter=jitter,
+        delay=TAP_INTERVAL, delay_jitter=TAP_INTERVAL_JITTER, sleep_fn=sleep_jitter,
+    )
 
 
 def _sell_stack(device, view, name, detail, record):

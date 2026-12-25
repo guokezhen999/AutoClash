@@ -10,7 +10,7 @@ import sys
 import cv2
 import numpy as np
 
-from autoclash.cli._common import dump_json
+from autoclash.cli._common import dump_json, save_frame
 from autoclash.vision.battle import (
     MissingDeploymentArea,
     deployment_mask,
@@ -78,8 +78,7 @@ def main():
                 f"抽样={len(points)}点, 最大点距={result['max_distance']}px"
             )
             print(path.name, summary)
-            if not cv2.imwrite(str(args.output / path.name), preview(frame, mask, region, points)):
-                raise OSError(f'无法保存标注图：{path.name}')
+            save_frame(args.output / path.name, preview(frame, mask, region, points), fast_png=False)
         (args.output / 'report.json').write_text(dump_json(report, indent=2), encoding='utf-8')
     except (OSError, cv2.error) as error:
         print(error, file=sys.stderr)

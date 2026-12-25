@@ -3,10 +3,11 @@
 import cv2
 import numpy as np
 
+from autoclash.vision._common import red_close_button
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.magic_item_catalog import BUY_ITEMS, match_item_text
 from autoclash.vision.ocr import has_text, read_int, read_text
-from autoclash.vision.sell_magic_item import _close_button, _match, _template
+from autoclash.vision.sell_magic_item import _match, _template
 from autoclash.vision.template import match_template
 
 
@@ -120,7 +121,7 @@ def _confirmation(frame, items=None):
 def detect_buy_magic_item(frame, *, include_counts=True, items=None):
     if frame is None or frame.shape != (900, 1600, 3):
         return {'state': 'UNKNOWN'}
-    close = _close_button(frame, 1384, 96)
+    close = red_close_button(frame, 1384, 96)
     if close:
         tab = frame[293:311, 178:209]
         if cv2.countNonZero(cv2.inRange(tab, (0, 150, 85), (80, 245, 205))) > 390:

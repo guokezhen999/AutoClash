@@ -142,6 +142,44 @@ def _capture_folder(dir_name):
     return target
 
 
+def _capture_png(dir_name, filename):
+    folder = _capture_folder(dir_name)
+    _safe_name(filename)
+    if not filename.lower().endswith('.png'):
+        raise HTTPException(400, '仅支持 PNG 截图文件')
+    target = (folder / filename).resolve()
+    if target.parent != folder or not target.is_file():
+        raise HTTPException(404, '截图文件不存在')
+    return target
+
+
+def _call_422(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+async def _require_online_device(serial):
+    _idle(serial)
+    devices = await _devices()
+    _idle(serial)
+    device = next((item for item in devices if item['serial'] == serial), None)
+    if not device:
+        raise HTTPException(404, '设备不存在')
+    if device['state'] != 'device':
+        raise Conflict('设备不在线，请检查连接和 USB 调试授权')
+    return device
+
+
+async def _with_refreshed_devices(payload):
+    try:
+        detected = await asyncio.to_thread(list_devices)
+    except RuntimeError:
+        return dict(payload, devices=None)
+    return dict(payload, devices=_enrich(detected))
+
+
 def _active_capture_dirs():
     active = set()
     for job in app.state.manager.active.values():
@@ -198,18 +236,8 @@ def _capture_files(dir_name, folder):
 
 
 async def _launch(serial, start=None):
-    _idle(serial)
-    devices = await _devices()
-    _idle(serial)
-    device = next((item for item in devices if item['serial'] == serial), None)
-    if not device:
-        raise HTTPException(404, '设备不存在')
-    if device['state'] != 'device':
-        raise Conflict('设备不在线，请检查连接和 USB 调试授权')
-    try:
-        return app.state.manager.start(serial, start)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
+    await _require_online_device(serial)
+    return _call_422(app.state.manager.start, serial, start)
 
 
 @app.get('/store')
@@ -237,10 +265,7 @@ async def shop_state():
 
 @app.put('/api/shop/token')
 async def shop_set_token(body: ShopToken):
-    try:
-        return app.state.shop.set_token(body.token)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
+    return _call_422(app.state.shop.set_token, body.token)
 
 
 @app.delete('/api/shop/token')
@@ -307,15 +332,8 @@ async def migrate(body: Migrate):
     async with app.state.discovery:
         _idle(body.source_serial)
         _idle(body.target_serial)
-        try:
-            result = app.state.store.migrate(body.source_serial, body.target_serial)
-        except ValueError as error:
-            raise HTTPException(422, str(error)) from error
-        try:
-            detected = await asyncio.to_thread(list_devices)
-        except RuntimeError:
-            return dict(result, devices=None)
-        return dict(result, devices=_enrich(detected))
+        result = _call_422(app.state.store.migrate, body.source_serial, body.target_serial)
+        return await _with_refreshed_devices(result)
 
 
 @app.delete('/api/devices/{serial}')
@@ -326,20 +344,13 @@ async def remove_device(serial: str):
             raise HTTPException(404, '设备不存在')
         await asyncio.to_thread(disconnect_device, serial)
         app.state.store.delete_device(serial)
-        try:
-            detected = await asyncio.to_thread(list_devices)
-        except RuntimeError:
-            return {'serial': serial, 'devices': None}
-        return {'serial': serial, 'devices': _enrich(detected)}
+        return await _with_refreshed_devices({'serial': serial})
 
 
 @app.patch('/api/devices/{serial}/resolution')
 async def set_resolution(serial: str, body: Resolution):
     _idle(serial)
-    try:
-        return app.state.store.set_resolution(serial, body.width, body.height)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
+    return _call_422(app.state.store.set_resolution, serial, body.width, body.height)
 
 
 @app.patch('/api/devices/{serial}/screenshots')
@@ -387,14 +398,7 @@ async def clear_device_captures(serial: str):
 
 @app.post('/api/devices/{serial}/resolution/detect')
 async def detect_resolution(serial: str):
-    _idle(serial)
-    devices = await _devices()
-    _idle(serial)
-    device = next((item for item in devices if item['serial'] == serial), None)
-    if not device:
-        raise HTTPException(404, '设备不存在')
-    if device['state'] != 'device':
-        raise Conflict('设备不在线，请检查连接和 USB 调试授权')
+    await _require_online_device(serial)
     try:
         width, height = await asyncio.to_thread(detect_device_resolution, serial)
         return app.state.store.set_resolution(serial, width, height)
@@ -423,19 +427,13 @@ async def patch(serial: str, body: Patch):
 @app.post('/api/devices/{serial}/accounts/import-config')
 async def import_account_config(serial: str, body: ImportAccountConfig):
     # 同 PATCH：只更新后续启动使用的账号配置，不影响正在执行的快照。
-    try:
-        return app.state.store.import_account_config(serial, body)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
+    return _call_422(app.state.store.import_account_config, serial, body)
 
 
 @app.put('/api/devices/{serial}/accounts')
 async def replace_accounts(serial: str, body: AccountsReplace):
     _idle(serial)
-    try:
-        return app.state.store.replace_accounts(serial, body)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
+    return _call_422(app.state.store.replace_accounts, serial, body)
 
 
 @app.post('/api/devices/{serial}/runs', status_code=202)
@@ -506,14 +504,7 @@ async def capture_detail(dir_name: str):
 
 @app.get('/api/captures/{dir_name}/files/{filename}')
 async def capture_file(dir_name: str, filename: str):
-    folder = _capture_folder(dir_name)
-    _safe_name(filename)
-    if not filename.lower().endswith('.png'):
-        raise HTTPException(400, '仅支持 PNG 截图文件')
-    target = (folder / filename).resolve()
-    if target.parent != folder or not target.is_file():
-        raise HTTPException(404, '截图文件不存在')
-    return FileResponse(target, media_type='image/png')
+    return FileResponse(_capture_png(dir_name, filename), media_type='image/png')
 
 
 @app.delete('/api/captures/{dir_name}')
@@ -530,14 +521,7 @@ async def delete_capture(dir_name: str):
 async def delete_capture_file(dir_name: str, filename: str):
     if dir_name in _active_capture_dirs():
         raise Conflict('该目录正在写入中，请等待任务结束后再删除')
-    folder = _capture_folder(dir_name)
-    _safe_name(filename)
-    if not filename.lower().endswith('.png'):
-        raise HTTPException(400, '仅支持 PNG 截图文件')
-    target = (folder / filename).resolve()
-    if target.parent != folder or not target.is_file():
-        raise HTTPException(404, '截图文件不存在')
-    target.unlink()
+    _capture_png(dir_name, filename).unlink()
     return {'deleted': filename}
 
 

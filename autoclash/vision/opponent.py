@@ -5,6 +5,7 @@ import unicodedata
 
 import cv2
 
+from autoclash.vision._common import END_BATTLE_RED, color_coverage, crop_scaled, frame_scale
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.ocr import has_text, read_int, read_lines, read_text
 
@@ -103,16 +104,13 @@ def _preview(crop, width, include_loot):
 
 
 def inspect_opponent(frame, *, include_loot=False, previous=None):
-    if frame is None or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
+    scale = frame_scale(frame)
+    if scale is None:
         return {'state': 'UNKNOWN'}
-    height, width = frame.shape[:2]
-    if width * 9 != height * 16 or width < 960:
-        return {'state': 'UNKNOWN'}
+    width = frame.shape[1]
 
     def crop(left, top, right, bottom):
-        scale = width / 1600
-        return frame[round(top * scale):round(bottom * scale),
-                     round(left * scale):round(right * scale)]
+        return crop_scaled(frame, (left, top, right, bottom), scale)
 
     preview = _preview(crop, width, include_loot)
     if preview is not None:
@@ -123,8 +121,7 @@ def inspect_opponent(frame, *, include_loot=False, previous=None):
         return {'state': 'SEARCHING'}
     if is_home(frame):
         return {'state': 'HOME'}
-    end_button = crop(25, 678, 200, 729)
-    if cv2.countNonZero(cv2.inRange(end_button, (0, 0, 175), (120, 120, 255))) >= 0.65 * end_button.shape[0] * end_button.shape[1]:
+    if color_coverage(crop(25, 678, 200, 729), *END_BATTLE_RED) >= 0.65:
         return {'state': 'IN_BATTLE'}
     if has_text(crop(192, 629, 299, 664), '搜索对手'):
         return {'state': 'SEARCH_MENU'}

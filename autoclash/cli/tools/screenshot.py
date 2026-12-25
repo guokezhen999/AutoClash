@@ -11,6 +11,7 @@ import sys
 
 import cv2
 
+from autoclash.cli._common import save_frame
 from autoclash.device.adb_device import AdbDevice
 from autoclash.device.discovery import connect_device, list_devices
 
@@ -75,8 +76,7 @@ def _select_serial(target):
 def _capture_and_save(device, output_dir):
     image = device.screenshot()
     path = output_dir / f'{datetime.now():%Y%m%d_%H%M%S_%f}.png'
-    if not cv2.imwrite(str(path), image):
-        raise OSError(f'无法保存截图: {path}')
+    save_frame(path, image, fast_png=False)
     return path, (image.shape[1], image.shape[0])
 
 
@@ -91,7 +91,7 @@ def main():
 
     try:
         serial = _select_serial(args.serial or os.getenv('ANDROID_SERIAL'))
-        device = AdbDevice(serial, raw_screenshots=serial.startswith('127.0.0.1:'))
+        device = AdbDevice(serial)
     except (EOFError, KeyboardInterrupt):
         print('\n已取消')
         return 0

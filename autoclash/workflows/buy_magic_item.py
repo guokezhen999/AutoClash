@@ -1,15 +1,20 @@
 """Buy each weekly offer using its initial remaining purchase count."""
 
 import logging
-import time
 
 import cv2
 
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.buy_magic_item import detect_buy_magic_item, medal_balance, remaining
 from autoclash.vision.magic_item_catalog import BUY_ITEMS, normalize_buy_items
+from autoclash.workflows._common import (
+    CLOSE_JITTER,
+    TOP_LEFT_SWIPES,
+    region_moved,
+    tap_with_delay,
+    wait_state,
+)
 from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
-from autoclash.workflows.sell_magic_item import _tap
 
 
 logger = logging.getLogger(__name__)
@@ -17,32 +22,26 @@ TENT_JITTER = (10, 10)
 TAB_JITTER = (16, 10)
 CARD_JITTER = (18, 12)
 CONFIRM_JITTER = (20, 10)
-CLOSE_JITTER = (8, 8)
 SWIPE_JITTER = (20, 12)
 SWIPE_DURATION_JITTER = 60
 
 
+def _tap(device, target, *, jitter):
+    tap_with_delay(device, target, jitter=jitter, sleep_fn=sleep_jitter)
+
+
 def _wait(device, states, record, *, recover_states=None, items=None):
-    active_states = states
-    deadline = time.monotonic() + 10
-    counters = {}
-    while time.monotonic() < deadline:
-        frame = device.screenshot()
-        screen = detect_buy_magic_item(frame, include_counts=False, items=items)
-        if screen['state'] in active_states:
-            if record:
-                record(screen, frame)
-            return frame, screen
-        if handle_interrupt(
-            device, frame, record=record, counters=counters,
-            raise_on_reconnect='HOME' not in active_states,
-        ) is not None:
-            deadline = time.monotonic() + 10
-            if recover_states is not None:
-                active_states = recover_states
-            continue
-        sleep_jitter(0.06, 0.02)
-    raise ValueError(f'等待 {active_states} 超时，最后识别结果：{screen}')
+    return wait_state(
+        device,
+        states,
+        lambda frame, _active: detect_buy_magic_item(frame, include_counts=False, items=items),
+        timeout=10,
+        interval=(0.06, 0.02),
+        record=record,
+        recover_states=recover_states,
+        interrupt_handler=handle_interrupt,
+        sleep_fn=sleep_jitter,
+    )
 
 
 def _open_shop(device, record, *, items=None):
@@ -53,8 +52,7 @@ def _open_shop(device, record, *, items=None):
             return view
         if view[1]['state'] == 'HOME':
             home = view[1]
-            for swipe in [(988, 556, 713, 381, 420), (531, 256, 1088, 644, 550),
-                          (531, 256, 1088, 644, 550)]:
+            for swipe in TOP_LEFT_SWIPES:
                 if home['target']:
                     break
                 device.swipe(
@@ -84,7 +82,7 @@ def _find(device, view, name, target_items, record):
     above = bool(card or any(other in view[1]['items'] for other in later))
     reversed_once = False
     for _ in range(9):
-        before = view[0][144:844:6, 475:1375:6]
+        before_frame = view[0]
         start, end = (344, 513) if above else (669, 300)
         device.swipe(
             931, start, 931, end, 480,
@@ -96,8 +94,7 @@ def _find(device, view, name, target_items, record):
         card = view[1]['items'].get(name)
         if card and (card['gray'] or card['count_visible']):
             return view, card
-        after = view[0][144:844:6, 475:1375:6]
-        moved = cv2.mean(cv2.absdiff(before, after))[1] >= 5
+        moved = region_moved(before_frame, view[0], (475, 144, 1375, 844), step=6, channel=1, threshold=5)
         if not moved:
             if reversed_once:
                 break

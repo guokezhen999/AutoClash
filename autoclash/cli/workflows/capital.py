@@ -4,17 +4,16 @@
 
 import argparse
 import logging
-from pathlib import Path
 import random
 
-import cv2
-
 from autoclash.cli._common import (
-    RESOLUTION_HELP,
+    CLI_ERRORS,
+    add_source_args,
     collect_image_paths,
     configure_logging,
     create_device,
     load_frame,
+    reject_image_execute,
 )
 from autoclash.vision.capital import (
     balloon, capital_army, capital_coins, capital_peak_entry, capital_state, districts,
@@ -63,16 +62,12 @@ def inspect_frame(frame):
 
 def main():
     parser = argparse.ArgumentParser(description='都城突袭，默认只读识别')
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument('-s', '--serial', help='ADB 设备序列号')
-    source.add_argument('--image', type=Path, help='离线识别截图或 PNG 目录')
-    parser.add_argument('--resolution', help=RESOLUTION_HELP)
+    add_source_args(parser)
     parser.add_argument('--donate-threshold', type=int, default=DEFAULT_DONATE_THRESHOLD,
                         help=f'每次都城进攻前，都城币超过该阈值则先捐献（默认 {DEFAULT_DONATE_THRESHOLD}，设为 0 关闭）')
     parser.add_argument('--execute', action='store_true', help='执行突袭，结算回到地图后有剩余次数则继续进攻')
     args = parser.parse_args()
-    if args.image and args.execute:
-        parser.error('--image 只能用于只读识别')
+    reject_image_execute(parser, args)
     if args.donate_threshold < 0:
         parser.error('--donate-threshold 不能为负数')
     donate_threshold = args.donate_threshold or None
@@ -87,7 +82,7 @@ def main():
                 print(raid_once(device, donate_threshold=donate_threshold))
             else:
                 print(inspect_frame(device.screenshot()))
-    except (ValueError, RuntimeError, OSError, cv2.error) as error:
+    except CLI_ERRORS as error:
         logging.error('%s', error)
         return 1
     return 0

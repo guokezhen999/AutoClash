@@ -5,9 +5,9 @@ from pathlib import Path
 
 import cv2
 
+from autoclash.vision._common import color_coverage, red_close_button
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.ocr import has_text, read_int, read_lines, read_text
-from autoclash.vision.sell_magic_item import _close_button
 from autoclash.vision.template import load_template, match_template
 
 TEMPLATE_DIR = Path(__file__).resolve().parents[2] / 'res/template/upgrade_wall'
@@ -94,8 +94,7 @@ def _selection(frame):
 
 
 def _confirmation(frame):
-    green = cv2.inRange(frame[600:628, 856:1090], (0, 140, 60), (110, 255, 200))
-    if cv2.countNonZero(green) < green.size * 0.75:
+    if color_coverage(frame[600:628, 856:1090], (0, 140, 60), (110, 255, 200)) < 0.75:
         return None
     text = read_text(frame[350:415, 454:1140])
     if '升级选中的城墙' not in text and not has_text(frame[245:319, 709:899], '升级城墙'):
@@ -111,7 +110,7 @@ def _confirmation(frame):
 def detect_upgrade_wall(frame, *, closing=False):
     if frame is None or frame.shape != (900, 1600, 3):
         return {'state': 'UNKNOWN'}
-    if _close_button(frame, 1573, 30) and has_text(frame[16:47, 1336:1433], '建筑和英雄'):
+    if red_close_button(frame, 1573, 30) and has_text(frame[16:47, 1336:1433], '建筑和英雄'):
         if closing:
             return {'state': 'BUILD', 'close': CLOSE}
         return _selection(frame) or _build(frame)

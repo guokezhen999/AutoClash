@@ -148,3 +148,17 @@ def claim_all(page, email, pending, progress, *, on_redeemed=None):
         if remaining:
             raise ValueError('原有奖励已经兑换，但刷新后还有待领取项，请重新预览。')
     return confirmed
+
+
+def claim_account_rewards(page, identifier, *, progress=None, preview=False, on_redeemed=None):
+    from autoclash.workflows.store_accounts import read_accounts
+
+    update = progress or (lambda _message: None)
+    update('正在查找账号')
+    account = select_account(read_accounts(page), identifier)
+    update(f"正在切换账号：{account['name']}")
+    sign_in(page, account)
+    update('正在核对商城邮箱和奖励')
+    pending = open_rewards(page, account['email'])
+    claimed = [] if preview else claim_all(page, account['email'], pending, update, on_redeemed=on_redeemed)
+    return {'account': account, 'pending': pending, 'claimed': claimed}

@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from autoclash.vision.clan_games_catalog import default_clan_games_tasks, normalize_clan_games_tasks
 from autoclash.vision.magic_item_catalog import normalize_buy_items, normalize_sell_items
+from autoclash.workflows.search_config import combo_condition_issue, weighted_condition_issue
 
 
 Count = Annotated[int, Field(ge=0, le=2**31 - 1)]
@@ -23,8 +24,9 @@ class WeightedCondition(StrictModel):
 
     @model_validator(mode='after')
     def check_complete(self):
-        if self.enabled and (self.dark_weight is None or self.threshold is None):
-            raise ValueError('启用条件 1 时请填写黑油系数 k 和总资源阈值')
+        issue = weighted_condition_issue(self.enabled, self.dark_weight, self.threshold)
+        if issue:
+            raise ValueError(issue)
         return self
 
 
@@ -35,8 +37,9 @@ class ComboCondition(StrictModel):
 
     @model_validator(mode='after')
     def check_complete(self):
-        if self.enabled and (self.gold_elixir_threshold is None or self.dark_elixir_threshold is None):
-            raise ValueError('启用条件 2 时请填写金+水阈值和黑油阈值')
+        issue = combo_condition_issue(self.enabled, self.gold_elixir_threshold, self.dark_elixir_threshold)
+        if issue:
+            raise ValueError(issue)
         return self
 
 

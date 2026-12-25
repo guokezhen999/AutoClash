@@ -2,6 +2,7 @@
 
 import cv2
 
+from autoclash.vision._common import color_coverage, crop_scaled, frame_scale
 from autoclash.vision.ocr import has_text
 
 
@@ -13,44 +14,28 @@ DISMISS_POINT = (800, 80)
 
 
 def _has_update_panel(frame, scale):
-    left, top, right, bottom = (round(value * scale) for value in PANEL_INTERIOR)
-    panel = frame[top:bottom, left:right]
+    panel = crop_scaled(frame, PANEL_INTERIOR, scale)
     if not panel.size:
         return False
     hsv = cv2.cvtColor(panel, cv2.COLOR_BGR2HSV)
-    cream = (hsv[:, :, 1] <= 30) & (hsv[:, :, 2] >= 200)
-    return float(cream.mean()) >= 0.70
+    return color_coverage(hsv, (0, 0, 200), (179, 30, 255)) >= 0.70
 
 
 def _has_update_button(frame, scale):
-    left, top, right, bottom = (round(value * scale) for value in UPDATE_BUTTON)
-    button = frame[top:bottom, left:right]
+    button = crop_scaled(frame, UPDATE_BUTTON, scale)
     if not button.size:
         return False
     hsv = cv2.cvtColor(button, cv2.COLOR_BGR2HSV)
-    green = (
-        (hsv[:, :, 0] >= 35)
-        & (hsv[:, :, 0] <= 75)
-        & (hsv[:, :, 1] >= 100)
-        & (hsv[:, :, 2] >= 110)
-    )
-    return float(green.mean()) >= 0.65
+    return color_coverage(hsv, (35, 100, 110), (75, 255, 255)) >= 0.65
 
 
 def detect_update_dialog(frame):
     """Return an outside-window (x, y) dismiss point when the update dialog is visible."""
-    if frame is None or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
+    scale = frame_scale(frame)
+    if scale is None or not _has_update_panel(frame, scale) or not _has_update_button(frame, scale):
         return None
-    height, width = frame.shape[:2]
-    if width * 9 != height * 16 or width < 960:
+    if not has_text(crop_scaled(frame, TITLE_REGION, scale), '可以更新', exact=False):
         return None
-    scale = width / 1600
-    if not _has_update_panel(frame, scale) or not _has_update_button(frame, scale):
-        return None
-    tx1, ty1, tx2, ty2 = (round(value * scale) for value in TITLE_REGION)
-    if not has_text(frame[ty1:ty2, tx1:tx2], '可以更新', exact=False):
-        return None
-    bx1, by1, bx2, by2 = (round(value * scale) for value in UPDATE_BUTTON)
-    if not has_text(frame[by1:by2, bx1:bx2], '更新'):
+    if not has_text(crop_scaled(frame, UPDATE_BUTTON, scale), '更新'):
         return None
     return round(DISMISS_POINT[0] * scale), round(DISMISS_POINT[1] * scale)

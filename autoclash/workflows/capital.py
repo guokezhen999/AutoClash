@@ -4,14 +4,19 @@ import logging
 import random
 import time
 
-import cv2
-
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.battle import UnitType
 from autoclash.vision.capital import (
     balloon, capital_army, capital_coins, capital_home, capital_peak_entry, capital_state,
     districts, next_raid_close_point, raid_chances, raid_points, return_home_button,
     treasury_button, treasury_close_point, treasury_contribute_ready, treasury_menu_item,
+)
+from autoclash.workflows._common import (
+    CLOSE_JITTER,
+    grayscale_view,
+    poll_state,
+    region_moved,
+    views_stable,
 )
 from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 from autoclash.workflows.reconnect import reconnect
@@ -26,7 +31,6 @@ SPELL_JITTER = (10, 10)
 DISTRICT_JITTER = (14, 10)
 BALLOON_JITTER = (12, 10)
 BUTTON_JITTER = (22, 12)
-CLOSE_JITTER = (8, 8)
 CORNER_JITTER = (18, 12)
 SWIPE_JITTER = (24, 12)
 SWIPE_DURATION_JITTER = 70
@@ -34,29 +38,32 @@ SWIPE_DURATION_JITTER = 70
 
 def _wait(device, expected, *, timeout=120):
     states = (expected,) if isinstance(expected, str) else expected
-    counters = {}
     last_state = None
     last_log = time.monotonic()
-    deadline = time.monotonic() + timeout
-    while True:
-        sleep_jitter(0.6, 0.15)
-        frame = device.screenshot()
-        state = capital_state(frame)
-        if state in states:
-            return frame
+
+    def on_miss(active_states, screen):
+        nonlocal last_state, last_log
+        state = screen['state']
         now = time.monotonic()
         if state != last_state or now - last_log >= 5.0:
-            logger.info('等待都城页面 %s，当前画面：%s', states, state)
+            logger.info('等待都城页面 %s，当前画面：%s', active_states, state)
             last_state = state
             last_log = now
-        if handle_interrupt(
-            device, frame, counters=counters,
-            raise_on_reconnect='HOME' not in states,
-        ) is not None:
-            deadline = time.monotonic() + timeout
-            continue
-        if now >= deadline:
-            raise ValueError(f'等待都城页面 {states} 超时，最后画面：{state}')
+
+    matched, frame, screen = poll_state(
+        device,
+        states,
+        lambda img, _active: {'state': capital_state(img)},
+        timeout=timeout,
+        interval=(0.6, 0.15),
+        on_miss=on_miss,
+        sleep_first=True,
+        interrupt_handler=handle_interrupt,
+        sleep_fn=sleep_jitter,
+    )
+    if matched:
+        return frame
+    raise ValueError(f'等待都城页面 {states} 超时，最后画面：{screen["state"]}')
 
 
 def _scroll(device, frame, down):
@@ -68,9 +75,7 @@ def _scroll(device, frame, down):
     )
     sleep_jitter(0.55, 0.12)
     current = _wait(device, 'RAID_MAP')
-    before = frame[150:688:6, 375:1219:6]
-    after = current[150:688:6, 375:1219:6]
-    moved = cv2.mean(cv2.absdiff(before, after))[1] > 10
+    moved = region_moved(frame, current, (375, 150, 1219, 688), step=6, channel=1, threshold=10, strict=True)
     return current, moved
 
 
@@ -152,11 +157,7 @@ def _recover_home(device, frame):
 
 
 def _prepare_home(device, frame, *, allow_reconnect=True):
-    def view(image):
-        field = cv2.cvtColor(image[156:656, 275:1325], cv2.COLOR_BGR2GRAY)
-        return cv2.resize(field, (336, 160), interpolation=cv2.INTER_AREA)
-
-    previous = view(frame)
+    previous = grayscale_view(frame, (275, 156, 1325, 656), (336, 160))
     for stage in ('缩至最小', '滑至底部'):
         for attempt in range(1, 6):
             logger.info('家乡视角：%s %d/5', stage, attempt)
@@ -177,8 +178,8 @@ def _prepare_home(device, frame, *, allow_reconnect=True):
                 frame = _wait(device, 'HOME')
             if balloon(frame)[1] is not None:
                 return frame
-            current = view(frame)
-            stable = (cv2.absdiff(previous, current) < 15).mean() >= 0.90
+            current = grayscale_view(frame, (275, 156, 1325, 656), (336, 160))
+            stable = views_stable(previous, current, pixel_diff=15, ratio=0.90)
             previous = current
             if stable:
                 break

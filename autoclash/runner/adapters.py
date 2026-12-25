@@ -1,5 +1,6 @@
 import logging
 import time
+from contextlib import contextmanager
 from functools import lru_cache
 
 from autoclash.device.jitter import sleep_jitter
@@ -19,6 +20,10 @@ from autoclash.workflows.reinforcement import donate_loop
 from autoclash.workflows.search_opponent import search_opponent
 from autoclash.workflows.sell_magic_item import sell_magic_item
 from autoclash.workflows.upgrade_wall import upgrade_walls
+
+
+RESOURCE_LABELS = (('gold', '金币'), ('elixir', '圣水'), ('dark_elixir', '黑油'))
+RESOURCE_LABEL_MAP = dict(RESOURCE_LABELS)
 
 
 @lru_cache(maxsize=1)
@@ -46,6 +51,50 @@ def _error_recorder(device, capture, *, account=None, task=None):
     return record
 
 
+@contextmanager
+def _workflow_logging(report):
+    logger = logging.getLogger('autoclash.workflows')
+    logger.setLevel(logging.INFO)
+    handler = WorkflowLog(report)
+    logger.addHandler(handler)
+    try:
+        yield
+    finally:
+        logger.removeHandler(handler)
+
+
+def _iter_rounds(loop_count, emit, label_suffix):
+    if loop_count is not None and loop_count < 1:
+        raise ValueError('循环次数必须为正整数或无限循环')
+    cycle = 0
+    multi_round = loop_count is None or loop_count > 1
+    while loop_count is None or cycle < loop_count:
+        cycle += 1
+        label = f'第 {cycle} 轮' if loop_count is None else f'第 {cycle}/{loop_count} 轮'
+        if multi_round:
+            emit('log', f'开始{label}{label_suffix}')
+        yield cycle
+        if multi_round:
+            emit('log', f'{label}{label_suffix}结束')
+
+
+def _recover_home_or_abort(device, task, *, account_name, ordinal, emit, capture):
+    recover_record = capture.screen_recorder(account=account_name, task=task or 'switch') if capture else None
+    if not recover_home(device, task, record=recover_record):
+        raise ValueError('无法安全恢复家乡，已终止该设备任务')
+    emit('log', '已确认回到家乡', ordinal=ordinal)
+
+
+def _resource_ratios(resources):
+    if resources is None:
+        return None
+    return tuple(
+        round((resources.get(key) or {}).get('ratio'))
+        if (resources.get(key) or {}).get('ratio') is not None else None
+        for key in RESOURCES
+    )
+
+
 def scan_accounts(device, report, capture=None):
     on_error = _error_recorder(device, capture, task='scan')
     screen_record = capture.screen_recorder(task='scan') if capture else None
@@ -56,19 +105,14 @@ def scan_accounts(device, report, capture=None):
         if 'page' in screen:
             report('log', f"第 {screen['page']} 页 · 识别到 {len(screen['accounts'])} 个账号")
 
-    logger = logging.getLogger('autoclash.workflows')
-    logger.setLevel(logging.INFO)
-    handler = WorkflowLog(report)
-    logger.addHandler(handler)
-    try:
-        result = detect_accounts(device, record=record, on_error=on_error)
-        if result['state'] not in ('DONE', 'PARTIAL'):
-            raise ValueError('未能检测账号')
-    except Exception as error:
-        on_error(error)
-        raise
-    finally:
-        logger.removeHandler(handler)
+    with _workflow_logging(report):
+        try:
+            result = detect_accounts(device, record=record, on_error=on_error)
+            if result['state'] not in ('DONE', 'PARTIAL'):
+                raise ValueError('未能检测账号')
+        except Exception as error:
+            on_error(error)
+            raise
     return result
 
 
@@ -89,9 +133,8 @@ def _read_home_snapshot(device, frame=None, *, attempts=3):
 def _format_resources(resources):
     if not resources:
         return ''
-    labels = (('gold', '金币'), ('elixir', '圣水'), ('dark_elixir', '黑油'))
     parts = []
-    for key, label in labels:
+    for key, label in RESOURCE_LABELS:
         entry = resources.get(key) or {}
         amount = entry.get('amount')
         ratio = entry.get('ratio')
@@ -137,6 +180,18 @@ def _home(device, settings, report, *, account_name=None, capture=None,
         if fresh is not None:
             report('log', f'当前资源：{_format_resources(fresh)}', {'resources': fresh})
 
+    def build_details(*, refresh=False, increment_attacks=False):
+        details = dict(progress)
+        if stats is not None:
+            if increment_attacks:
+                stats['home_attacks'] += 1
+            if refresh:
+                stats['resources'] = _read_home_snapshot(device)
+            details['home_attacks'] = stats['home_attacks']
+            if stats.get('resources') is not None:
+                details['resources'] = stats['resources']
+        return details
+
     if stats is not None and stats.get('resources') is None:
         refresh_resources()
 
@@ -158,7 +213,7 @@ def _home(device, settings, report, *, account_name=None, capture=None,
         if stats is not None and resources_exceed_ratio(stats.get('resources'), skip_storage_ratio):
             summary = _format_resources(stats['resources'])
             message = f'资源储量均 ≥ {skip_storage_ratio}%，跳过剩余家乡进攻（{summary}）'
-            return 'full', message, {**progress, 'resources': stats['resources'], 'home_attacks': stats['home_attacks']}
+            return 'full', message, build_details()
         if clan_games['enabled'] and clan_games['mode'] != 'abandon_only':
             maybe_run_clan_games()
         progress['skip_count'] = 0
@@ -172,34 +227,16 @@ def _home(device, settings, report, *, account_name=None, capture=None,
         if result['status'] == 'LIMIT':
             return 'limit', f'换人达到上限，已回营，本轮完成 {number - 1}/{total} 场', progress
         if result['status'] == 'RECONNECTED':
-            details = dict(progress)
-            if stats is not None:
-                fresh = _read_home_snapshot(device)
-                stats['resources'] = fresh
-                if fresh is not None:
-                    details['resources'] = fresh
-                details['home_attacks'] = stats['home_attacks']
+            details = build_details(refresh=True)
             report('log', f'家乡第 {number}/{total} 场中途掉线重连回营，跳过当前步骤', details)
             continue
         if result['status'] != 'DEPLOYED':
             raise ValueError(f"{result['phase']} · {result['status']} {result.get('reason', '')}")
         progress['completed_battles'] += 1
-        details = dict(progress)
-        if stats is not None:
-            stats['home_attacks'] += 1
-            details['home_attacks'] = stats['home_attacks']
-            fresh = _read_home_snapshot(device)
-            stats['resources'] = fresh
-            if fresh is not None:
-                details['resources'] = fresh
+        details = build_details(refresh=True, increment_attacks=True)
         res_text = f" · {_format_resources(details.get('resources'))}" if details.get('resources') else ''
         report('running', f"已回营 · 完成 {progress['completed_battles']}/{total} 场{res_text}", details)
-    final_details = dict(progress)
-    if stats is not None:
-        final_details['home_attacks'] = stats['home_attacks']
-        if stats.get('resources') is not None:
-            final_details['resources'] = stats['resources']
-    return 'done', f"完成 {progress['completed_battles']} 场家乡进攻", final_details
+    return 'done', f"完成 {progress['completed_battles']} 场家乡进攻", build_details()
 
 
 def _perform(device, task, account, report, capture=None, *, stats=None, on_error=None):
@@ -222,18 +259,14 @@ def _perform(device, task, account, report, capture=None, *, stats=None, on_erro
                            donate_threshold=account.get('capital_donate_threshold', DEFAULT_DONATE_THRESHOLD))
         if result['status'] == 'NO_CHANCES':
             return 'done', '无剩余突袭次数', result
-        if result['status'] == 'RECONNECTED':
-            raids = len(result['target_percents'])
-            if stats is not None:
-                stats['capital_attacks'] = max(stats['capital_attacks'], base_capital + raids)
-                result = dict(result, capital_attacks=stats['capital_attacks'])
-            return 'skipped', f'都城进攻中途掉线重连回营，已跳过（已完成 {raids} 次突袭）', result
-        if result['status'] != 'HOME':
+        if result['status'] not in ('RECONNECTED', 'HOME'):
             raise ValueError('都城未能正常回营')
         raids = len(result['target_percents'])
         if stats is not None:
             stats['capital_attacks'] = max(stats['capital_attacks'], base_capital + raids)
             result = dict(result, capital_attacks=stats['capital_attacks'])
+        if result['status'] == 'RECONNECTED':
+            return 'skipped', f'都城进攻中途掉线重连回营，已跳过（已完成 {raids} 次突袭）', result
         return 'done', f'已回营 · 突袭 {raids} 次', result
     record = capture.screen_recorder(account=name, task=task) if capture else None
     if task == 'sell':
@@ -291,19 +324,14 @@ def _account_outcome(outcomes):
 def _prepare_queue(device, queue, emit, capture, account_directory=None):
     on_error = _error_recorder(device, capture, task='account')
     detect_record = capture.screen_recorder(task='account') if capture else None
-    detect_logger = logging.getLogger('autoclash.workflows')
-    detect_logger.setLevel(logging.INFO)
-    detect_handler = WorkflowLog(lambda state, message: emit(state, message))
-    detect_logger.addHandler(detect_handler)
-    try:
-        emit('log', '正在识别当前登录账号')
-        current_name = detect_current_account(device, account_directory or queue, record=detect_record,
-                                              on_error=on_error)
-    except Exception as error:
-        on_error(error)
-        raise
-    finally:
-        detect_logger.removeHandler(detect_handler)
+    with _workflow_logging(lambda state, message: emit(state, message)):
+        try:
+            emit('log', '正在识别当前登录账号')
+            current_name = detect_current_account(device, account_directory or queue, record=detect_record,
+                                                  on_error=on_error)
+        except Exception as error:
+            on_error(error)
+            raise
     ordered, start_in_place = _order_queue(queue, current_name)
     if start_in_place:
         emit('log', f'当前已登录 {current_name}，从该账号开始执行')
@@ -328,52 +356,66 @@ def _enter_account(device, name, already_here, report, capture, on_error):
     return frame
 
 
+def _run_single_task_account(device, account, *, active_name, start_label, reconnect_fallback,
+                             emit, capture, body, details_fn=None):
+    name, ordinal = account['name'], account['ordinal']
+    already_here = active_name == name
+    task = None
+
+    def report(state, message, details=None):
+        emit(state, message, ordinal=ordinal, task=task, details=details)
+
+    report('running', f'当前已在 {name}，{start_label}' if already_here else f'切换至 {name}')
+    on_error = _error_recorder(device, capture, account=name, task='switch')
+
+    def begin_task(task_name):
+        nonlocal task, on_error
+        task = task_name
+        on_error = _error_recorder(device, capture, account=name, task=task)
+        record = capture.screen_recorder(account=name, task=task) if capture else None
+        return record, on_error
+
+    with _workflow_logging(report):
+        try:
+            home_frame = _enter_account(device, name, already_here, report, capture, on_error)
+            active_name = name
+            body(home_frame, report, begin_task)
+            return active_name, False
+        except ReconnectedToHome as error:
+            message = str(error)[:500] or reconnect_fallback
+            if task:
+                report('skipped', message, details_fn() if details_fn else None)
+            emit('skipped', message, ordinal=ordinal)
+            return None, True
+        except Exception as error:
+            message = str(error)[:500] or '执行异常'
+            on_error(message)
+            if task:
+                report('failed', message, details_fn() if details_fn else None)
+            emit('failed' if task else 'skipped', message, ordinal=ordinal)
+            _recover_home_or_abort(device, task, account_name=name, ordinal=ordinal, emit=emit, capture=capture)
+            return None, True
+
+
 def execute_cwl_medals(device, queue, emit, capture=None, *, account_directory=None):
     ordered, active_name = _prepare_queue(device, queue, emit, capture, account_directory)
     partial = False
     for account in ordered:
-        name, ordinal = account['name'], account['ordinal']
-        task = None
+        ordinal = account['ordinal']
 
-        def report(state, message, details=None):
-            emit(state, message, ordinal=ordinal, task=task, details=details)
-
-        report('running', f'当前已在 {name}，准备查看奖章' if active_name == name else f'切换至 {name}')
-        logger = logging.getLogger('autoclash.workflows')
-        handler = WorkflowLog(report)
-        logger.addHandler(handler)
-        on_error = _error_recorder(device, capture, account=name, task='switch')
-        try:
-            _enter_account(device, name, active_name == name, report, capture, on_error)
-            active_name = name
-            task = 'cwl_medals'
+        def body(_home_frame, report, begin_task):
+            record, on_error = begin_task('cwl_medals')
             report('running', '查看联赛奖章')
-            record = capture.screen_recorder(account=name, task=task) if capture else None
-            on_error = _error_recorder(device, capture, account=name, task=task)
             balance = check_cwl_medals(device, record=record, on_error=on_error)
             report('done', f'联赛奖章 {balance}/2500', {'cwl_medals': balance})
             emit('done', '已返回家乡', ordinal=ordinal)
-        except ReconnectedToHome as error:
-            partial = True
-            message = str(error)[:500] or '掉线重连已回到家乡，跳过当前步骤'
-            if task:
-                report('skipped', message)
-            else:
-                active_name = None
-            emit('skipped', message, ordinal=ordinal)
-        except Exception as error:
-            partial = True
-            active_name = None
-            message = str(error)[:500] or '执行异常'
-            on_error(message)
-            if task:
-                report('failed', message)
-            emit('failed' if task else 'skipped', message, ordinal=ordinal)
-            record = capture.screen_recorder(account=name, task=task or 'switch') if capture else None
-            if not recover_home(device, task, record=record):
-                raise ValueError('无法安全恢复家乡，已终止该设备任务')
-        finally:
-            logger.removeHandler(handler)
+
+        active_name, had_issue = _run_single_task_account(
+            device, account, active_name=active_name,
+            start_label='准备查看奖章', reconnect_fallback='掉线重连已回到家乡，跳过当前步骤',
+            emit=emit, capture=capture, body=body,
+        )
+        partial |= had_issue
     return 'partial' if partial else 'done'
 
 
@@ -386,25 +428,13 @@ def execute_donate(device, queue, emit, capture=None, *, account_directory=None,
         for account in queue
     }
     ordered, active_name = _prepare_queue(device, queue, emit, capture, account_directory)
-    resource_labels = {'gold': '金币', 'elixir': '圣水', 'dark_elixir': '黑油'}
-    cycle = 0
-    multi_round = loop_count is None or loop_count > 1
-    while loop_count is None or cycle < loop_count:
-        cycle += 1
-        if multi_round:
-            label = f'第 {cycle} 轮' if loop_count is None else f'第 {cycle}/{loop_count} 轮'
-            emit('log', f'开始{label}捐兵循环')
+    for _ in _iter_rounds(loop_count, emit, '捐兵循环'):
         for account in ordered:
             ordinal = account['ordinal']
             name = account['name']
             duration_minutes = account['duration_minutes']
             threshold = account.get('resource_threshold')
-            already_here = active_name == name
-            task = None
             stats = account_stats[ordinal]
-
-            def report(state, message, details=None):
-                emit(state, message, ordinal=ordinal, task=task, details=details)
 
             def merged_details(extra=None):
                 base = {
@@ -418,29 +448,14 @@ def execute_donate(device, queue, emit, capture=None, *, account_directory=None,
                     base.update(extra)
                 return base
 
-            report('running', f'当前已在 {name}，准备捐兵' if already_here else f'切换至 {name}')
-            logger = logging.getLogger('autoclash.workflows')
-            logger.setLevel(logging.INFO)
-            handler = WorkflowLog(report)
-            logger.addHandler(handler)
-            on_error = _error_recorder(device, capture, account=name, task='switch')
-            try:
-                home_frame = _enter_account(device, name, already_here, report, capture, on_error)
-                active_name = name
+            def body(home_frame, report, begin_task):
                 resources = _read_home_snapshot(device, home_frame)
                 stats['resources'] = resources
-                last_ratios = None
+                last_ratios = _resource_ratios(resources)
                 if resources is not None:
-                    last_ratios = tuple(
-                        round((resources.get(key) or {}).get('ratio'))
-                        if (resources.get(key) or {}).get('ratio') is not None else None
-                        for key in RESOURCES
-                    )
                     report('log', f'当前资源：{_format_resources(resources)}', merged_details())
 
-                task = 'donate'
-                on_error = _error_recorder(device, capture, account=name, task=task)
-                record = capture.screen_recorder(account=name, task=task) if capture else None
+                record, _ = begin_task('donate')
                 deadline = time.monotonic() + duration_minutes * 60
                 report('running', f'开始捐兵（计划 {duration_minutes} 分钟）', merged_details())
 
@@ -461,11 +476,7 @@ def execute_donate(device, queue, emit, capture=None, *, account_directory=None,
                 def on_resources(fresh):
                     nonlocal last_ratios
                     stats['resources'] = fresh
-                    ratios = tuple(
-                        round((fresh.get(key) or {}).get('ratio'))
-                        if (fresh.get(key) or {}).get('ratio') is not None else None
-                        for key in RESOURCES
-                    )
+                    ratios = _resource_ratios(fresh)
                     if ratios != last_ratios:
                         last_ratios = ratios
                         report('log', f'当前资源：{_format_resources(fresh)}', merged_details())
@@ -480,7 +491,7 @@ def execute_donate(device, queue, emit, capture=None, *, account_directory=None,
                     )
 
                 def on_need_farm(low_keys, _res):
-                    low_text = '、'.join(resource_labels.get(key, key) for key in low_keys)
+                    low_text = '、'.join(RESOURCE_LABEL_MAP.get(key, key) for key in low_keys)
                     report('running', f'{low_text}低于阈值 {threshold}%，开始家乡进攻补充资源', merged_details())
 
                     def farm_report(state, msg, details=None):
@@ -505,30 +516,13 @@ def execute_donate(device, queue, emit, capture=None, *, account_directory=None,
                 summary = f"运行满 {duration_minutes} 分钟 · 捐兵 {stats['donations']} 次 · 补资源进攻 {stats['home_attacks']} 次"
                 report('done', summary, merged_details())
                 emit('done', summary, ordinal=ordinal)
-            except ReconnectedToHome as error:
-                partial = True
-                active_name = None
-                message = str(error)[:500] or '掉线重连已回到家乡，跳过当前账号'
-                if task:
-                    report('skipped', message, merged_details())
-                emit('skipped', message, ordinal=ordinal)
-            except Exception as error:
-                partial = True
-                active_name = None
-                message = str(error)[:500] or '执行异常'
-                on_error(message)
-                if task:
-                    report('failed', message, merged_details())
-                emit('failed' if task else 'skipped', message, ordinal=ordinal)
-                recover_record = capture.screen_recorder(account=name, task=task or 'switch') if capture else None
-                if not recover_home(device, task, record=recover_record):
-                    raise ValueError('无法安全恢复家乡，已终止该设备任务')
-                emit('log', '已确认回到家乡', ordinal=ordinal)
-            finally:
-                logger.removeHandler(handler)
-        if multi_round:
-            label = f'第 {cycle} 轮' if loop_count is None else f'第 {cycle}/{loop_count} 轮'
-            emit('log', f'{label}捐兵循环结束')
+
+            active_name, had_issue = _run_single_task_account(
+                device, account, active_name=active_name,
+                start_label='准备捐兵', reconnect_fallback='掉线重连已回到家乡，跳过当前账号',
+                emit=emit, capture=capture, body=body, details_fn=merged_details,
+            )
+            partial |= had_issue
     return 'partial' if partial else 'done'
 
 
@@ -541,13 +535,7 @@ def execute(device, queue, emit, capture=None, *, loop_count=1):
         for account in queue
     }
     ordered, active_name = _prepare_queue(device, queue, emit, capture)
-    cycle = 0
-    multi_round = loop_count is None or loop_count > 1
-    while loop_count is None or cycle < loop_count:
-        cycle += 1
-        if multi_round:
-            label = f'第 {cycle} 轮' if loop_count is None else f'第 {cycle}/{loop_count} 轮'
-            emit('log', f'开始{label}循环')
+    for _ in _iter_rounds(loop_count, emit, '循环'):
         for account in ordered:
             ordinal = account['ordinal']
             name = account['name']
@@ -558,11 +546,7 @@ def execute(device, queue, emit, capture=None, *, loop_count=1):
                 emit(state, message, ordinal=ordinal, task=task, details=details)
 
             report('running', f'当前已在 {name}，准备执行' if already_here else f'切换至 {name}')
-            logger = logging.getLogger('autoclash.workflows')
-            logger.setLevel(logging.INFO)
-            handler = WorkflowLog(report)
-            logger.addHandler(handler)
-            try:
+            with _workflow_logging(report):
                 on_error = _error_recorder(device, capture, account=name, task='switch')
                 try:
                     home_frame = _enter_account(device, name, already_here, report, capture, on_error)
@@ -584,10 +568,8 @@ def execute(device, queue, emit, capture=None, *, loop_count=1):
                     on_error(message)
                     partial = True
                     emit('skipped', f'跳过该账号：{message}', ordinal=ordinal)
-                    recover_record = capture.screen_recorder(account=name, task='switch') if capture else None
-                    if not recover_home(device, None, record=recover_record):
-                        raise ValueError('无法安全恢复家乡，已终止该设备任务')
-                    emit('log', '已确认回到家乡', ordinal=ordinal)
+                    _recover_home_or_abort(device, None, account_name=name, ordinal=ordinal,
+                                           emit=emit, capture=capture)
                     continue
 
                 outcomes = []
@@ -610,17 +592,10 @@ def execute(device, queue, emit, capture=None, *, loop_count=1):
                     outcomes.append((current_task, state, message))
                     task = None
                     if state not in ('done', 'limit', 'full', 'skipped'):
-                        recover_record = capture.screen_recorder(account=name, task=current_task) if capture else None
-                        if not recover_home(device, current_task, record=recover_record):
-                            raise ValueError('无法安全恢复家乡，已终止该设备任务')
-                        emit('log', '已确认回到家乡', ordinal=ordinal)
+                        _recover_home_or_abort(device, current_task, account_name=name, ordinal=ordinal,
+                                               emit=emit, capture=capture)
 
                 account_state, account_message = _account_outcome(outcomes)
                 partial |= account_state != 'done'
                 emit(account_state, account_message, ordinal=ordinal)
-            finally:
-                logger.removeHandler(handler)
-        if multi_round:
-            label = f'第 {cycle} 轮' if loop_count is None else f'第 {cycle}/{loop_count} 轮'
-            emit('log', f'{label}循环结束')
     return 'partial' if partial else 'done'

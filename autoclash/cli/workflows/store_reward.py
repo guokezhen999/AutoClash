@@ -8,8 +8,8 @@ import sys
 
 from playwright.sync_api import Error
 
-from autoclash.cli.workflows.store_accounts import extension_token, read_accounts, store_window
-from autoclash.workflows.store_reward import claim_all, open_rewards, select_account, sign_in
+from autoclash.workflows.store_accounts import extension_token, store_window
+from autoclash.workflows.store_reward import claim_account_rewards
 
 
 def run(args):
@@ -17,18 +17,16 @@ def run(args):
         if not args.json:
             print(message, file=sys.stderr, flush=True)
 
-    with store_window(extension_token(args.manual)) as page:
+    with store_window(extension_token(args.manual, prompt=True)) as page:
         page.set_default_timeout(10000)
-        progress('正在读取 Supercell ID 账号列表…')
-        account = select_account(read_accounts(page), args.account)
-        progress(f"已找到 {account['name']}，正在切换并核对商城邮箱…")
-        sign_in(page, account)
-        pending = open_rewards(page, account['email'])
-        progress(f"邮箱核对成功，奖励之路有 {len(pending)} 项待领取。")
-        claimed = [] if args.preview else claim_all(page, account['email'], pending, progress)
-        return {'account': account['name'], 'state': 'PREVIEW' if args.preview else
-                ('CLAIMED' if claimed else 'NOTHING_TO_CLAIM'),
-                'claimed': claimed, 'pending': pending if args.preview else []}
+        outcome = claim_account_rewards(page, args.account, progress=progress, preview=args.preview)
+        account, pending, claimed = outcome['account'], outcome['pending'], outcome['claimed']
+        return {
+            'account': account['name'],
+            'state': 'PREVIEW' if args.preview else ('CLAIMED' if claimed else 'NOTHING_TO_CLAIM'),
+            'claimed': claimed,
+            'pending': pending if args.preview else [],
+        }
 
 
 def main():

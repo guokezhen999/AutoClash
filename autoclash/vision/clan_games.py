@@ -5,10 +5,10 @@ import re
 import cv2
 import numpy as np
 
+from autoclash.vision._common import hsv_red_mask, red_close_button
 from autoclash.vision.clan_games_catalog import load_clan_games_catalog
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.ocr import find_text, has_text, read_int, read_text
-from autoclash.vision.sell_magic_item import _close_button
 from autoclash.vision.template import load_template, match_template
 
 
@@ -99,9 +99,7 @@ def _find_action_button(frame, kind: str) -> tuple[int, int] | None:
         mask = cv2.inRange(hsv, (35, 130, 140), (75, 255, 255))
         expected = '开始'
     else:
-        r1 = cv2.inRange(hsv, (0, 150, 150), (10, 255, 255))
-        r2 = cv2.inRange(hsv, (170, 150, 150), (180, 255, 255))
-        mask = cv2.bitwise_or(r1, r2)
+        mask = hsv_red_mask(hsv, min_sat=150, min_val=150)
         expected = '放弃'
     count, _, stats, centroids = cv2.connectedComponentsWithStats(mask)
     candidates = []
@@ -136,16 +134,37 @@ def _is_challenge_tab_active(frame) -> bool:
     return bool(patch.size and float(patch.mean()) >= 190.0)
 
 
-def _has_green_pills(frame) -> bool:
+def detect_pill_boxes(frame, *, require_icon_room=False) -> list[tuple[int, int, int, int]]:
+    """Locate green point pills on the Clan Games challenge board (1600×900)."""
     x1, y1, x2, y2 = BOARD_ROI
-    hsv = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    roi = frame[y1:y2, x1:x2]
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
     green = cv2.inRange(hsv, (40, 140, 140), (80, 255, 255))
     count, _, stats, _ = cv2.connectedComponentsWithStats(green)
+    pills = []
     for idx in range(1, count):
-        _, _, width, height, area = stats[idx]
-        if 120 <= width <= 175 and 25 <= height <= 55 and area > 2000:
-            return True
-    return False
+        left, top, width, height, area = stats[idx]
+        if not (120 <= width <= 175 and 25 <= height <= 55 and area > 2000):
+            continue
+        px1 = x1 + int(left)
+        py1 = y1 + int(top)
+        if require_icon_room and py1 - 156 < 140:
+            continue
+        pills.append((px1, py1, px1 + int(width), py1 + int(height)))
+    pills.sort(key=lambda box: (box[1] // 80, box[0]))
+    return pills
+
+
+def pill_icon_roi(pill: tuple[int, int, int, int]) -> tuple[int, int, int, int] | None:
+    px1, py1, px2, _ = pill
+    icon_top = py1 - 156
+    if icon_top < 140:
+        return None
+    return (px1 + 2, icon_top, px2 - 2, py1 - 6)
+
+
+def _has_green_pills(frame) -> bool:
+    return bool(detect_pill_boxes(frame))
 
 
 def _find_active_card(frame, cards=None) -> tuple[int, int] | None:
@@ -177,12 +196,6 @@ def _detect_cards(frame, *, target_tasks=None, include_points=True, catalog=None
     specs = load_clan_games_catalog() if catalog is None else catalog
     target_set = set(specs) if target_tasks is None else set(target_tasks)
 
-    x1, y1, x2, y2 = BOARD_ROI
-    roi = frame[y1:y2, x1:x2]
-    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
-    green = cv2.inRange(hsv, (40, 140, 140), (80, 255, 255))
-    count, _, stats, _ = cv2.connectedComponentsWithStats(green)
-
     templates = []
     for spec in specs.values():
         for icon_path in (spec.icon_paths or (spec.icon_path,)):
@@ -192,18 +205,11 @@ def _detect_cards(frame, *, target_tasks=None, include_points=True, catalog=None
                 continue
 
     cards = []
-    for idx in range(1, count):
-        left, top, width, height, area = stats[idx]
-        if not (120 <= width <= 175 and 25 <= height <= 55 and area > 2000):
+    for pill in detect_pill_boxes(frame, require_icon_room=True):
+        px1, py1, px2, py2 = pill
+        icon_roi = pill_icon_roi(pill)
+        if icon_roi is None:
             continue
-        px1 = x1 + int(left)
-        py1 = y1 + int(top)
-        px2 = px1 + int(width)
-        py2 = py1 + int(height)
-        icon_top = py1 - 156
-        if icon_top < 140:
-            continue
-        icon_roi = (px1 + 2, icon_top, px2 - 2, py1 - 6)
         best_spec = None
         best_score = 0.0
         for spec, tpl in templates:
@@ -241,7 +247,7 @@ def detect_clan_games(frame, *, target_tasks=None, include_cards=True, include_p
     if confirm is not None:
         return confirm
 
-    close = _close_button(frame, *CLOSE_POS)
+    close = red_close_button(frame, *CLOSE_POS)
     if close and has_text(frame[40:150, 180:430], '部落竞赛', exact=False):
         score, max_score = read_clan_games_score(frame) if include_score else (None, None)
         base = {'close': close, 'score': score, 'max_score': max_score}

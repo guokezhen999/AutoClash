@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from autoclash.vision.ocr import read_int, read_text
-from autoclash.vision.template import load_template, match_template
+from autoclash.vision.template import is_faded, load_template, match_template
 
 
 ARMY_DIR = Path(__file__).resolve().parents[2] / 'res' / 'template' / 'army'
@@ -127,6 +127,12 @@ def battle_cards(frame, templates):
             continue
         cards[name] = card
     return dict(sorted(cards.items(), key=lambda item: item[1].center[0]))
+
+
+def card_faded(frame, card):
+    center, row = card.center
+    portrait = frame[row - 13:row + 19, center - 19:center + 19]
+    return bool(portrait.size and is_faded(portrait))
 
 
 def unit_deployed(frame, card):

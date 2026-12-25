@@ -9,6 +9,7 @@ import numpy as np
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.home import read_home_resources, resources_below_ratio
 from autoclash.vision.reinforcement import detect_reinforcement, donation_buttons
+from autoclash.workflows._common import CLOSE_JITTER, grayscale_view
 from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 
 
@@ -21,7 +22,7 @@ UNFILLABLE_Y_TOLERANCE = 18
 
 
 def _tap_and_wait(device, point, expected, record):
-    device.tap(*point, jitter=(8, 8))
+    device.tap(*point, jitter=CLOSE_JITTER)
     for _ in range(5):
         sleep_jitter(0.23, 0.05)
         frame = device.screenshot()
@@ -45,11 +46,9 @@ def _poll_reinforcement(device, *, attempts=5):
 
 
 def _chat_list_signature(frame):
-    crop = frame[80:790, 0:590]
-    if not crop.size:
+    if frame is None or frame[80:790, 0:590].size == 0:
         return None
-    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-    return cv2.resize(gray, (96, 128), interpolation=cv2.INTER_AREA)
+    return grayscale_view(frame, (0, 80, 590, 790), (96, 128))
 
 
 def _chat_list_changed(before, after):
@@ -144,18 +143,27 @@ def handle_reinforcements(device, frame, *, donate=False, request=True, record=N
         return 'SKIPPED'
     interrupt_counters = {}
     result = 'UNAVAILABLE'
+
+    def retry_if_interrupted(screen_obj, current_frame, attempt_idx):
+        if (
+            screen_obj['state'] == 'UNKNOWN'
+            and attempt_idx < MAX_INTERRUPT_RETRIES
+            and handle_interrupt(
+                device, current_frame, record=record, counters=interrupt_counters,
+                raise_on_reconnect=True,
+            ) is not None
+        ):
+            _, refreshed = _poll_reinforcement(device)
+            return refreshed
+        return None
+
     try:
         for attempt in range(MAX_INTERRUPT_RETRIES + 1):
             screen = detect_reinforcement(frame)
             if screen['state'] == 'UNKNOWN':
-                if (
-                    attempt < MAX_INTERRUPT_RETRIES
-                    and handle_interrupt(
-                        device, frame, record=record, counters=interrupt_counters,
-                        raise_on_reconnect=True,
-                    ) is not None
-                ):
-                    _, frame = _poll_reinforcement(device)
+                refreshed = retry_if_interrupted(screen, frame, attempt)
+                if refreshed is not None:
+                    frame = refreshed
                     continue
                 if record:
                     record(screen, frame)
@@ -171,29 +179,17 @@ def handle_reinforcements(device, frame, *, donate=False, request=True, record=N
                 if screen['state'] == 'HOME':
                     logger.info('部落聊天未打开，跳过增援流程')
                     return 'UNAVAILABLE'
-                if (
-                    screen['state'] == 'UNKNOWN'
-                    and attempt < MAX_INTERRUPT_RETRIES
-                    and handle_interrupt(
-                        device, frame, record=record, counters=interrupt_counters,
-                        raise_on_reconnect=True,
-                    ) is not None
-                ):
-                    _, frame = _poll_reinforcement(device)
+                refreshed = retry_if_interrupted(screen, frame, attempt)
+                if refreshed is not None:
+                    frame = refreshed
                     continue
 
             if donate and screen['state'] in CHAT_STATES:
                 screen, frame, _ = _donate(device, screen, frame, record)
                 donate = False
-                if (
-                    screen['state'] == 'UNKNOWN'
-                    and attempt < MAX_INTERRUPT_RETRIES
-                    and handle_interrupt(
-                        device, frame, record=record, counters=interrupt_counters,
-                        raise_on_reconnect=True,
-                    ) is not None
-                ):
-                    _, frame = _poll_reinforcement(device)
+                refreshed = retry_if_interrupted(screen, frame, attempt)
+                if refreshed is not None:
+                    frame = refreshed
                     continue
             if not request:
                 result = 'DONATION_CHECKED'
@@ -204,15 +200,9 @@ def handle_reinforcements(device, frame, *, donate=False, request=True, record=N
                 screen, frame = _tap_and_wait(
                     device, screen['target'], ('REQUEST_DIALOG', 'COOLDOWN', 'CASTLE_DISABLED'), record,
                 )
-                if (
-                    screen['state'] == 'UNKNOWN'
-                    and attempt < MAX_INTERRUPT_RETRIES
-                    and handle_interrupt(
-                        device, frame, record=record, counters=interrupt_counters,
-                        raise_on_reconnect=True,
-                    ) is not None
-                ):
-                    _, frame = _poll_reinforcement(device)
+                refreshed = retry_if_interrupted(screen, frame, attempt)
+                if refreshed is not None:
+                    frame = refreshed
                     continue
 
             if screen['state'] == 'CASTLE_DISABLED':

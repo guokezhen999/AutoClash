@@ -30,8 +30,7 @@ def main():
     capture = None
     if job.get('capture_path'):
         capture = CaptureRecorder(job['capture_path'], errors_only=job.get('errors_only', False))
-    device = AdbDevice(serial, raw_screenshots=serial.startswith('127.0.0.1:'),
-                       resolution=resolution, logical_size=BASE_SIZE)
+    device = AdbDevice(serial, resolution=resolution, logical_size=BASE_SIZE)
     if job['kind'] == 'scan':
         scan = scan_accounts(device, _report, capture=capture)
         message = f"识别到 {len(scan['accounts'])} 个账号，已返回家乡"

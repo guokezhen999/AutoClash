@@ -100,7 +100,7 @@ def detect_device_resolution(serial):
         if pair:
             width, height = max(pair), min(pair)
             return validate_resolution(width, height)
-    device = AdbDevice(serial, raw_screenshots=serial.startswith('127.0.0.1:'))
+    device = AdbDevice(serial)
     frame = device.screenshot()
     height, width = frame.shape[:2]
     return validate_resolution(width, height)

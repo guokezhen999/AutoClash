@@ -4,6 +4,7 @@ from pathlib import Path
 
 import cv2
 
+from autoclash.vision._common import color_coverage
 from autoclash.vision.home import detect_home
 from autoclash.vision.ocr import has_text
 from autoclash.vision.rating import detect_rating_dialog
@@ -20,14 +21,10 @@ SLOT_X_RANGES = ((656, 718), (725, 786), (798, 859), (867, 928))
 MATCH_THRESHOLD = 0.72
 
 
-def _coverage(crop, lower, upper):
-    return cv2.countNonZero(cv2.inRange(crop, lower, upper)) / (crop.shape[0] * crop.shape[1])
-
-
 def _find_continue_button(frame):
     green = (0, 155, 60), (130, 255, 230)
     for x, y in CONTINUE_BUTTONS:
-        if _coverage(frame[y - 32:y + 33, x - 107:x + 107], *green) < 0.55:
+        if color_coverage(frame[y - 32:y + 33, x - 107:x + 107], *green) < 0.55:
             continue
         if has_text(frame[y - 16:y + 17, x - 32:x + 31], '继续'):
             return x, y
@@ -36,7 +33,7 @@ def _find_continue_button(frame):
 
 def _is_star_bonus_claim(frame):
     hsv = cv2.cvtColor(frame[664:753, 678:922], cv2.COLOR_BGR2HSV)
-    if _coverage(hsv, (35, 100, 110), (75, 255, 255)) < 0.55:
+    if color_coverage(hsv, (35, 100, 110), (75, 255, 255)) < 0.55:
         return False
     if not has_text(frame[685:735, 760:890], '领取'):
         return False

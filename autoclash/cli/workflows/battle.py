@@ -6,9 +6,14 @@ import argparse
 import logging
 from pathlib import Path
 
-import cv2
-
-from autoclash.cli._common import RESOLUTION_HELP, configure_logging, create_device, load_frame
+from autoclash.cli._common import (
+    CLI_ERRORS,
+    add_source_args,
+    configure_logging,
+    create_device,
+    load_frame,
+    reject_image_execute,
+)
 from autoclash.vision.battle import ARMY_DIR, battle_cards, card_count, load_templates
 from autoclash.vision.battle_end import event_currency, exit_control, reward_layout
 from autoclash.vision.opponent import inspect_opponent
@@ -17,17 +22,13 @@ from autoclash.workflows.battle import BattleDisconnected, BattleReturnedHome, d
 
 def main():
     parser = argparse.ArgumentParser(description='在对手预览或战斗页面执行同侧下兵，默认只读识别')
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument('-s', '--serial', help='ADB 设备序列号')
-    source.add_argument('--image', type=Path, help='离线识别战斗截图，不连接设备')
+    add_source_args(parser, image_help='离线识别战斗截图，不连接设备')
     parser.add_argument('--templates', type=Path, default=ARMY_DIR, help='兵种/法术/英雄模板目录')
-    parser.add_argument('--resolution', help=RESOLUTION_HELP)
     parser.add_argument('--event-rewards', action='store_true', help='选择限时活动货币，优先符石')
     parser.add_argument('--restart-after-deploy', action='store_true', help='下完兵、法术和英雄技能后重启游戏回营')
     parser.add_argument('--execute', action='store_true', help='实际缩放、滑动和下兵，默认只识别')
     args = parser.parse_args()
-    if args.image and args.execute:
-        parser.error('--image 只能用于只读识别')
+    reject_image_execute(parser, args)
     configure_logging()
     try:
         templates = load_templates(args.templates)
@@ -60,7 +61,7 @@ def main():
             event_rewards=args.event_rewards,
             restart_after_deploy=args.restart_after_deploy,
         )
-    except (BattleDisconnected, BattleReturnedHome, ValueError, RuntimeError, OSError, cv2.error) as error:
+    except (BattleDisconnected, BattleReturnedHome, *CLI_ERRORS) as error:
         logging.error('%s', error)
         return 1
     return 0

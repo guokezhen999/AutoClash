@@ -1,25 +1,9 @@
 """Detect the Google Play rating prompt and locate its '不再提示' button."""
 
-import numpy as np
-
-from autoclash.vision.ocr import read_lines
+from autoclash.vision._common import crop_scaled, frame_scale, has_dark_dialog, read_dialog_lines
 
 
 DIALOG_REGION = (600, 540, 1960, 900)
-DIALOG_INTERIOR = (625, 555, 1935, 885)
-
-
-def _has_dark_dialog(frame, scale):
-    left, top, right, bottom = (round(value * scale) for value in DIALOG_INTERIOR)
-    interior = frame[top:bottom, left:right]
-    if not interior.size:
-        return False
-    neutral = np.ptp(interior, axis=2) <= 12
-    dark_bg = neutral & np.all((interior >= 15) & (interior <= 65), axis=2)
-    if float(dark_bg.mean()) < 0.65:
-        return False
-    bright_text = np.all(interior >= 175, axis=2)
-    return float(bright_text.mean()) >= 0.008
 
 
 def _target_center(box, target):
@@ -39,19 +23,11 @@ def _target_center(box, target):
 
 def detect_rating_dialog(frame):
     """Return the (x, y) center of '不再提示' when the rating prompt is visible."""
-    if frame is None or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
+    scale = frame_scale(frame, base_width=2560)
+    if scale is None or not has_dark_dialog(frame, scale):
         return None
-    height, width = frame.shape[:2]
-    if width * 9 != height * 16 or width < 960:
-        return None
-    scale = width / 2560
-    if not _has_dark_dialog(frame, scale):
-        return None
-    left, top, right, bottom = (round(value * scale) for value in DIALOG_REGION)
-    region = frame[top:bottom, left:right]
-    lines = read_lines(region, mode='inverted', lang='chi_sim+eng', min_height=None)
-    if not lines:
-        lines = read_lines(region, mode='raw', lang='chi_sim+eng', min_height=None)
+    left, top = round(DIALOG_REGION[0] * scale), round(DIALOG_REGION[1] * scale)
+    lines = read_dialog_lines(crop_scaled(frame, DIALOG_REGION, scale), lang='chi_sim+eng')
 
     prompt_bottom = None
     for box in lines:

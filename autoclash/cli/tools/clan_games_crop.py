@@ -13,7 +13,7 @@ import sys
 import cv2
 
 from autoclash.cli._common import dump_json
-from autoclash.vision.clan_games import BOARD_ROI
+from autoclash.vision.clan_games import detect_pill_boxes, pill_icon_roi
 from autoclash.vision.clan_games_catalog import CLAN_GAMES_DIR, DEFAULT_THRESHOLD
 
 
@@ -90,28 +90,9 @@ def _split_id_label(text: str, *, explicit_id: str | None = None) -> tuple[str |
     return None, cleaned
 
 
-def _detect_pill_boxes(frame) -> list[tuple[int, int, int, int]]:
-    x1, y1, x2, y2 = BOARD_ROI
-    roi = frame[y1:y2, x1:x2]
-    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
-    green = cv2.inRange(hsv, (40, 140, 140), (80, 255, 255))
-    count, _, stats, _ = cv2.connectedComponentsWithStats(green)
-    pills = []
-    for idx in range(1, count):
-        left, top, width, height, area = stats[idx]
-        if 120 <= width <= 175 and 25 <= height <= 55 and area > 2000:
-            px1 = x1 + int(left)
-            py1 = y1 + int(top)
-            if py1 - 156 < 140:
-                continue
-            pills.append((px1, py1, px1 + int(width), py1 + int(height)))
-    pills.sort(key=lambda box: (box[1] // 80, box[0]))
-    return pills
-
-
 def detect_board_layout(frame) -> tuple[str, dict[tuple[int, int], tuple[int, int, int, int]]]:
     """Detect whether the screenshot is in 'top' or 'bottom' layout and locate each (row, col) icon_roi."""
-    pills = _detect_pill_boxes(frame)
+    pills = detect_pill_boxes(frame, require_icon_room=True)
     if not pills:
         raise ValueError('未在截图中检测到部落竞赛任务卡片，请确认截图为 1600×900 的竞赛面板')
 
@@ -126,16 +107,17 @@ def detect_board_layout(frame) -> tuple[str, dict[tuple[int, int], tuple[int, in
         if not row_centers or abs(py - row_centers[-1]) > 80:
             row_centers.append(py)
     if len(row_centers) == 2:
-        for px1, py1, px2, _ in pills:
+        for pill in pills:
+            px1, py1, px2, _ = pill
             row = 1 if abs(py1 - row_centers[0]) <= abs(py1 - row_centers[1]) else 2
             cx = (px1 + px2) // 2
             col = min(
                 range(1, 5),
                 key=lambda c: abs(cx - (COLUMN_X_RANGES[c - 1][0] + COLUMN_X_RANGES[c - 1][1]) // 2),
             )
-            icon_top = py1 - 156
-            if icon_top >= 140:
-                rois[(row, col)] = (px1 + 2, icon_top, px2 - 2, py1 - 6)
+            icon_roi = pill_icon_roi(pill)
+            if icon_roi is not None:
+                rois[(row, col)] = icon_roi
     return layout, rois
 
 

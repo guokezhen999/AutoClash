@@ -4,6 +4,7 @@ from pathlib import Path
 
 import cv2
 
+from autoclash.vision._common import red_close_button
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.magic_item_catalog import SELL_ITEMS, match_item_text
 from autoclash.vision.ocr import has_text, read_int, read_text
@@ -110,13 +111,6 @@ def _detail_item(frame):
     return match_item_text(title, SELL_ITEMS, exact=True)
 
 
-def _close_button(frame, col, row):
-    close = frame[row - 21:row + 20, col - 21:col + 20]
-    red = cv2.countNonZero(cv2.inRange(close, (0, 0, 185), (155, 155, 255)))
-    white = cv2.countNonZero(cv2.inRange(close, (210,) * 3, (255,) * 3))
-    return (col, row) if red > 330 and white > 115 else None
-
-
 def detect_sell_magic_item(frame, *, states=('HOME', 'CONFIRM', 'DETAIL', 'INVENTORY'), include_counts=True, items=None):
     if frame is None or frame.shape != (900, 1600, 3):
         return {'state': 'UNKNOWN'}
@@ -132,8 +126,8 @@ def detect_sell_magic_item(frame, *, states=('HOME', 'CONFIRM', 'DETAIL', 'INVEN
     if 'DETAIL' in states and has_text(frame[713:763, 478:556], '出售'):
         item = _detail_item(frame)
         return {'state': 'DETAIL', 'item': item, 'target': (517, 738) if item else None,
-                'close': _close_button(frame, 1236, 105)}
+                'close': red_close_button(frame, 1236, 105)}
     if 'INVENTORY' in states and has_text(frame[103:138, 525:631], '魔法物品'):
         return {'state': 'INVENTORY', 'items': _inventory(frame, include_counts, items=items),
-                'close': _close_button(frame, 1513, 111)}
+                'close': red_close_button(frame, 1513, 111)}
     return {'state': 'UNKNOWN'}

@@ -9,11 +9,8 @@ from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.reinforcement import detect_reinforcement
 from autoclash.vision.sell_magic_item import detect_sell_magic_item
-from autoclash.workflows.interrupt import handle_interrupt
+from autoclash.workflows.interrupt import CLOSE_JITTER, handle_interrupt
 from autoclash.workflows.reconnect import reconnect
-
-
-CLOSE_JITTER = (8, 8)
 
 
 def wait_home(device, timeout=45, *, record=None):

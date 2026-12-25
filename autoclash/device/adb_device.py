@@ -102,19 +102,21 @@ def _duration(milliseconds):
 class AdbDevice:
     """坐标以当前 Android 截图（或启用的 logical_size）的左上角为原点，单位为像素。"""
 
-    def __init__(self, serial=None, *, raw_screenshots=False, required_size=None,
+    def __init__(self, serial=None, *, raw_screenshots=None, required_size=None,
                  resolution=None, logical_size=None):
         self._required_size = parse_resolution(required_size) if required_size is not None else None
         self._resolution = parse_resolution(resolution) if resolution is not None else None
         self._logical_size = parse_resolution(logical_size) if logical_size is not None else None
         if self._resolution is not None and self._logical_size is None:
             self._logical_size = BASE_SIZE
-        self._raw_screenshots = raw_screenshots
         self.serial = serial or os.getenv('ANDROID_SERIAL')
         if not self.serial:
             self.serial = _run('adb', 'get-serialno').decode().strip()
             if not self.serial or self.serial == 'unknown':
                 raise RuntimeError('请通过 -s 或 ANDROID_SERIAL 指定已连接的 ADB 设备')
+        self._raw_screenshots = (
+            self.serial.startswith('127.0.0.1:') if raw_screenshots is None else bool(raw_screenshots)
+        )
         self._physical_size = self._resolution
         self._size = self._logical_size or self._physical_size
         self._remote = None

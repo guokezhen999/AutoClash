@@ -2,10 +2,9 @@
 
 import logging
 
-import cv2
-
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.upgrade_wall import detect_upgrade_wall
+from autoclash.workflows._common import region_moved
 from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 
 
@@ -43,11 +42,11 @@ def _find_wall(device, record):
         if screen['state'] != 'BUILD' or not screen.get('scroll'):
             break
         # Keep overlapping rows, especially when the last visible row is a wall.
-        before = frame[78:785:5, 1190:1580:5]
+        before_frame = frame
         end = 440 if screen.get('walls') else 255
         device.swipe(1385, 715, 1385, end, 480, start_jitter=(12, 8), end_jitter=(12, 8))
         screen, frame = _observe(device, record, ('BUILD',), delay=0.3)
-        if cv2.mean(cv2.absdiff(before, frame[78:785:5, 1190:1580:5]))[1] < 4:
+        if not region_moved(before_frame, frame, (1190, 78, 1580, 785), step=5, channel=1, threshold=4):
             break
     if screen['state'] != 'BUILD' or screen.get('scroll') or not screen.get('target'):
         return None

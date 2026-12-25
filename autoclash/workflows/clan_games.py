@@ -2,7 +2,6 @@
 
 import logging
 import random
-import time
 
 import cv2
 
@@ -11,6 +10,13 @@ from autoclash.vision.clan_games import CHALLENGE_TAB_POS, detect_clan_games
 from autoclash.vision.clan_games_catalog import (
     load_clan_games_catalog,
     normalize_clan_games_config,
+)
+from autoclash.workflows._common import (
+    CLOSE_JITTER,
+    TOP_LEFT_SWIPES,
+    poll_state,
+    region_moved,
+    tap_with_delay,
 )
 from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 
@@ -21,7 +27,6 @@ ENTRANCE_JITTER = (10, 10)
 TAB_JITTER = (14, 8)
 CARD_JITTER = (18, 12)
 BUTTON_JITTER = (24, 14)
-CLOSE_JITTER = (8, 8)
 SWIPE_JITTER = (20, 12)
 SWIPE_DURATION_JITTER = 60
 
@@ -35,50 +40,32 @@ SCROLL_SETTLE_DELAY = (0.70, 0.12)
 CLOSE_SETTLE_DELAY = (0.55, 0.10)
 START_ABANDON_WAIT_TIMEOUT = 2.5
 
-TOP_LEFT_SWIPES = (
-    (988, 556, 713, 381, 420),
-    (531, 256, 1088, 644, 550),
-    (531, 256, 1088, 644, 550),
-)
-
 
 def _tap(device, point, *, jitter, delay=(0.35, 0.08)):
-    device.tap(*point, jitter=jitter)
-    sleep_jitter(*delay)
+    tap_with_delay(device, point, jitter=jitter, delay=delay[0], delay_jitter=delay[1], sleep_fn=sleep_jitter)
 
 
 def _poll_states(device, states, record=None, *, target_tasks=None, include_cards=False,
                  include_points=False, include_score=False, recover_states=None, timeout=10.0,
                  catalog=None):
-    active_states = states
-    deadline = time.monotonic() + timeout
-    counters = {}
-    frame = None
-    screen = {'state': 'UNKNOWN'}
-    while time.monotonic() < deadline:
-        frame = device.screenshot()
-        screen = detect_clan_games(
+    return poll_state(
+        device,
+        states,
+        lambda frame, _active: detect_clan_games(
             frame,
             target_tasks=target_tasks,
             include_cards=include_cards,
             include_points=include_points,
             include_score=include_score,
             catalog=catalog,
-        )
-        if screen['state'] in active_states:
-            if record:
-                record(screen, frame)
-            return True, frame, screen
-        if handle_interrupt(
-            device, frame, record=record, counters=counters,
-            raise_on_reconnect='HOME' not in active_states,
-        ) is not None:
-            deadline = time.monotonic() + timeout
-            if recover_states is not None:
-                active_states = recover_states
-            continue
-        sleep_jitter(0.15, 0.03)
-    return False, frame, screen
+        ),
+        timeout=timeout,
+        interval=(0.15, 0.03),
+        record=record,
+        recover_states=recover_states,
+        interrupt_handler=handle_interrupt,
+        sleep_fn=sleep_jitter,
+    )
 
 
 def _wait(device, states, record=None, *, target_tasks=None, include_cards=False,
@@ -187,7 +174,6 @@ def _open_board(device, record, *, target_tasks, catalog):
 
 def _scroll_board(device, before_frame, record, *, start_y, end_y, target_tasks=None,
                   include_cards=True, include_points=True, include_score=True, catalog=None):
-    before_patch = before_frame[150:660:6, 580:1360:6]
     device.swipe(
         970, start_y, 970, end_y, 480,
         start_jitter=SWIPE_JITTER, end_jitter=SWIPE_JITTER,
@@ -200,8 +186,7 @@ def _scroll_board(device, before_frame, record, *, start_y, end_y, target_tasks=
         include_points=include_points, include_score=include_score,
         catalog=catalog,
     )
-    after_patch = frame[150:660:6, 580:1360:6]
-    moved = float(cv2.mean(cv2.absdiff(before_patch, after_patch))[1]) >= 4.0
+    moved = region_moved(before_frame, frame, (580, 150, 1360, 660), step=6, channel=1, threshold=4.0)
     return frame, screen, moved
 
 

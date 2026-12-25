@@ -32,6 +32,37 @@ _ACCOUNT_CONFIG_COLUMNS = (
 )
 
 
+_ACCOUNT_MIGRATE_COLUMNS = ('selected',) + _ACCOUNT_CONFIG_COLUMNS
+_TABLE_MIGRATIONS = {
+    'devices': (
+        ('resolution_width', 'INTEGER'),
+        ('resolution_height', 'INTEGER'),
+        ('save_screenshots', 'INTEGER DEFAULT 0'),
+    ),
+    'accounts': (
+        ('restart_after_deploy', 'INTEGER DEFAULT 0'),
+        ('request_reinforcements', 'INTEGER NOT NULL DEFAULT 1'),
+        ('donate_reinforcements', 'INTEGER NOT NULL DEFAULT 0'),
+        ('wall_threshold', 'INTEGER'),
+        ('wall_spend_percent', 'INTEGER NOT NULL DEFAULT 20'),
+        ('sell_items', 'TEXT'),
+        ('buy_items', 'TEXT'),
+        ('advanced_search', 'TEXT'),
+        ('clan_games', 'TEXT'),
+    ),
+    'runs': (
+        ('capture_dir', 'TEXT'),
+        ('skip_storage_ratio', 'INTEGER'),
+        ('capital_donate_threshold', 'INTEGER'),
+    ),
+    'run_accounts': (
+        ('resources', 'TEXT'),
+        ('home_attacks', 'INTEGER DEFAULT 0'),
+        ('capital_attacks', 'INTEGER DEFAULT 0'),
+    ),
+}
+
+
 def _screenshot_settings(value):
     return dict(save_screenshots=bool(value), errors_only=value == _ERRORS_ONLY)
 
@@ -78,13 +109,17 @@ def _parse_items(raw, default, allowed):
     return [name for name in allowed if name in seen]
 
 
-def _parse_advanced_search(raw):
+def _parse_json(raw):
     if isinstance(raw, str):
         try:
-            raw = json.loads(raw)
+            return json.loads(raw)
         except (TypeError, ValueError):
-            raw = None
-    return normalize_advanced_search(raw)
+            return None
+    return raw
+
+
+def _parse_advanced_search(raw):
+    return normalize_advanced_search(_parse_json(raw))
 
 
 def _merge_advanced_search(existing, patch_dict):
@@ -101,12 +136,7 @@ def _merge_advanced_search(existing, patch_dict):
 
 
 def _parse_clan_games(raw):
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except (TypeError, ValueError):
-            raw = None
-    return normalize_clan_games_config(raw, strict=False)
+    return normalize_clan_games_config(_parse_json(raw), strict=False)
 
 
 def _merge_clan_games(existing, patch_dict):
@@ -185,41 +215,13 @@ class Store:
                 run_id TEXT, seq INTEGER, timestamp TEXT, ordinal INTEGER, task TEXT,
                 state TEXT, message TEXT, details TEXT, PRIMARY KEY(run_id, seq));
         ''')
-        columns = {row['name'] for row in self.db.execute('PRAGMA table_info(devices)')}
-        account_columns = {row['name'] for row in self.db.execute('PRAGMA table_info(accounts)')}
-        run_columns = {row['name'] for row in self.db.execute('PRAGMA table_info(runs)')}
-        run_account_columns = {row['name'] for row in self.db.execute('PRAGMA table_info(run_accounts)')}
         with self.db:
-            if 'resolution_width' not in columns:
-                self.db.execute('ALTER TABLE devices ADD COLUMN resolution_width INTEGER')
-            if 'resolution_height' not in columns:
-                self.db.execute('ALTER TABLE devices ADD COLUMN resolution_height INTEGER')
-            if 'save_screenshots' not in columns:
-                self.db.execute('ALTER TABLE devices ADD COLUMN save_screenshots INTEGER DEFAULT 0')
-            if 'restart_after_deploy' not in account_columns:
-                self.db.execute('ALTER TABLE accounts ADD COLUMN restart_after_deploy INTEGER DEFAULT 0')
-            if 'request_reinforcements' not in account_columns:
-                self.db.execute('ALTER TABLE accounts ADD COLUMN request_reinforcements INTEGER NOT NULL DEFAULT 1')
-            if 'donate_reinforcements' not in account_columns:
-                self.db.execute('ALTER TABLE accounts ADD COLUMN donate_reinforcements INTEGER NOT NULL DEFAULT 0')
-            if 'wall_threshold' not in account_columns:
-                self.db.execute('ALTER TABLE accounts ADD COLUMN wall_threshold INTEGER')
-            if 'wall_spend_percent' not in account_columns:
-                self.db.execute('ALTER TABLE accounts ADD COLUMN wall_spend_percent INTEGER NOT NULL DEFAULT 20')
-            if 'sell_items' not in account_columns:
-                self.db.execute('ALTER TABLE accounts ADD COLUMN sell_items TEXT')
-            if 'buy_items' not in account_columns:
-                self.db.execute('ALTER TABLE accounts ADD COLUMN buy_items TEXT')
-            if 'advanced_search' not in account_columns:
-                self.db.execute('ALTER TABLE accounts ADD COLUMN advanced_search TEXT')
-            if 'clan_games' not in account_columns:
-                self.db.execute('ALTER TABLE accounts ADD COLUMN clan_games TEXT')
-            if 'capture_dir' not in run_columns:
-                self.db.execute('ALTER TABLE runs ADD COLUMN capture_dir TEXT')
-            if 'skip_storage_ratio' not in run_columns:
-                self.db.execute('ALTER TABLE runs ADD COLUMN skip_storage_ratio INTEGER')
-            if 'capital_donate_threshold' not in run_columns:
-                self.db.execute('ALTER TABLE runs ADD COLUMN capital_donate_threshold INTEGER')
+            for table, specs in _TABLE_MIGRATIONS.items():
+                existing = {row['name'] for row in self.db.execute(f'PRAGMA table_info({table})')}
+                for column, definition in specs:
+                    if column not in existing:
+                        self.db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
+            account_columns = {row['name'] for row in self.db.execute('PRAGMA table_info(accounts)')}
             # 旧版按设备保存运行阈值。沿用最近一次普通任务的设置，NULL 表示已关闭。
             for field, default in (('skip_storage_ratio', 'NULL'), ('capital_donate_threshold', '25000')):
                 if field in account_columns:
@@ -229,12 +231,6 @@ class Store:
                     SELECT {field} FROM runs WHERE serial=accounts.serial AND kind='run'
                     ORDER BY started_at DESC LIMIT 1)
                     WHERE EXISTS (SELECT 1 FROM runs WHERE serial=accounts.serial AND kind='run')''')
-            if 'resources' not in run_account_columns:
-                self.db.execute('ALTER TABLE run_accounts ADD COLUMN resources TEXT')
-            if 'home_attacks' not in run_account_columns:
-                self.db.execute('ALTER TABLE run_accounts ADD COLUMN home_attacks INTEGER DEFAULT 0')
-            if 'capital_attacks' not in run_account_columns:
-                self.db.execute('ALTER TABLE run_accounts ADD COLUMN capital_attacks INTEGER DEFAULT 0')
             statistics.initialize(self.db, self.captures_dir)
         for row in self.db.execute("SELECT run_id FROM runs WHERE status='running'").fetchall():
             self.finish(row['run_id'], 'interrupted', '服务异常退出，未恢复执行')
@@ -283,6 +279,10 @@ class Store:
     def has_device(self, serial):
         return bool(self.db.execute('SELECT 1 FROM devices WHERE serial=?', (serial,)).fetchone())
 
+    def _require_device(self, serial):
+        if not self.has_device(serial):
+            raise KeyError('设备不存在')
+
     def get_resolution(self, serial):
         row = self.db.execute(
             'SELECT resolution_width, resolution_height FROM devices WHERE serial=?', (serial,)
@@ -294,8 +294,7 @@ class Store:
         return None
 
     def set_resolution(self, serial, width, height):
-        if not self.has_device(serial):
-            raise KeyError('设备不存在')
+        self._require_device(serial)
         if width is None and height is None:
             pair = (None, None)
         elif width is None or height is None:
@@ -318,8 +317,7 @@ class Store:
         return row['save_screenshots']
 
     def set_save_screenshots(self, serial, enabled, *, errors_only=False):
-        if not self.has_device(serial):
-            raise KeyError('设备不存在')
+        self._require_device(serial)
         value = _ERRORS_ONLY if enabled and errors_only else int(enabled)
         with self.db:
             self.db.execute(
@@ -330,8 +328,7 @@ class Store:
     def delete_device(self, serial):
         capture_dirs = []
         with self.db:
-            if not self.has_device(serial):
-                raise KeyError('设备不存在')
+            self._require_device(serial)
             rows = self.db.execute('SELECT run_id, capture_dir FROM runs WHERE serial=?', (serial,)).fetchall()
             for row in rows:
                 run_id = row['run_id']
@@ -380,48 +377,38 @@ class Store:
                     'SELECT display_name FROM accounts WHERE serial=? AND scan_id=?', (target_serial, target_scan_id))}
                 visible = set()
                 matched = sum(1 for row in rows if row['display_name'] in existing)
+            insert_cols = ('serial', 'display_name', 'village', 'town_hall', 'scan_id', 'position',
+                           *_ACCOUNT_MIGRATE_COLUMNS)
+            placeholders = ','.join('?' for _ in insert_cols)
+            update_sql = ','.join(f'{col}=excluded.{col}' for col in _ACCOUNT_MIGRATE_COLUMNS)
+            migrate_sql = (
+                f"INSERT INTO accounts({','.join(insert_cols)}) VALUES ({placeholders}) "
+                f"ON CONFLICT(serial,display_name) DO UPDATE SET {update_sql}"
+            )
             for row in rows:
                 scan_id = target_scan_id if (create_preview and row['display_name'] in visible) else None
-                self.db.execute('''INSERT INTO accounts(
-                        serial,display_name,village,town_hall,scan_id,position,selected,sell,buy,
-                        sell_items,buy_items,capital,
-                        home_enabled,battles,max_skips,gold,elixir,dark_elixir,advanced_search,clan_games,event_rewards,
-                        donate_reinforcements,request_reinforcements,restart_after_deploy,wall_threshold,wall_spend_percent,
-                        skip_storage_ratio,capital_donate_threshold)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    ON CONFLICT(serial,display_name) DO UPDATE SET
-                        selected=excluded.selected,sell=excluded.sell,buy=excluded.buy,
-                        sell_items=excluded.sell_items,buy_items=excluded.buy_items,
-                        capital=excluded.capital,
-                        home_enabled=excluded.home_enabled,battles=excluded.battles,max_skips=excluded.max_skips,
-                        gold=excluded.gold,elixir=excluded.elixir,dark_elixir=excluded.dark_elixir,
-                        advanced_search=excluded.advanced_search,
-                        clan_games=excluded.clan_games,
-                        event_rewards=excluded.event_rewards,
-                        donate_reinforcements=excluded.donate_reinforcements,
-                        request_reinforcements=excluded.request_reinforcements,
-                        wall_threshold=excluded.wall_threshold,wall_spend_percent=excluded.wall_spend_percent,
-                        skip_storage_ratio=excluded.skip_storage_ratio,
-                        capital_donate_threshold=excluded.capital_donate_threshold,
-                        restart_after_deploy=excluded.restart_after_deploy''', (
+                values = (
                     target_serial, row['display_name'], row['village'], row['town_hall'], scan_id, row['position'],
-                    row['selected'], row['sell'], row['buy'], row['sell_items'], row['buy_items'],
-                    row['capital'], row['home_enabled'], row['battles'],
-                    row['max_skips'], row['gold'], row['elixir'], row['dark_elixir'], row['advanced_search'],
-                    row['clan_games'], row['event_rewards'],
-                    row['donate_reinforcements'], row['request_reinforcements'], row['restart_after_deploy'],
-                    row['wall_threshold'], row['wall_spend_percent'],
-                    row['skip_storage_ratio'], row['capital_donate_threshold']))
+                    *(row[col] for col in _ACCOUNT_MIGRATE_COLUMNS),
+                )
+                self.db.execute(migrate_sql, values)
             return dict(source_serial=source_serial, target_serial=target_serial, total=len(rows), matched=matched,
                         needs_scan=False)
 
+    def _upsert_account_row(self, serial, name, village, town_hall, scan_id, position):
+        self.db.execute(
+            '''INSERT INTO accounts(serial,display_name,village,town_hall,scan_id,position)
+               VALUES (?,?,?,?,?,?) ON CONFLICT(serial,display_name) DO UPDATE SET
+               village=excluded.village,town_hall=excluded.town_hall,
+               scan_id=excluded.scan_id,position=excluded.position''',
+            (serial, name, village, town_hall, scan_id, position),
+        )
+
     def _save_scan(self, serial, run_id, scan):
         for position, card in enumerate(scan['accounts']):
-            self.db.execute('''INSERT INTO accounts(serial,display_name,village,town_hall,scan_id,position)
-                VALUES (?,?,?,?,?,?) ON CONFLICT(serial,display_name) DO UPDATE SET
-                village=excluded.village,town_hall=excluded.town_hall,scan_id=excluded.scan_id,
-                position=excluded.position''', (serial, card['name'], card.get('village'),
-                                                card.get('town_hall'), run_id, position))
+            self._upsert_account_row(
+                serial, card['name'], card.get('village'), card.get('town_hall'), run_id, position,
+            )
         self.db.execute('''UPDATE devices SET scan_id=?,scan_state=?,config_version=config_version+1
                            WHERE serial=?''', (run_id, scan['state'].lower(), serial))
 
@@ -611,14 +598,7 @@ class Store:
                         (name, village, town_hall, new_scan_id, position, row_id, serial),
                     )
                 else:
-                    self.db.execute(
-                        '''INSERT INTO accounts(serial,display_name,village,town_hall,scan_id,position)
-                           VALUES (?,?,?,?,?,?)
-                           ON CONFLICT(serial,display_name) DO UPDATE SET
-                           village=excluded.village,town_hall=excluded.town_hall,
-                           scan_id=excluded.scan_id,position=excluded.position''',
-                        (serial, name, village, town_hall, new_scan_id, position),
-                    )
+                    self._upsert_account_row(serial, name, village, town_hall, new_scan_id, position)
             self.db.execute(
                 '''UPDATE devices SET scan_id=?,scan_state=?,config_version=config_version+1
                    WHERE serial=?''',
@@ -634,31 +614,41 @@ class Store:
         kind = 'scan'
         queue = []
         loop_count = 1
+        def _select_queue(target_ids, build_entry):
+            selected = [
+                build_entry(account, ordinal)
+                for ordinal, account in enumerate(
+                    (acc for acc in data['accounts'] if acc['id'] in target_ids),
+                    start=1,
+                )
+            ]
+            if len(selected) != len(target_ids):
+                raise Conflict('所选账号不在当前设备的账号列表中，请刷新页面')
+            return selected
+
         if isinstance(start, CwlMedalsStart):
             kind = 'cwl_medals'
-            ids = set(start.account_ids)
-            for account in data['accounts']:
-                if account['id'] in ids:
-                    queue.append(dict(id=account['id'], name=account['name'], village=account['village'],
-                                      ordinal=len(queue) + 1, tasks=[kind]))
-            if len(queue) != len(ids):
-                raise Conflict('所选账号不在当前设备的账号列表中，请刷新页面')
+            queue = _select_queue(
+                set(start.account_ids),
+                lambda account, ordinal: dict(
+                    id=account['id'], name=account['name'], village=account['village'],
+                    ordinal=ordinal, tasks=[kind],
+                ),
+            )
         elif isinstance(start, DonateStart):
             kind = 'donate'
             loop_count = start.loop_count
             by_id = {entry.account_id: entry for entry in start.accounts}
-            for account in data['accounts']:
-                entry = by_id.get(account['id'])
-                if entry is not None:
-                    queue.append(dict(
-                        account,
-                        ordinal=len(queue) + 1,
-                        tasks=[kind],
-                        duration_minutes=entry.duration_minutes,
-                        resource_threshold=start.resource_threshold,
-                    ))
-            if len(queue) != len(by_id):
-                raise Conflict('所选账号不在当前设备的账号列表中，请刷新页面')
+            queue = _select_queue(
+                by_id,
+                lambda account, ordinal: dict(
+                    account,
+                    ordinal=ordinal,
+                    tasks=[kind],
+                    duration_minutes=by_id[account['id']].duration_minutes,
+                    resource_threshold=start.resource_threshold,
+                ),
+            )
         elif start:
             kind = 'run'
             loop_count = start.loop_count

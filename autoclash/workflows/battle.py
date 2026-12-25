@@ -4,7 +4,6 @@ import logging
 import random
 import time
 
-import cv2
 import numpy as np
 
 from autoclash.device.jitter import sleep_jitter
@@ -13,18 +12,33 @@ from autoclash.vision.battle import (
     UnitType,
     battle_cards,
     card_count,
+    card_faded,
     deployment_mask,
     deployment_region,
     match_card,
     totem_points,
     unit_deployed,
 )
-from autoclash.vision.battle_end import destruction_percent, event_currency, exit_control, reward_layout
+from autoclash.vision.battle_end import (
+    CONFIRM_END_POS,
+    END_BATTLE_POS,
+    RETURN_HOME_POS,
+    destruction_percent,
+    event_currency,
+    exit_control,
+    reward_layout,
+)
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.opponent import inspect_opponent
-from autoclash.vision.template import is_faded
 from autoclash.workflows import reinforcement
+from autoclash.workflows._common import (
+    CONFIRM_JITTER,
+    END_JITTER,
+    RETURN_JITTER,
+    grayscale_view,
+    views_stable,
+)
 from autoclash.workflows.chest import dismiss_rating
 from autoclash.workflows.launcher import wait_home
 from autoclash.workflows.reconnect import reconnect
@@ -41,9 +55,6 @@ DEPLOYABLE_SPELLS = frozenset({'克隆法术', '狂暴法术', '图腾法术'})
 CARD_JITTER = (11, 14)
 SPELL_JITTER = (8, 8)
 REWARD_JITTER = (18, 12)
-END_JITTER = (18, 10)
-CONFIRM_JITTER = (22, 10)
-RETURN_JITTER = (24, 12)
 
 
 class BattleDisconnected(Exception):
@@ -146,6 +157,18 @@ def _wait_for_return(device, record, frame=None, *, event_rewards=False):
     unchanged_since = None
     samples = 0
     last_action = None
+
+    def try_reconnect(current_frame):
+        if detect_disconnect(current_frame) is None:
+            return False
+        battle_record = (lambda s, img: record('BATTLE', s, img)) if record else None
+        result = reconnect(device, frame=current_frame, record=battle_record)
+        if result == 'HOME':
+            return True
+        if result == 'TIMEOUT':
+            raise ValueError('战斗收尾阶段掉线重连超时')
+        return False
+
     while time.monotonic() < deadline:
         if frame is None:
             frame = device.screenshot()
@@ -164,9 +187,9 @@ def _wait_for_return(device, record, frame=None, *, event_rewards=False):
             continue
         action = None
         if control == 'RETURN_HOME':
-            action = 'RETURN_HOME', (800, 775), RETURN_JITTER
+            action = 'RETURN_HOME', RETURN_HOME_POS, RETURN_JITTER
         elif control == 'CONFIRM_END' and last_action != 'CONFIRM_END':
-            action = 'CONFIRM_END', (974, 581), CONFIRM_JITTER
+            action = 'CONFIRM_END', CONFIRM_END_POS, CONFIRM_JITTER
         elif last_action is None:
             percent = destruction_percent(frame)
             state = inspect_opponent(frame)['state']
@@ -176,13 +199,8 @@ def _wait_for_return(device, record, frame=None, *, event_rewards=False):
                     record('BATTLE', dict(state='HOME'), frame)
                 return
             if percent is None or state != 'IN_BATTLE':
-                if detect_disconnect(frame) is not None:
-                    battle_record = (lambda s, img: record('BATTLE', s, img)) if record else None
-                    result = reconnect(device, frame=frame, record=battle_record)
-                    if result == 'HOME':
-                        return
-                    if result == 'TIMEOUT':
-                        raise ValueError('战斗收尾阶段掉线重连超时')
+                if try_reconnect(frame):
+                    return
                 previous = None
             elif percent != previous:
                 previous = percent
@@ -193,14 +211,9 @@ def _wait_for_return(device, record, frame=None, *, event_rewards=False):
                 samples += 1
                 if percent < 100 and samples >= 3 and time.monotonic() - unchanged_since >= STALL_SECONDS:
                     logger.info('摧毁率 %d%% 持续 %d 秒未变化，结束战斗', percent, STALL_SECONDS)
-                    action = 'END_BATTLE', (114, 705), END_JITTER
-        elif control is None and detect_disconnect(frame) is not None:
-            battle_record = (lambda s, img: record('BATTLE', s, img)) if record else None
-            result = reconnect(device, frame=frame, record=battle_record)
-            if result == 'HOME':
-                return
-            if result == 'TIMEOUT':
-                raise ValueError('战斗收尾阶段掉线重连超时')
+                    action = 'END_BATTLE', END_BATTLE_POS, END_JITTER
+        elif control is None and try_reconnect(frame):
+            return
         if action:
             last_action, point, action_jitter = action
             point = device.tap(*point, jitter=action_jitter)
@@ -236,12 +249,11 @@ def _prepare_field(device, rng, record):
         _check_disconnect(frame, deployed=False)
         if inspect_opponent(frame)['state'] not in ('OPPONENT_PREVIEW', 'IN_BATTLE'):
             return frame
-        field = cv2.cvtColor(frame[150:650, 300:1300], cv2.COLOR_BGR2GRAY)
-        view = cv2.resize(field, (400, 200), interpolation=cv2.INTER_AREA)
+        view = grayscale_view(frame, (300, 150, 1300, 650), (400, 200))
         if view.std() < 12:
             _check_disconnect(frame, deployed=False)
             raise ValueError('战场画面缺少可辨识细节')
-        if previous is not None and np.mean(cv2.absdiff(previous, view) < 15) >= 0.9:
+        if previous is not None and views_stable(previous, view, pixel_diff=15, ratio=0.9):
             break
         previous = view
     else:
@@ -262,9 +274,8 @@ def _prepare_field(device, rng, record):
     _check_home(frame, deployed=False)
     if exit_control(frame):
         return frame
-    after_field = cv2.cvtColor(frame[150:650, 300:1300], cv2.COLOR_BGR2GRAY)
-    after_view = cv2.resize(after_field, (400, 200), interpolation=cv2.INTER_AREA)
-    if np.mean(cv2.absdiff(previous, after_view) < 15) >= 0.85:
+    after_view = grayscale_view(frame, (300, 150, 1300, 650), (400, 200))
+    if views_stable(previous, after_view, pixel_diff=15, ratio=0.85):
         _check_disconnect(frame, deployed=False)
     return frame
 
@@ -294,12 +305,10 @@ def _activate_heroes(device, cards, rng, record, *, event_rewards=False, frame=N
             _check_disconnect(frame, deployed=True)
             logger.info('无法确认仍在战斗，停止释放技能')
             return False
-        center, row = cards[name].center
-        portrait = frame[row - 13:row + 19, center - 19:center + 19]
-        if is_faded(portrait):
+        if card_faded(frame, cards[name]):
             logger.info('%s头像已变灰，跳过技能', name)
             continue
-        point = device.tap(center, row, jitter=CARD_JITTER, rng=rng)
+        point = device.tap(*cards[name].center, jitter=CARD_JITTER, rng=rng)
         logger.info('点击%s技能：%s', name, point)
         if record:
             record('BATTLE', dict(state='HERO_SKILL', unit=name, point=point), frame)
@@ -347,9 +356,7 @@ def _finish_deployment(device, frame, cards, templates, rng, record, area_frame=
             if inspect_opponent(current)['state'] != 'IN_BATTLE':
                 _check_disconnect(current, deployed=True)
                 return False
-            center, row = card.center
-            portrait = current[row - 13:row + 19, center - 19:center + 19]
-            if is_faded(portrait):
+            if card_faded(current, card):
                 logger.info('%s已耗尽，停止施放', name)
                 break
             point = device.tap(*point, jitter=SPELL_JITTER, rng=rng)
@@ -633,9 +640,7 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
                         )
                         if not in_battle_now:
                             return False
-                        center, row = card.center
-                        portrait = current[row - 13:row + 19, center - 19:center + 19]
-                        if portrait.size and is_faded(portrait):
+                        if card_faded(current, card):
                             logger.info('%s已耗尽，停止继续放置', name)
                             break
         sleep_jitter(0.60, 0.15, rng=rng)
