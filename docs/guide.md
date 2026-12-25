@@ -43,7 +43,7 @@ uv pip install --python .venv/bin/python -r requirements.txt
 ```text
 AutoClash/
 ├── autoclash/
-│   ├── device/          # ADB 截图、触控、双指手势（Pinch.java）、设备发现与坐标抖动
+│   ├── device/          # ADB 截图、触控注入（touch/ 与 touch_client.py）、设备发现与坐标/时间抖动
 │   ├── vision/          # 统一 OCR、模板匹配，以及家乡/对手/战斗/都城/账号/物品/弹窗识别
 │   ├── workflows/       # 切号、搜索、战斗、都城、买卖魔法物品、宝箱、重连与统一中断编排
 │   ├── runner/          # 独立设备工作进程、任务队列、工作流适配与运行截图记录器
@@ -143,7 +143,7 @@ export ANDROID_SERIAL=127.0.0.1:16384  # 也可在子命令前用 -s 指定
 .venv/bin/python -m autoclash.device keyevent 4
 ```
 
-双指手势会在首次使用时通过 `javac` 与 `d8` 编译 `autoclash/device/Pinch.java`，缓存至 `~/.cache/autoclash/` 并推送到设备 `/data/local/tmp/` 通过 `app_process` 调用，无需安装 APK。
+触控注入（点击、滑动与双指缩放）会在首次使用时通过 `javac` 与 `d8` 编译 `autoclash/device/touch/*.java`，缓存至 `~/.cache/autoclash/` 并推送到设备 `/data/local/tmp/` 以常驻 `app_process` 进程调用，无需安装 APK；若本机缺少 Android SDK，点击与滑动会自动回退至 `adb shell input`。
 
 ### 2. 检测与切换账号
 

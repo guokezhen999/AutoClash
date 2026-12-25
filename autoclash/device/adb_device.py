@@ -1,16 +1,19 @@
-import hashlib
 import logging
 import os
-from pathlib import Path
 import re
 import subprocess
-import tempfile
 import time
 
 import cv2
 import numpy as np
 
 from autoclash.device.jitter import jitter_int, jitter_point
+from autoclash.device.touch_client import (
+    TOUCH_COMMAND_TIMEOUT,
+    TouchClient,
+    VALID_TOUCH_ENGINES,
+    build_touch_jar,
+)
 
 
 BASE_SIZE = (1600, 900)
@@ -65,34 +68,6 @@ def _run(*args, timeout=15):
     return result.stdout
 
 
-def _sdk_tool(sdk, pattern):
-    tools = sorted(sdk.glob(pattern))
-    if not tools:
-        raise FileNotFoundError(f'未找到 {sdk / pattern}，请配置 ANDROID_HOME')
-    return tools[-1]
-
-
-def _build_pinch():
-    source = Path(__file__).with_name('Pinch.java')
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
-    cache = Path.home() / '.cache' / 'autoclash'
-    output = cache / f'pinch-{digest}.jar'
-    if output.is_file():
-        return output
-    sdk = Path(os.getenv('ANDROID_HOME') or os.getenv('ANDROID_SDK_ROOT') or
-               Path.home() / 'Library/Android/sdk')
-    platform = _sdk_tool(sdk, 'platforms/android-*/android.jar')
-    compiler = _sdk_tool(sdk, 'build-tools/*/d8')
-    cache.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=cache) as directory:
-        work = Path(directory)
-        _run('javac', '--release', '8', '-classpath', platform, '-d', work, source, timeout=60)
-        _run(compiler, '--lib', platform, '--min-api', '26', '--output', work / output.name,
-             work / 'Pinch.class', timeout=60)
-        (work / output.name).replace(output)
-    return output
-
-
 def _duration(milliseconds):
     if not 50 <= milliseconds <= 10000:
         raise ValueError('手势时长应在 50 到 10000 毫秒之间')
@@ -103,7 +78,9 @@ class AdbDevice:
     """坐标以当前 Android 截图（或启用的 logical_size）的左上角为原点，单位为像素。"""
 
     def __init__(self, serial=None, *, raw_screenshots=None, required_size=None,
-                 resolution=None, logical_size=None):
+                 resolution=None, logical_size=None, touch_engine='auto'):
+        if touch_engine not in VALID_TOUCH_ENGINES:
+            raise ValueError(f'不支持的触控引擎：{touch_engine}，可选：{", ".join(VALID_TOUCH_ENGINES)}')
         self._required_size = parse_resolution(required_size) if required_size is not None else None
         self._resolution = parse_resolution(resolution) if resolution is not None else None
         self._logical_size = parse_resolution(logical_size) if logical_size is not None else None
@@ -119,7 +96,21 @@ class AdbDevice:
         )
         self._physical_size = self._resolution
         self._size = self._logical_size or self._physical_size
-        self._remote = None
+        self._touch = TouchClient(
+            self.serial,
+            lambda *args, **kwargs: self._adb(*args, **kwargs),
+            engine=touch_engine,
+        )
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+        return False
+
+    def close(self):
+        self._touch.close()
 
     def _adb(self, *args, timeout=15):
         return _run('adb', '-s', self.serial, *map(str, args), timeout=timeout)
@@ -193,17 +184,22 @@ class AdbDevice:
         mapped_y = min(phys_h - 1, max(0, round(pos_y * phys_h / logical_h)))
         return int(mapped_x), int(mapped_y)
 
-    def tap(self, pos_x, pos_y, *, jitter=None, distribution='uniform', rng=None):
+    def tap(self, pos_x, pos_y, *, jitter=None, dwell_ms=0, distribution='gauss', rng=None):
         if jitter is not None:
             pos_x, pos_y = jitter_point(
                 (pos_x, pos_y), jitter, bounds=self.size, distribution=distribution, rng=rng
             )
-        self._adb('shell', 'input', 'tap', *self._point(pos_x, pos_y))
+        mapped_x, mapped_y = self._point(pos_x, pos_y)
+        phys_w, phys_h = self.physical_size
+        self._touch.execute(
+            f'tap {mapped_x} {mapped_y} {phys_w} {phys_h} {int(dwell_ms)}',
+            ('shell', 'input', 'tap', mapped_x, mapped_y),
+        )
         return int(pos_x), int(pos_y)
 
     def swipe(self, start_x, start_y, end_x, end_y, duration_ms=400, *,
               start_jitter=None, end_jitter=None, duration_jitter=0,
-              distribution='uniform', rng=None):
+              distribution='gauss', rng=None):
         if start_jitter is not None:
             start_x, start_y = jitter_point(
                 (start_x, start_y), start_jitter, bounds=self.size, distribution=distribution, rng=rng
@@ -217,8 +213,15 @@ class AdbDevice:
                 duration_ms, duration_jitter, min_value=50, max_value=10000,
                 distribution=distribution, rng=rng,
             )
-        self._adb('shell', 'input', 'swipe', *self._point(start_x, start_y),
-                  *self._point(end_x, end_y), _duration(duration_ms))
+        duration = _duration(duration_ms)
+        sx, sy = self._point(start_x, start_y)
+        ex, ey = self._point(end_x, end_y)
+        phys_w, phys_h = self.physical_size
+        self._touch.execute(
+            f'swipe {sx} {sy} {ex} {ey} {duration} {phys_w} {phys_h}',
+            ('shell', 'input', 'swipe', sx, sy, ex, ey, duration),
+            timeout=max(TOUCH_COMMAND_TIMEOUT, duration / 1000.0 + 10.0),
+        )
 
     def keyevent(self, code):
         self._adb('shell', 'input', 'keyevent', int(code))
@@ -238,8 +241,8 @@ class AdbDevice:
 
     def pinch(self, center_x, center_y, start_radius, end_radius, duration_ms=450, *,
               center_jitter=None, radius_jitter=0, duration_jitter=0,
-              distribution='uniform', rng=None):
-        """两指沿水平方向对称移动，半径增大为放大，减小为缩小。"""
+              distribution='gauss', rng=None):
+        """双指缩放手势，半径增大为放大，减小为缩小。"""
         if duration_jitter:
             duration_ms = jitter_int(
                 duration_ms, duration_jitter, min_value=50, max_value=10000,
@@ -247,7 +250,7 @@ class AdbDevice:
             )
         duration = _duration(duration_ms)
         logical_w, logical_h = self.size
-        phys_w, _ = self.physical_size
+        phys_w, phys_h = self.physical_size
         start, end = int(start_radius), int(end_radius)
         if min(start, end) < 1 or start == end:
             raise ValueError('两个手势半径必须是不同的正整数')
@@ -281,17 +284,13 @@ class AdbDevice:
             end = max(1, round(end * scale))
             if start == end:
                 end = start + (1 if end_radius > start_radius else -1)
-        if not self._remote:
-            jar = _build_pinch()
-            remote = f'/data/local/tmp/autoclash-{jar.name}'
-            self._adb('push', jar, remote)
-            self._adb('shell', 'chmod', '444', remote)
-            self._remote = remote
-        self._adb('shell', f'CLASSPATH={self._remote}', 'app_process', '/system/bin',
-                  'Pinch', mapped_x, mapped_y, start, end, duration)
+        self._touch.send(
+            f'pinch {mapped_x} {mapped_y} {start} {end} {duration} {phys_w} {phys_h}',
+            timeout=max(TOUCH_COMMAND_TIMEOUT, duration / 1000.0 + 10.0),
+        )
 
     def zoom(self, direction, duration_ms=450, *, center_jitter=None, radius_jitter=0,
-             duration_jitter=0, distribution='uniform', rng=None):
+             duration_jitter=0, distribution='gauss', rng=None):
         width, height = self.size
         near, far = width // 16, width // 4
         start, end = {'in': (near, far), 'out': (far, near)}[direction]
@@ -300,3 +299,14 @@ class AdbDevice:
             center_jitter=center_jitter, radius_jitter=radius_jitter,
             duration_jitter=duration_jitter, distribution=distribution, rng=rng,
         )
+
+
+__all__ = [
+    'AdbDevice',
+    'BASE_SIZE',
+    'VALID_TOUCH_ENGINES',
+    'build_touch_jar',
+    'normalize_frame',
+    'parse_resolution',
+    'validate_resolution',
+]

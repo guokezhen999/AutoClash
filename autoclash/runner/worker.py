@@ -31,27 +31,30 @@ def main():
     if job.get('capture_path'):
         capture = CaptureRecorder(job['capture_path'], errors_only=job.get('errors_only', False))
     device = AdbDevice(serial, resolution=resolution, logical_size=BASE_SIZE)
-    if job['kind'] == 'scan':
-        scan = scan_accounts(device, _report, capture=capture)
-        message = f"识别到 {len(scan['accounts'])} 个账号，已返回家乡"
-        if scan['state'] == 'PARTIAL':
-            message += '，列表可能不完整'
-        _send(status=scan['state'].lower(), message=message, scan=scan)
-    elif job['kind'] == 'cwl_medals':
-        status = execute_cwl_medals(device, job['queue'], _report, capture=capture,
-                                    account_directory=job.get('account_directory'))
-        _send(status=status, message='联赛奖章查看完成' if status == 'done' else '部分账号未能读取联赛奖章')
-    elif job['kind'] == 'donate':
-        status = execute_donate(device, job['queue'], _report, capture=capture,
-                                account_directory=job.get('account_directory'),
-                                loop_count=job.get('loop_count'))
-        _send(status=status, message='捐兵模式已完成' if status == 'done' else '捐兵模式结束，部分账号出现异常')
-    else:
-        status = execute(
-            device, job['queue'], _report, capture=capture,
-            loop_count=job.get('loop_count', 1),
-        )
-        _send(status=status, message='任务全部完成' if status == 'done' else '执行结束，部分账号未全部完成')
+    try:
+        if job['kind'] == 'scan':
+            scan = scan_accounts(device, _report, capture=capture)
+            message = f"识别到 {len(scan['accounts'])} 个账号，已返回家乡"
+            if scan['state'] == 'PARTIAL':
+                message += '，列表可能不完整'
+            _send(status=scan['state'].lower(), message=message, scan=scan)
+        elif job['kind'] == 'cwl_medals':
+            status = execute_cwl_medals(device, job['queue'], _report, capture=capture,
+                                        account_directory=job.get('account_directory'))
+            _send(status=status, message='联赛奖章查看完成' if status == 'done' else '部分账号未能读取联赛奖章')
+        elif job['kind'] == 'donate':
+            status = execute_donate(device, job['queue'], _report, capture=capture,
+                                    account_directory=job.get('account_directory'),
+                                    loop_count=job.get('loop_count'))
+            _send(status=status, message='捐兵模式已完成' if status == 'done' else '捐兵模式结束，部分账号出现异常')
+        else:
+            status = execute(
+                device, job['queue'], _report, capture=capture,
+                loop_count=job.get('loop_count', 1),
+            )
+            _send(status=status, message='任务全部完成' if status == 'done' else '执行结束，部分账号未全部完成')
+    finally:
+        device.close()
 
 
 if __name__ == '__main__':

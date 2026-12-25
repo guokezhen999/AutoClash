@@ -44,7 +44,10 @@ def _find_wall(device, record):
         # Keep overlapping rows, especially when the last visible row is a wall.
         before_frame = frame
         end = 440 if screen.get('walls') else 255
-        device.swipe(1385, 715, 1385, end, 480, start_jitter=(12, 8), end_jitter=(12, 8))
+        device.swipe(
+            1385, 715, 1385, end, 480,
+            start_jitter=(12, 8), end_jitter=(12, 8), duration_jitter=60,
+        )
         screen, frame = _observe(device, record, ('BUILD',), delay=0.3)
         if not region_moved(before_frame, frame, (1190, 78, 1580, 785), step=5, channel=1, threshold=4):
             break
