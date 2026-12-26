@@ -22,9 +22,13 @@ from autoclash.runner.capture import read_manifest
 from autoclash.runner.manager import Manager
 from autoclash.vision.army_catalog import army_catalog_payload, get_army_unit_icon_path
 from autoclash.vision.clan_games_catalog import clan_games_catalog_payload, get_task_icon_path
+from autoclash.search.client import ClashApiClient
+from autoclash.search.service import SearchService
+from autoclash.search.store import SearchStore
 from autoclash.web.schemas import (
     AccountsReplace, ClanWarStart, Connect, CwlMedalsStart, DonateStart, ImportAccountConfig, Migrate, Patch, Resolution, SaveScreenshots, ShopClaim, ShopToken, Start,
 )
+from autoclash.web.search import router as search_router
 from autoclash.web.shop import Shop
 from autoclash.web.store import Conflict, Store
 
@@ -32,6 +36,9 @@ from autoclash.web.store import Conflict, Store
 DATA_DIR = Path.home() / 'Library/Application Support/AutoClash'
 CAPTURES_DIR = DATA_DIR / 'captures'
 SHOP_TOKEN_FILE = DATA_DIR / 'playwright_extension_token'
+SEARCH_DB_FILE = DATA_DIR / 'clash_search.sqlite3'
+SEARCH_CREDENTIALS_FILE = DATA_DIR / 'clash_api_credentials.json'
+SEARCH_ASSETS_DIR = DATA_DIR / 'clash_assets'
 STATIC = Path(__file__).with_name('static')
 _SAFE_NAME = re.compile(r'^[A-Za-z0-9._-]+$')
 
@@ -48,16 +55,22 @@ async def lifespan(app):
         app.state.store = Store(DATA_DIR / 'launcher.sqlite3', captures_dir=CAPTURES_DIR)
         app.state.manager = Manager(app.state.store)
         app.state.shop = Shop(app.state.store.db, token_path=SHOP_TOKEN_FILE)
+        app.state.search = SearchService(
+            SearchStore(SEARCH_DB_FILE),
+            ClashApiClient(credentials_path=SEARCH_CREDENTIALS_FILE, assets_dir=SEARCH_ASSETS_DIR),
+        )
         app.state.discovery = asyncio.Lock()
         try:
             yield
         finally:
+            await app.state.search.close()
             await app.state.shop.close()
             await app.state.manager.close()
             app.state.store.db.close()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(search_router)
 
 
 @app.middleware('http')
@@ -84,6 +97,8 @@ async def invalid_request(request, error):
         return JSONResponse({'detail': '请输入有效的 Playwright 扩展令牌。'}, 422)
     if request.url.path.startswith('/api/shop/'):
         return JSONResponse({'detail': '请检查商城账号选择或记录页码。'}, 422)
+    if request.url.path.startswith('/api/search/'):
+        return JSONResponse({'detail': '请检查输入的标签、凭证或查询参数。'}, 422)
     if request.url.path.endswith('/donate'):
         return JSONResponse({'detail': '捐兵设置无效，请检查所选账号、单号运行时长（正整数分钟）、资源补给阈值（1~100%）和循环次数'}, 422)
     if request.url.path.endswith('/clan-war'):
