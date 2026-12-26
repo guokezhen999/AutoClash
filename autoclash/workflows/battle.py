@@ -411,9 +411,9 @@ def deploy_once(device, frame, templates, *, rng=None, record=None, event_reward
             return finish_battle(device, record, request_reinforcements=request_reinforcements,
                                  donate_reinforcements=donate_reinforcements)
         if restart_after_deploy and still_in_battle:
-            sleep_jitter(0.5, 0.15, rng=rng)
-            logger.info('兵种、法术与英雄技能均已释放，重新启动游戏')
-            device.restart_game()
+            logger.info('兵种、法术与英雄技能均已释放，2 秒后关闭游戏，再等 2 秒启动')
+            time.sleep(2)
+            device.restart_game(start_delay=2)
             return finish_battle(device, record, request_reinforcements=request_reinforcements,
                                  donate_reinforcements=donate_reinforcements, timeout=90)
         frame = None

@@ -7,7 +7,7 @@ import random
 import shutil
 import sqlite3
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import cv2
 from fastapi import HTTPException
@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse
 import numpy as np
 from pydantic import ValidationError
 
+from autoclash.device.adb_device import AdbDevice
 from autoclash.runner import adapters
 from autoclash.runner.queue import build_queue
 from autoclash.vision.army_catalog import (
@@ -390,6 +391,38 @@ class HomeArmyStoreAndApiTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as ctx:
             asyncio.run(home_army_unit_icon('不存在的单位'))
         self.assertEqual(ctx.exception.status_code, 404)
+
+
+class BattleRestartTests(unittest.TestCase):
+    def setUp(self):
+        self.device = AdbDevice(serial='test')
+        self.events = MagicMock()
+        self.device._adb = self.events.adb
+        self.events.adb.side_effect = [
+            b'com.supercell.clashofclans/.Main',
+            b'topResumedActivity: com.supercell.clashofclans/.Main',
+            b'', b'',
+        ]
+
+    def test_deployment_waits_before_stop_and_before_start(self):
+        frame = np.zeros((900, 1600, 3), dtype=np.uint8)
+        with patch.object(battle_wf, '_check_home'), patch.object(battle_wf, 'exit_control', return_value=False), \
+                patch.object(battle_wf, '_deploy_army', return_value=True), patch.object(battle_wf, 'finish_battle'), \
+                patch('time.sleep', self.events.sleep):
+            battle_wf.deploy_once(self.device, frame, {}, restart_after_deploy=True)
+        self.assertEqual(self.events.mock_calls, [
+            call.sleep(2),
+            call.adb('shell', 'cmd', 'package', 'resolve-activity', '--brief', 'com.supercell.clashofclans'),
+            call.adb('shell', 'dumpsys', 'activity', 'activities'),
+            call.adb('shell', 'am', 'force-stop', 'com.supercell.clashofclans'),
+            call.sleep(2),
+            call.adb('shell', 'am', 'start', '-n', 'com.supercell.clashofclans/.Main'),
+        ])
+
+    def test_default_restart_has_no_delay(self):
+        with patch('time.sleep', self.events.sleep):
+            self.device.restart_game()
+        self.events.sleep.assert_not_called()
 
 
 class BattleDeployUnitsFilterTests(unittest.TestCase):

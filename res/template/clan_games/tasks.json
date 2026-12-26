@@ -145,6 +145,18 @@
       "default": true
     },
     {
+      "id": "destroy_army_camp",
+      "label": "全力拆营",
+      "category": "destroy_building",
+      "icon": "destroy_army_camp.png",
+      "threshold": 0.82,
+      "default": true,
+      "icons": [
+        "destroy_army_camp.png",
+        "destroy_army_camp_2.png"
+      ]
+    },
+    {
       "id": "queen_hunt",
       "label": "悬赏女皇",
       "category": "kill_hero",
@@ -181,6 +193,22 @@
       "label": "暗黑重油挑战",
       "category": "collect_resource",
       "icon": "dark_elixir_challenge.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "elixir_heist",
+      "label": "斩获圣水",
+      "category": "collect_resource",
+      "icon": "elixir_heist.png",
+      "threshold": 0.82,
+      "default": true
+    },
+    {
+      "id": "elixir_challenge",
+      "label": "圣水挑战",
+      "category": "collect_resource",
+      "icon": "elixir_challenge.png",
       "threshold": 0.82,
       "default": true
     },

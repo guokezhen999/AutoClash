@@ -57,11 +57,14 @@ class ClanGamesCatalogTests(unittest.TestCase):
             'destroy_hidden_tesla',
             'destroy_gold_storage',
             'destroy_inferno_tower',
+            'destroy_army_camp',
             'queen_hunt',
             'hero_hunt',
             'dark_elixir_heist',
             'gold_hunter',
             'dark_elixir_challenge',
+            'elixir_heist',
+            'elixir_challenge',
             'destruction_lord',
             'winning_streak',
             'star_collector',
@@ -83,11 +86,14 @@ class ClanGamesCatalogTests(unittest.TestCase):
             'destroy_hidden_tesla': ('destroy_building', '摧毁建筑'),
             'destroy_gold_storage': ('destroy_building', '摧毁建筑'),
             'destroy_inferno_tower': ('destroy_building', '摧毁建筑'),
+            'destroy_army_camp': ('destroy_building', '摧毁建筑'),
             'queen_hunt': ('kill_hero', '击杀英雄'),
             'hero_hunt': ('kill_hero', '击杀英雄'),
             'dark_elixir_heist': ('collect_resource', '获得资源'),
             'gold_hunter': ('collect_resource', '获得资源'),
             'dark_elixir_challenge': ('collect_resource', '获得资源'),
+            'elixir_heist': ('collect_resource', '获得资源'),
+            'elixir_challenge': ('collect_resource', '获得资源'),
             'destruction_lord': ('attack', '进攻任务'),
             'winning_streak': ('attack', '进攻任务'),
             'star_collector': ('attack', '进攻任务'),
@@ -120,6 +126,9 @@ class ClanGamesCatalogTests(unittest.TestCase):
         self.assertEqual(catalog['destroy_gold_storage'].label, '摧毁储金罐')
         self.assertEqual(catalog['destroy_inferno_tower'].label, '摧毁地狱之塔')
         self.assertEqual(catalog['star_collector'].label, '胜利之星收藏家')
+        self.assertEqual(catalog['destroy_army_camp'].label, '全力拆营')
+        self.assertEqual(catalog['elixir_heist'].label, '斩获圣水')
+        self.assertEqual(catalog['elixir_challenge'].label, '圣水挑战')
         for spec in catalog.values():
             self.assertTrue(spec.icon_path.is_file())
             for path in (spec.icon_paths or (spec.icon_path,)):
@@ -130,6 +139,7 @@ class ClanGamesCatalogTests(unittest.TestCase):
         self.assertEqual(len(catalog['destroy_dark_elixir_drill'].icon_paths), 2)
         self.assertEqual(len(catalog['destroy_elixir_storage'].icon_paths), 2)
         self.assertEqual(len(catalog['destroy_laboratory'].icon_paths), 2)
+        self.assertEqual(len(catalog['destroy_army_camp'].icon_paths), 2)
         self.assertEqual(default_clan_games_tasks(), tuple(expected_ids))
 
     def test_extensible_catalog_supports_manifest_and_auto_discovery(self):
@@ -365,13 +375,30 @@ class ClanGamesVisionTests(unittest.TestCase):
                 [
                     'destroy_dark_elixir_drill',
                     None,
-                    None,
+                    'elixir_heist',
                     'hero_hunt',
                     'destroy_laboratory',
                     'destruction_lord',
                     None,
                     'destroy_inferno_tower',
                 ],
+            )
+
+        board10_path = PIPELINE_DIR / '20261226_223643_173786.png'
+        if board10_path.is_file():
+            board10 = detect_clan_games(cv2.imread(str(board10_path)))
+            self.assertEqual(board10['state'], 'BOARD')
+            self.assertEqual(
+                [board10['cards'][i]['task_id'] for i in (2, 6, 7)],
+                ['elixir_heist', 'destroy_army_camp', 'elixir_challenge'],
+            )
+
+        camp_variants_path = PIPELINE_DIR / '20261226_223941_549968.png'
+        if camp_variants_path.is_file():
+            board = detect_clan_games(cv2.imread(str(camp_variants_path)))
+            self.assertEqual(
+                [i for i, card in enumerate(board['cards']) if card['task_id'] == 'destroy_army_camp'],
+                [2, 7],
             )
 
         detail1_path = PIPELINE_DIR / '20261223_184901_301626.png'

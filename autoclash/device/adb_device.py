@@ -226,7 +226,7 @@ class AdbDevice:
     def keyevent(self, code):
         self._adb('shell', 'input', 'keyevent', int(code))
 
-    def restart_game(self):
+    def restart_game(self, *, start_delay=0):
         package = 'com.supercell.clashofclans'
         activity = self._adb('shell', 'cmd', 'package', 'resolve-activity', '--brief', package)
         component = activity.decode().strip().splitlines()[-1:]
@@ -237,6 +237,8 @@ class AdbDevice:
                    for line in activities.splitlines()):
             raise ValueError('游戏不在前台，不结束进程')
         self._adb('shell', 'am', 'force-stop', package)
+        if start_delay > 0:
+            time.sleep(start_delay)
         self._adb('shell', 'am', 'start', '-n', component[0])
 
     def pinch(self, center_x, center_y, start_radius, end_radius, duration_ms=450, *,
