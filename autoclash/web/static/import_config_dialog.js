@@ -2,7 +2,7 @@ import {api, byId, checkbox, devicePath, element} from './api.js';
 import {accountLabel, accountName} from './account_names.js';
 import {
     HOME_SWITCH_DEFS, NUMBERS, RESOURCES, TASKS,
-    advancedSearchSummary, clanGamesSummary, getField,
+    advancedSearchSummary, armyUnitsSummary, clanGamesSummary, getField,
     magicItemSummary, normalizeClanGames,
 } from './state.js';
 
@@ -129,6 +129,10 @@ function renderPreview() {
             '高级条件',
             advancedSearchSummary(home.advanced_search, {forDetails: true}),
             Boolean(home.advanced_search?.enabled),
+        ),
+        summaryRow(
+            '流派与出兵',
+            armyUnitsSummary(home.deploy_units, home.army_styles),
         ),
         summaryRow(
             '部落竞赛',

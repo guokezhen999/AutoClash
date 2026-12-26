@@ -7,6 +7,7 @@ import time
 import numpy as np
 
 from autoclash.device.jitter import sleep_jitter
+from autoclash.vision.army_catalog import DEFAULT_DEPLOYABLE_SPELLS, match_army_style
 from autoclash.vision.battle import (
     MissingDeploymentArea,
     UnitType,
@@ -16,6 +17,9 @@ from autoclash.vision.battle import (
     deployment_mask,
     deployment_region,
     match_card,
+    siege_choices,
+    siege_menu_open,
+    siege_switch,
     totem_points,
     unit_deployed,
 )
@@ -51,7 +55,7 @@ MAX_AREA_TAPS = 5
 MAX_REGION_PROBES = 2
 PROBE_TAPS = 2
 CHECK_INTERVAL_TAPS = 8
-DEPLOYABLE_SPELLS = frozenset({'克隆法术', '狂暴法术', '图腾法术'})
+DEPLOYABLE_SPELLS = DEFAULT_DEPLOYABLE_SPELLS
 CARD_JITTER = (11, 14)
 SPELL_JITTER = (8, 8)
 REWARD_JITTER = (18, 12)
@@ -280,8 +284,12 @@ def _prepare_field(device, rng, record):
     return frame
 
 
-def _activate_heroes(device, cards, rng, record, *, event_rewards=False, frame=None):
-    heroes = [name for name, card in cards.items() if card.kind == UnitType.HERO and not card.gray]
+def _activate_heroes(device, cards, rng, record, *, event_rewards=False, frame=None, allowed_units=None):
+    heroes = [
+        name for name, card in cards.items()
+        if card.kind == UnitType.HERO and not card.gray
+        and (allowed_units is None or name in allowed_units)
+    ]
     if not heroes:
         return True
     if frame is not None:
@@ -315,13 +323,15 @@ def _activate_heroes(device, cards, rng, record, *, event_rewards=False, frame=N
     return True
 
 
-def _finish_deployment(device, frame, cards, templates, rng, record, area_frame=None, mask=None, *, event_rewards=False):
+def _finish_deployment(device, frame, cards, templates, rng, record, area_frame=None, mask=None, *,
+                       event_rewards=False, allowed_units=None):
     _check_home(frame, deployed=True)
     if exit_control(frame):
         return False
+    allowed_spells = DEPLOYABLE_SPELLS if allowed_units is None else allowed_units
     spells = [
         name for name, card in cards.items()
-        if card.kind == UnitType.SPELL and not card.gray and name in DEPLOYABLE_SPELLS
+        if card.kind == UnitType.SPELL and not card.gray and name in allowed_spells
     ]
     for name in spells:
         _check_home(frame, deployed=True)
@@ -365,7 +375,8 @@ def _finish_deployment(device, frame, cards, templates, rng, record, area_frame=
         frame = device.screenshot()
         if record:
             record('BATTLE', dict(state='AFTER_SPELL', unit=name, points=points), frame)
-    return _activate_heroes(device, cards, rng, record, event_rewards=event_rewards, frame=frame)
+    return _activate_heroes(device, cards, rng, record, event_rewards=event_rewards, frame=frame,
+                            allowed_units=allowed_units)
 
 
 def finish_battle(device, record=None, *, request_reinforcements, donate_reinforcements=False, timeout=45):
@@ -378,14 +389,19 @@ def finish_battle(device, record=None, *, request_reinforcements, donate_reinfor
 
 
 def deploy_once(device, frame, templates, *, rng=None, record=None, event_rewards=False,
-                restart_after_deploy=False, request_reinforcements=True, donate_reinforcements=False):
+                restart_after_deploy=False, request_reinforcements=True, donate_reinforcements=False,
+                deploy_units=None, army_styles=None, siege_priority=None):
     if frame is None or frame.shape != (900, 1600, 3):
         raise ValueError('需要 1600×900 战斗截图')
     _check_home(frame, deployed=False)
     if not exit_control(frame) and not (event_rewards and reward_layout(frame)):
         rng = rng if rng is not None else random.SystemRandom()
         try:
-            still_in_battle = _deploy_army(device, frame, templates, rng, record, event_rewards=event_rewards)
+            still_in_battle = _deploy_army(
+                device, frame, templates, rng, record,
+                event_rewards=event_rewards, deploy_units=deploy_units, army_styles=army_styles,
+                siege_priority=siege_priority,
+            )
         except BattleReturnedHome as error:
             if not error.deployed:
                 raise
@@ -406,7 +422,78 @@ def deploy_once(device, frame, templates, *, rng=None, record=None, event_reward
                   donate_reinforcements=donate_reinforcements)
 
 
-def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
+def _select_siege(device, frame, cards, templates, allowed, rng, record, *, siege_priority=None):
+    """Return the refreshed bar after a switch attempt, or None when no tap was needed."""
+    wanted = {name for name, template in templates.items()
+              if template.kind == UnitType.SIEGE and (allowed is None or name in allowed)}
+    if not wanted or any(card.kind == UnitType.SIEGE and unit_deployed(frame, card)
+                         for card in cards.values()):
+        return None
+    switch = siege_switch(frame)
+    if not switch:
+        return None
+
+    def next_frame():
+        sleep_jitter(0.30, 0.06, rng=rng)
+        current = device.screenshot()
+        _check_home(current)
+        _check_disconnect(current)
+        return current
+
+    device.tap(*switch, jitter=(4, 3), rng=rng)
+    for _ in range(4):
+        frame = next_frame()
+        if siege_menu_open(frame):
+            break
+    else:
+        logger.info('未检测到更换部队面板，仅使用已确认的当前卡槽')
+        return frame, battle_cards(frame, templates)
+
+    choices = siege_choices(frame, templates)
+    priority = [name for name in siege_priority or () if name in wanted]
+    rank = {name: i for i, name in enumerate(priority)}
+    choice = min(
+        ((name, card) for name, card in choices if name in wanted),
+        key=lambda item: (rank.get(item[0], len(priority)), item[1].center[0]),
+        default=None,
+    )
+    name = choice[0] if choice else None
+    if record:
+        record('BATTLE', dict(state='SIEGE_MENU', choices=[name for name, _ in choices],
+                              priority=priority, selected=name), frame)
+    if choice:
+        card = choice[1]
+        logger.info('攻城机器顺序 %s，选择 %s，面板位置 %s',
+                    ' → '.join(priority) or '从左到右', name, card.center)
+        device.tap(*card.center, jitter=(7, 8), rng=rng)
+    else:
+        # Dismiss on the dimmed card bar, never on a potential deployment point.
+        logger.info('面板中没有可识别的已选攻城机器，关闭面板')
+        device.tap(60, 825, jitter=(5, 5), rng=rng)
+
+    for _ in range(5):
+        frame = next_frame()
+        if siege_menu_open(frame):
+            continue
+        if not choice or exit_control(frame):
+            break
+        try:
+            if not match_card(frame, name, templates[name]).gray:
+                break
+        except ValueError:
+            # Wait for the new portrait to settle before scanning the whole bar again.
+            continue
+    if siege_menu_open(frame):
+        raise ValueError('更换部队面板未关闭，停止下兵')
+    updated = battle_cards(frame, templates)
+    if choice and (name not in updated or updated[name].gray):
+        logger.info('切换后未能确认%s，本场跳过攻城机器', name)
+        updated = {key: card for key, card in updated.items() if card.kind != UnitType.SIEGE}
+    return frame, updated
+
+
+def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, deploy_units=None,
+                 army_styles=None, siege_priority=None):
     rng = rng if rng is not None else random.SystemRandom()
     frame = _prepare_field(device, rng, record)
     _check_home(frame, deployed=False)
@@ -418,22 +505,47 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
     )
     if not in_battle_now:
         return False
-    state = inspect_opponent(frame)['state']
     cards = battle_cards(frame, templates)
-    troops = [name for name, card in cards.items() if card.kind == UnitType.TROOP]
-    heroes = [name for name, card in cards.items() if card.kind == UnitType.HERO]
-    machines = [name for name, card in cards.items() if card.kind == UnitType.SIEGE]
+    detected = [name for name, card in cards.items() if card.kind == UnitType.TROOP]
+    style = match_army_style(army_styles, detected)
+    if style:
+        deploy_units = style['deploy_units']
+        siege_priority = style.get('siege_priority')
+    allowed = None if deploy_units is None else frozenset(deploy_units)
+    style_name = style['name'] if style else '默认方案'
+    logger.info('检测到兵种 %s，使用流派 %s', '、'.join(detected) or '无', style_name)
+    if record:
+        record('BATTLE', dict(state='ARMY_STYLE', style=style_name, troops=detected,
+                              deploy_units=sorted(allowed) if allowed is not None else None), frame)
+
+    refreshed = _select_siege(device, frame, cards, templates, allowed, rng, record,
+                              siege_priority=siege_priority)
+    if refreshed is not None:
+        frame, cards = refreshed
+        in_battle_now, frame = _assert_still_in_battle(
+            device, frame, record, deployed=False, event_rewards=event_rewards, rng=rng,
+        )
+        if not in_battle_now:
+            return False
+    state = inspect_opponent(frame)['state']
+
+    def selected(kind):
+        return [name for name, card in cards.items()
+                if card.kind == kind and (allowed is None or name in allowed)]
+
+    troops = selected(UnitType.TROOP)
+    heroes = selected(UnitType.HERO)
+    machines = selected(UnitType.SIEGE)[:1]
     rng.shuffle(heroes)
     order = troops + heroes + machines
     if not order:
+        if allowed is not None:
+            raise ValueError('未识别到已勾选的可部署兵种、英雄或攻城机器')
         raise ValueError('未识别到可部署的兵种、英雄或攻城机器')
     in_battle = state == 'IN_BATTLE'
-    if in_battle:
-        if heroes and all(cards[name].gray for name in heroes):
-            logger.info('所有英雄技能均不可用，停止操作')
-            return False
-        if all(unit_deployed(frame, cards[name]) for name in order):
-            return _finish_deployment(device, frame, cards, templates, rng, record, event_rewards=event_rewards)
+    if in_battle and all(unit_deployed(frame, cards[name]) for name in order):
+        return _finish_deployment(device, frame, cards, templates, rng, record,
+                                  event_rewards=event_rewards, allowed_units=allowed)
     pending = [(name, cards[name], card_count(frame, cards[name])) for name in order
                if not (unit_deployed(frame, cards[name]) if in_battle else cards[name].gray)]
     if not pending:
@@ -573,7 +685,7 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
             if pre_deployed:
                 logger.info('探测区域未下出剩余单位，继续后续流程')
                 return _finish_deployment(device, frame, cards, templates, rng, record, area_frame, mask,
-                                          event_rewards=event_rewards)
+                                          event_rewards=event_rewards, allowed_units=allowed)
             raise MissingDeploymentArea(f'探测 {MAX_REGION_PROBES} 处区域后仍未成功下出任何兵种')
 
     rows, columns = np.nonzero(region)
@@ -668,4 +780,5 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False):
         frame = device.screenshot()
         _check_home(frame, deployed=any_deployed)
         record('BATTLE', dict(state='AFTER_DEPLOY'), frame)
-    return _finish_deployment(device, frame, cards, templates, rng, record, area_frame, mask, event_rewards=event_rewards)
+    return _finish_deployment(device, frame, cards, templates, rng, record, area_frame, mask,
+                              event_rewards=event_rewards, allowed_units=allowed)

@@ -1,6 +1,6 @@
 import {ICONS, api, byId, devicePath, element} from './api.js';
 import {accountName, initAccountNames} from './account_names.js';
-import {firstIssue, formatResolution, runKindLabel, navigate, parseHash, setClanGamesCatalog, setMagicItemCatalog} from './state.js';
+import {firstIssue, formatResolution, runKindLabel, navigate, parseHash, setArmyCatalog, setClanGamesCatalog, setMagicItemCatalog} from './state.js';
 import {DEFAULT_SPECIAL_MODE, renderSpecialView, resolveSpecialMode} from './special_view.js';
 import {renderConfigView, syncConfigControls} from './config_view.js';
 import {initLaunchBar, launchParams, syncLaunchBar, syncLaunchLive} from './launch_bar.js';
@@ -485,6 +485,7 @@ function observe(view) {
 async function select(device, info = '') {
     if (current?.pending) await current.writes;
     byId('clan-games-dialog').close();
+    byId('home-army-dialog').close();
     closeDeviceDialog();
     closeAccountsDialog();
     closeImportConfigDialog();
@@ -511,6 +512,7 @@ async function select(device, info = '') {
         if (current !== view) return;
         setMagicItemCatalog(view.data.magic_items);
         setClanGamesCatalog(view.data.clan_games_tasks);
+        setArmyCatalog(view.data.army_units);
         renderActiveView(true);
     } catch (error) {
         view.error = error.message;

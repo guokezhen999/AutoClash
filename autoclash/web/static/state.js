@@ -4,6 +4,7 @@ export const TASKS = {sell: '出售', buy: '购买', capital: '都城', home: '�
 export const TASK_LABELS = {
     ...TASKS,
     clan_games: '部落竞赛',
+    clan_war: '部落战',
     cwl_medals: '联赛奖章',
     donate: '捐兵专用',
     scan: '检测账号',
@@ -43,9 +44,17 @@ export const HOME_SWITCH_DEFS = [
     {key: 'restart_after_deploy', label: '进攻后重进'},
 ];
 export const MAX_INT = 2147483647;
+export const ARMY_CATEGORY_ORDER = [
+    ['troop', '兵种'],
+    ['spell', '法术'],
+    ['hero', '英雄'],
+    ['siege', '攻城机器'],
+];
+const DEPLOY_ENTRY_CATEGORIES = new Set(['troop', 'hero', 'siege']);
 
 let magicItemCatalog = {sell: [], buy: []};
 let clanGamesCatalog = [];
+let armyCatalog = [];
 
 export function setMagicItemCatalog(catalog) {
     if (catalog && Array.isArray(catalog.sell) && Array.isArray(catalog.buy)) {
@@ -65,6 +74,90 @@ export function setClanGamesCatalog(tasks) {
 
 export function getClanGamesCatalog() {
     return clanGamesCatalog;
+}
+
+export function setArmyCatalog(units) {
+    if (Array.isArray(units)) {
+        armyCatalog = units;
+    }
+}
+
+export function getArmyCatalog() {
+    return armyCatalog;
+}
+
+export function defaultArmyUnits() {
+    return armyCatalog.filter(item => item.default !== false).map(item => item.id);
+}
+
+export function normalizeArmyUnits(raw) {
+    const catalogIds = armyCatalog.map(item => item.id);
+    if (Array.isArray(raw)) {
+        const seen = new Set(raw.filter(id => typeof id === 'string'));
+        return catalogIds.length
+            ? catalogIds.filter(id => seen.has(id))
+            : [...seen];
+    }
+    return defaultArmyUnits();
+}
+
+export function armyUnitsIssue(raw) {
+    if (!armyCatalog.length) return '';
+    const selected = normalizeArmyUnits(raw);
+    if (!selected.length) {
+        return '请至少选择一项要放置的兵种、英雄或攻城机器';
+    }
+    const byId = new Map(armyCatalog.map(item => [item.id, item]));
+    if (!selected.some(id => DEPLOY_ENTRY_CATEGORIES.has(byId.get(id)?.category))) {
+        return '请至少选择一项要放置的兵种、英雄或攻城机器（不能仅勾选法术）';
+    }
+    return '';
+}
+
+export function armyStylesIssue(styles = []) {
+    const names = new Set();
+    const troops = new Set(armyCatalog.filter(item => item.category === 'troop').map(item => item.id));
+    for (const [index, style] of styles.entries()) {
+        const name = style.name.trim();
+        if (!name || names.has(name)) return `第 ${index + 1} 个流派名称为空或重复`;
+        names.add(name);
+        if (!style.match_troops.length || style.match_troops.some(id => !troops.has(id))) {
+            return `流派「${name}」请选择有效的识别兵种`;
+        }
+        if (normalizeArmyUnits(style.deploy_units).length !== style.deploy_units.length) {
+            return `流派「${name}」包含已失效的放置单位，请重新选择`;
+        }
+        const issue = armyUnitsIssue(style.deploy_units);
+        if (issue) return `流派「${name}」${issue}`;
+    }
+    return '';
+}
+
+export function armyUnitsSummary(raw, styles = []) {
+    if (styles.length) return `${styles.length} 个流派 · ${styles.map(style => style.name).join(' → ')} · 默认方案`;
+    const selected = normalizeArmyUnits(raw);
+    if (!armyCatalog.length) {
+        return selected.length ? `已选 ${selected.length} 项` : '默认配置';
+    }
+    if (!selected.length) return '未选择单位';
+    const selectedSet = new Set(selected);
+    const groups = new Map();
+    for (const [key, label] of ARMY_CATEGORY_ORDER) {
+        groups.set(key, {label, selected: 0, total: 0});
+    }
+    for (const unit of armyCatalog) {
+        const key = String(unit.category || 'other').trim() || 'other';
+        const label = String(unit.category_label || '').trim() || '其他';
+        if (!groups.has(key)) groups.set(key, {label, selected: 0, total: 0});
+        const entry = groups.get(key);
+        entry.total += 1;
+        if (selectedSet.has(unit.id)) entry.selected += 1;
+    }
+    const parts = [];
+    for (const entry of groups.values()) {
+        if (entry.total > 0) parts.push(`${entry.label} ${entry.selected}/${entry.total}`);
+    }
+    return parts.join(' · ');
 }
 
 export function defaultClanGamesTasks() {
@@ -152,6 +245,7 @@ export const runKindLabel = kind => ({
     scan: '检测账号',
     cwl_medals: '查看联赛奖章',
     donate: '捐兵专用',
+    clan_war: '部落战',
 }[kind] || '任务运行');
 
 export function formatResolution(device) {
@@ -287,6 +381,8 @@ export function accountIssue(account) {
         if (advError) return advError;
         const cgError = clanGamesIssue(home.clan_games);
         if (cgError) return cgError;
+        const armyError = armyUnitsIssue(home.deploy_units) || armyStylesIssue(home.army_styles);
+        if (armyError) return armyError;
         if (RESOURCES.every(key => home[key] == null) && !hasActiveAdvancedSearch(home.advanced_search)) {
             return '已开启家乡进攻，请至少填写一项资源门槛或启用高级条件';
         }

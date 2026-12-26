@@ -5,6 +5,7 @@ from functools import lru_cache
 
 from autoclash.device.jitter import sleep_jitter
 from autoclash.runner.queue import RESOURCES, TASKS, has_active_advanced_search, normalize_advanced_search
+from autoclash.vision.army_catalog import normalize_army_units
 from autoclash.vision.battle import load_templates
 from autoclash.vision.clan_games_catalog import normalize_clan_games_config
 from autoclash.vision.home import read_home_resources, resources_exceed_ratio
@@ -13,6 +14,7 @@ from autoclash.workflows.account import detect_accounts, detect_current_account,
 from autoclash.workflows.buy_magic_item import buy_verified
 from autoclash.workflows.capital import DEFAULT_DONATE_THRESHOLD, raid_once
 from autoclash.workflows.clan_games import run_clan_games
+from autoclash.workflows.clan_war import attack_clan_war
 from autoclash.workflows.cwl_medal import check_cwl_medals
 from autoclash.workflows.interrupt import ReconnectedToHome
 from autoclash.workflows.launcher import recover_home, wait_home
@@ -150,6 +152,10 @@ def _home(device, settings, report, *, account_name=None, capture=None,
           skip_storage_ratio=None, stats=None, deadline=None):
     minimums = {key: settings[key] for key in RESOURCES if settings[key] is not None}
     advanced_search = normalize_advanced_search(settings.get('advanced_search'))
+    deploy_units = (
+        normalize_army_units(settings['deploy_units'], strict=False)
+        if settings.get('deploy_units') is not None else None
+    )
     restart = bool(settings.get('restart_after_deploy'))
     total = 1 if restart else settings['battles']
     maximum = settings['max_skips']
@@ -218,12 +224,21 @@ def _home(device, settings, report, *, account_name=None, capture=None,
             maybe_run_clan_games()
         progress['skip_count'] = 0
         report('running', f'家乡第 {number}/{total} 场 · 搜索对手', progress)
-        result = search_opponent(device, minimums, _templates(), record=record, max_skips=maximum,
-                                 event_rewards=settings['event_rewards'], on_skip=skipped,
-                                 donate_reinforcements=settings.get('donate_reinforcements', False),
-                                 request_reinforcements=settings.get('request_reinforcements', True),
-                                 restart_after_deploy=restart,
-                                 advanced_search=advanced_search)
+        search_kwargs = dict(
+            record=record, max_skips=maximum,
+            event_rewards=settings['event_rewards'], on_skip=skipped,
+            donate_reinforcements=settings.get('donate_reinforcements', False),
+            request_reinforcements=settings.get('request_reinforcements', True),
+            restart_after_deploy=restart,
+            advanced_search=advanced_search,
+        )
+        if deploy_units is not None:
+            search_kwargs['deploy_units'] = deploy_units
+        if settings.get('siege_priority'):
+            search_kwargs['siege_priority'] = settings['siege_priority']
+        if settings.get('army_styles'):
+            search_kwargs['army_styles'] = settings['army_styles']
+        result = search_opponent(device, minimums, _templates(), **search_kwargs)
         if result['status'] == 'LIMIT':
             return 'limit', f'换人达到上限，已回营，本轮完成 {number - 1}/{total} 场', progress
         if result['status'] == 'RECONNECTED':
@@ -247,8 +262,10 @@ def _perform(device, task, account, report, capture=None, *, stats=None, on_erro
             skip_storage_ratio=account.get('skip_storage_ratio'), stats=stats,
         )
     if task == 'capital':
-        record = capture.screen_recorder(account=name, task='capital') if capture else None
         base_capital = stats['capital_attacks'] if stats is not None else 0
+        if stats is not None and stats.get('capital_finished'):
+            return 'done', '本次运行已完成都城突袭', {'status': 'NO_CHANCES', 'capital_attacks': base_capital}
+        record = capture.screen_recorder(account=name, task='capital') if capture else None
 
         def on_raid(count):
             if stats is not None:
@@ -267,6 +284,8 @@ def _perform(device, task, account, report, capture=None, *, stats=None, on_erro
             result = dict(result, capital_attacks=stats['capital_attacks'])
         if result['status'] == 'RECONNECTED':
             return 'skipped', f'都城进攻中途掉线重连回营，已跳过（已完成 {raids} 次突袭）', result
+        if stats is not None and raids:
+            stats['capital_finished'] = True
         return 'done', f'已回营 · 突袭 {raids} 次', result
     record = capture.screen_recorder(account=name, task=task) if capture else None
     if task == 'sell':
@@ -413,6 +432,49 @@ def execute_cwl_medals(device, queue, emit, capture=None, *, account_directory=N
         active_name, had_issue = _run_single_task_account(
             device, account, active_name=active_name,
             start_label='准备查看奖章', reconnect_fallback='掉线重连已回到家乡，跳过当前步骤',
+            emit=emit, capture=capture, body=body,
+        )
+        partial |= had_issue
+    return 'partial' if partial else 'done'
+
+
+def execute_clan_war(device, queue, emit, capture=None, *, account_directory=None):
+    ordered, active_name = _prepare_queue(device, queue, emit, capture, account_directory)
+    partial = False
+    for account in ordered:
+        ordinal = account['ordinal']
+        targets = account['targets']
+        deploy_units = (
+            normalize_army_units(account['deploy_units'], strict=False)
+            if account.get('deploy_units') is not None else None
+        )
+
+        def body(_home_frame, report, begin_task):
+            record, _ = begin_task('clan_war')
+            target_desc = '、'.join(f"{t['index']}号({t['direction']})" for t in targets)
+            report('running', f'开始部落战（目标：{target_desc}）')
+            result = attack_clan_war(
+                device, targets, _templates(),
+                deploy_units=deploy_units, record=record,
+            )
+            status = result.get('status')
+            attacks = result.get('completed_attacks', 0)
+            if status == 'NO_WAR_ENTRANCE':
+                msg = '无部落战入口或无剩余进攻次数'
+            elif status == 'NOT_BATTLE_DAY':
+                msg = '当前不在战斗日'
+            elif status == 'NO_CHANCES':
+                msg = '无剩余进攻次数'
+            else:
+                attacked = result.get('attacked_targets') or []
+                attacked_desc = '、'.join(f"{t['index']}号({t['direction']})" for t in attacked)
+                msg = f'完成 {attacks} 次进攻（{attacked_desc}）' if attacked else '未执行进攻（目标均不可攻打）'
+            report('done', msg, result)
+            emit('done', msg, ordinal=ordinal)
+
+        active_name, had_issue = _run_single_task_account(
+            device, account, active_name=active_name,
+            start_label='准备部落战', reconnect_fallback='掉线重连已回到家乡，跳过当前账号',
             emit=emit, capture=capture, body=body,
         )
         partial |= had_issue

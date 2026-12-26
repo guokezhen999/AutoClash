@@ -304,7 +304,7 @@ def _parse_int(text, *, min_value=None, max_value=None, allow_leading_zero=False
 
 
 def read_int(image, *, mode='auto', min_value=None, max_value=None,
-             allow_leading_zero=False, min_height=64):
+             allow_leading_zero=False, min_height=64, correct_o=False):
     """Read an integer from an image crop (supports space-separated thousands)."""
     if image is None or not image.size:
         return None
@@ -314,6 +314,8 @@ def read_int(image, *, mode='auto', min_value=None, max_value=None,
             image, mode=current_mode, lang='eng', min_height=min_height,
             psm=7, digits_only=True,
         )
+        if correct_o and any(char.isdecimal() for char in text):
+            text = text.replace('O', '0').replace('o', '0')
         value = _parse_int(
             text, min_value=min_value, max_value=max_value,
             allow_leading_zero=allow_leading_zero,

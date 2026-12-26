@@ -1,3 +1,4 @@
+from autoclash.vision.army_catalog import army_styles_issue, army_units_issue
 from autoclash.vision.clan_games_catalog import clan_games_issue
 from autoclash.vision.magic_item_catalog import DEFAULT_BUY_ITEMS, DEFAULT_SELL_ITEMS
 from autoclash.workflows.search_config import (
@@ -30,6 +31,9 @@ def build_queue(accounts):
             cg_error = clan_games_issue(home.get('clan_games'))
             if cg_error:
                 raise ValueError(f"{account['name']} {cg_error}")
+            army_error = army_units_issue(home.get('deploy_units')) or army_styles_issue(home.get('army_styles'))
+            if army_error:
+                raise ValueError(f"{account['name']} {army_error}")
             has_normal = any(home[key] is not None for key in RESOURCES)
             if not has_normal and not has_active_advanced_search(home.get('advanced_search')):
                 raise ValueError(f"{account['name']} 请至少设置一项家乡资源门槛或启用高级条件")

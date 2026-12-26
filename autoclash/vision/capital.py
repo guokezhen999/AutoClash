@@ -23,7 +23,7 @@ def capital_templates():
             if template.kind in (UnitType.TROOP, UnitType.SPELL)}
 
 
-def _digits(mask, size):
+def _digits(mask, size, *, correct_o=False):
     left, top, width, height = cv2.boundingRect(mask)
     if not width or not height:
         return None
@@ -34,7 +34,7 @@ def _digits(mask, size):
             if (0 < col and col + span < width and 0 < row and row + length < height
                     and 0.42 <= length / height <= 0.7 and abs(row + length / 2 - height / 2) < height * 0.12):
                 return 0
-    value = read_int(255 - tight, mode='raw', min_value=0)
+    value = read_int(255 - tight, mode='raw', min_value=0, correct_o=correct_o)
     if value is not None and len(str(value)) == size:
         return value
     return None
@@ -312,7 +312,7 @@ def capital_army(frame):
             if glyphs[0][1][1] >= min_top + 2 or glyphs[0][1][3] <= max_height - 2:
                 glyphs = glyphs[1:]
         digits = [index for index, _ in glyphs]
-        number = _digits(np.isin(labels, digits).astype(np.uint8) * 255, len(digits))
+        number = _digits(np.isin(labels, digits).astype(np.uint8) * 255, len(digits), correct_o=True)
         if number is None or number < 1:
             raise ValueError(f'{name}数量不明')
         army[name] = (card, number)
@@ -405,13 +405,16 @@ def _raid_masks(frame):
     return deployment, spell_score
 
 
-def _dense_spell_points(score_map, frame_shape, count, *, spacing=140):
+def _dense_spell_points(score_map, frame_shape, count, *, spacing=140, avoid=()):
     if count <= 0:
         return []
     height, width = frame_shape[:2]
     field_h, field_w = score_map.shape
     radius = max(1, round(spacing * field_w / width))
     working = score_map.copy()
+    for x, y in avoid:
+        center = (round(x * field_w / width), round(y * field_h / height))
+        cv2.circle(working, center, radius // 2, 0.0, -1)
     points = []
     for _ in range(count):
         index = int(np.argmax(working))
@@ -423,13 +426,29 @@ def _dense_spell_points(score_map, frame_shape, count, *, spacing=140):
     return points
 
 
-def raid_points(frame, rng, army):
+def _retry_area(deployment, previous):
+    # Prefer the interior of a different patch. Keep small deployment zones usable.
+    for radius in (24, 0):
+        available = deployment.copy()
+        for point in previous:
+            cv2.circle(available, point, radius, 0, -1)
+        if available.any():
+            distance = cv2.distanceTransform(available, cv2.DIST_L2, 5)
+            return (distance >= distance.max() * 0.5).astype(np.uint8)
+    return deployment
+
+
+def raid_points(frame, rng, army, *, previous=None):
     troop_count = sum(count for card, count in army.values() if card.kind == UnitType.TROOP)
     spell_count = sum(count for card, count in army.values() if card.kind == UnitType.SPELL)
     deployment, spell_score = _raid_masks(frame)
+    last_spells = ()
+    if previous is not None:
+        last_troops, last_spells = previous
+        deployment = _retry_area(deployment, last_troops + last_spells)
     region = deployment_region(deployment, rng=rng)
     troops = sample_deployment_points(region, troop_count, rng=rng)
-    spells = _dense_spell_points(spell_score, frame.shape, spell_count)
+    spells = _dense_spell_points(spell_score, frame.shape, spell_count, avoid=last_spells)
     if len(spells) < spell_count:
         spells.extend(sample_deployment_points(region, spell_count - len(spells), rng=rng))
     return troops, spells

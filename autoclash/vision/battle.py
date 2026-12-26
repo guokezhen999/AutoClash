@@ -6,11 +6,11 @@ import random
 import cv2
 import numpy as np
 
+from autoclash.vision.army_catalog import ARMY_DIR
 from autoclash.vision.ocr import read_int, read_text
-from autoclash.vision.template import is_faded, load_template, match_template
+from autoclash.vision.template import is_faded, load_template, match_all, match_template
 
 
-ARMY_DIR = Path(__file__).resolve().parents[2] / 'res' / 'template' / 'army'
 _HUD_BOXES = (
     (0, 0, 300, 294),        # 左上对手与战利品信息
     (656, 0, 944, 100),      # 顶部倒计时/战斗标题
@@ -127,6 +127,44 @@ def battle_cards(frame, templates):
             continue
         cards[name] = card
     return dict(sorted(cards.items(), key=lambda item: item[1].center[0]))
+
+
+def siege_switch(frame):
+    """The green switch also appears when the equipped machine has no portrait template."""
+    _validate_frame(frame)
+    hit = match_template(frame, load_template(ARMY_DIR / 'siege_switch.png'),
+                         roi=(0, 815, 1600, 900), scales=(1.0, 1.08, 0.9, 1.25), threshold=0.80)
+    return hit.center if hit else None
+
+
+def siege_menu_open(frame):
+    # The switch remains visible under the dim overlay. Only the title confirms the menu.
+    _validate_frame(frame)
+    return match_template(frame, load_template(ARMY_DIR / 'siege_menu.png'),
+                          roi=(0, 465, 1600, 590), threshold=0.82) is not None
+
+
+def siege_choices(frame, templates):
+    """Read the enlarged row, retaining duplicate machines in screen order."""
+    if not siege_menu_open(frame):
+        return []
+    choices = []
+    for name, template in templates.items():
+        if template.kind != UnitType.SIEGE:
+            continue
+        hits = match_all(frame, template.image, roi=(0, 560, 1600, 720),
+                         scales=(1.25, 1.2, 1.1, 1.0), threshold=0.80, min_distance=54)
+        for hit in hits:
+            if is_faded(frame[hit.top:hit.bottom, hit.left:hit.right]):
+                continue
+            card = _to_card(hit, template.kind, template.image.shape[0])
+            choices.append((name, card))
+    # Resolve competing templates on one slot by score, but never rank different slots by score.
+    slots = []
+    for name, card in sorted(choices, key=lambda item: -item[1].score):
+        if all(abs(card.center[0] - other.center[0]) >= 54 for _, other in slots):
+            slots.append((name, card))
+    return sorted(slots, key=lambda item: item[1].center[0])
 
 
 def card_faded(frame, card):

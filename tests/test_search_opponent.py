@@ -36,6 +36,12 @@ class SearchOpponentTest(unittest.TestCase):
         return search.search_opponent(self.device, {'gold': 100, 'elixir': 100}, {},
                                       max_skips=limit, on_skip=self.skips.append)
 
+    def test_siege_priority_reaches_deployment(self):
+        self.inspect.side_effect = [preview(200)]
+        priority = ['飞艇', '空中战车']
+        search.search_opponent(self.device, {'gold': 100}, {}, siege_priority=priority)
+        self.assertEqual(self.deploy.call_args.kwargs['siege_priority'], priority)
+
     def test_missing_required_resource_skips_on_first_read(self):
         result = self.search(preview(200, None), {'state': 'SEARCHING'}, preview(200))
         self.assertEqual(result['status'], 'DEPLOYED')

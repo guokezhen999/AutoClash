@@ -3,6 +3,8 @@ import {accountName, accountSubtitle} from './account_names.js';
 import {MAX_INT} from './state.js';
 
 const STORAGE_PREFIX = 'autoclash:special:donate:';
+const CLAN_WAR_STORAGE_PREFIX = 'autoclash:special:clan-war:';
+const CLAN_WAR_DIRECTIONS = ['上', '下', '左', '右', '左上', '右上', '左下', '右下'];
 
 const DEFAULT_DONATE_CONFIG = () => ({
     durationMinutes: '30',
@@ -10,7 +12,50 @@ const DEFAULT_DONATE_CONFIG = () => ({
     selected: {},
 });
 
+const DEFAULT_CLAN_WAR_CONFIG = () => ({
+    target1Index: '1',
+    target1Direction: '左上',
+    target2Index: '2',
+    target2Direction: '右下',
+    selected: {},
+});
+
 const donateConfigs = new Map();
+const clanWarConfigs = new Map();
+
+function loadClanWarConfig(serial) {
+    if (clanWarConfigs.has(serial)) return clanWarConfigs.get(serial);
+    const cfg = DEFAULT_CLAN_WAR_CONFIG();
+    try {
+        const raw = localStorage.getItem(CLAN_WAR_STORAGE_PREFIX + serial);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+                if (parsed.target1Index != null) cfg.target1Index = String(parsed.target1Index);
+                if (CLAN_WAR_DIRECTIONS.includes(parsed.target1Direction)) cfg.target1Direction = parsed.target1Direction;
+                if (parsed.target2Index != null) cfg.target2Index = String(parsed.target2Index);
+                if (CLAN_WAR_DIRECTIONS.includes(parsed.target2Direction)) cfg.target2Direction = parsed.target2Direction;
+                if (parsed.selected && typeof parsed.selected === 'object') cfg.selected = parsed.selected;
+            }
+        }
+    } catch {}
+    clanWarConfigs.set(serial, cfg);
+    return cfg;
+}
+
+function saveClanWarConfig(serial, cfg) {
+    try {
+        localStorage.setItem(CLAN_WAR_STORAGE_PREFIX + serial, JSON.stringify(cfg));
+    } catch {}
+}
+
+function parseWarIndex(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text) return null;
+    const value = Number(text);
+    if (!Number.isInteger(value) || value < 1 || value > 50) return NaN;
+    return value;
+}
 
 function loadDonateConfig(serial) {
     if (donateConfigs.has(serial)) return donateConfigs.get(serial);
@@ -346,14 +391,143 @@ function renderDonate(content, sub, ctx) {
     sync();
 }
 
-function renderComingSoon(content, sub, _ctx, mode) {
-    sub.textContent = mode.description;
-    const panel = element('section', null, 'panel placeholder special-coming-soon');
-    panel.append(
-        element('strong', `${mode.label} · 即将支持`),
-        element('p', '后续将在此接入部落战相关自动化能力。', 'muted'),
-    );
-    content.replaceChildren(panel);
+function renderClanWar(content, sub, ctx) {
+    const {accounts, device, locked, busy, action, live, onLaunch, onStop} = ctx;
+    sub.textContent = '指定对方 2 个进攻序号与各自下兵位置，出现 1 星后自动结束战斗并继续下一次进攻。';
+
+    if (!accounts.length) {
+        content.replaceChildren(buildEmptyPanel());
+        return;
+    }
+
+    const cfg = loadClanWarConfig(device.serial);
+    const persist = () => saveClanWarConfig(device.serial, cfg);
+
+    for (const account of accounts) {
+        if (!(account.name in cfg.selected)) cfg.selected[account.name] = Boolean(account.selected);
+    }
+
+    const {panel, syncCount} = buildAccountsPanel({
+        ariaLabel: '部落战账号',
+        accounts,
+        isChecked: account => Boolean(cfg.selected[account.name]),
+        locked,
+        footText: '依次切换所选账号，从家乡进入部落战并按设定序号与方向进攻（使用各账号家乡配置中的出兵设置），1 星后退出并返回家乡。',
+        onToggle: (account, checked) => {
+            cfg.selected[account.name] = checked;
+            persist();
+            sync();
+        },
+        onToggleAll: checked => {
+            accounts.forEach(account => {
+                cfg.selected[account.name] = checked;
+            });
+            persist();
+            sync();
+        },
+    });
+
+    function buildTargetParam(labelText, indexKey, dirKey) {
+        const wrap = element('label', null, 'param');
+        const idxInput = element('input');
+        idxInput.type = 'number';
+        idxInput.min = '1';
+        idxInput.max = '50';
+        idxInput.step = '1';
+        idxInput.placeholder = indexKey === 'target2Index' ? '可选' : '1~50';
+        idxInput.value = cfg[indexKey];
+        idxInput.disabled = locked;
+        idxInput.setAttribute('aria-label', `${labelText}对方序号`);
+        idxInput.oninput = () => {
+            cfg[indexKey] = idxInput.value.trim();
+            persist();
+            sync();
+        };
+
+        const dirSelect = element('select');
+        dirSelect.disabled = locked;
+        dirSelect.setAttribute('aria-label', `${labelText}下兵位置`);
+        for (const dir of CLAN_WAR_DIRECTIONS) {
+            const opt = element('option', dir);
+            opt.value = dir;
+            dirSelect.append(opt);
+        }
+        dirSelect.value = cfg[dirKey];
+        dirSelect.onchange = () => {
+            cfg[dirKey] = dirSelect.value;
+            persist();
+            sync();
+        };
+
+        wrap.append(element('span', labelText), idxInput, element('span', '号'), dirSelect);
+        return wrap;
+    }
+
+    const target1Param = buildTargetParam('第1次', 'target1Index', 'target1Direction');
+    const target2Param = buildTargetParam('第2次', 'target2Index', 'target2Direction');
+
+    function parseTargets() {
+        const idx1 = parseWarIndex(cfg.target1Index);
+        const idx2 = parseWarIndex(cfg.target2Index);
+        if (idx1 === null) return {ok: false, error: '请填写第 1 次进攻的对方序号（1~50）'};
+        if (Number.isNaN(idx1)) return {ok: false, error: '第 1 次序号需为 1~50 的整数'};
+        if (Number.isNaN(idx2)) return {ok: false, error: '第 2 次序号需为 1~50 的整数或留空'};
+        if (idx2 !== null && idx1 === idx2) return {ok: false, error: '两次进攻的对方序号不能相同'};
+        const targets = [{index: idx1, direction: cfg.target1Direction}];
+        if (idx2 !== null) targets.push({index: idx2, direction: cfg.target2Direction});
+        return {ok: true, targets};
+    }
+
+    function buildPayload() {
+        const parsed = parseTargets();
+        if (!parsed.ok) return null;
+        const accountIds = accounts
+            .filter(account => cfg.selected[account.name])
+            .map(account => account.id);
+        if (!accountIds.length) return null;
+        return {account_ids: accountIds, targets: parsed.targets};
+    }
+
+    const launch = buildLaunchBar({
+        busy,
+        action,
+        live,
+        locked,
+        startLabel: '开始部落战',
+        params: [target1Param, target2Param],
+        onStart: () => {
+            const payload = buildPayload();
+            if (payload) onLaunch('clan-war', payload);
+        },
+        onStop,
+    });
+
+    function sync() {
+        const count = accounts.filter(account => cfg.selected[account.name]).length;
+        syncCount(count);
+        const parsed = parseTargets();
+        const valid = Boolean(count && parsed.ok);
+        launch.startBtn.disabled = locked || !valid;
+        if (!busy) {
+            let warn = false;
+            let text = '';
+            if (!count) {
+                text = '请至少选择一个账号';
+                warn = true;
+            } else if (!parsed.ok) {
+                text = parsed.error;
+                warn = true;
+            } else {
+                const desc = parsed.targets.map(t => `${t.index}号(${t.direction})`).join('、');
+                text = `将执行 ${count} 个账号 · 目标 ${desc}`;
+            }
+            launch.hint.textContent = text;
+            launch.hint.classList.toggle('warn', warn);
+        }
+    }
+
+    content.replaceChildren(panel, launch.bar);
+    sync();
 }
 
 export const SPECIAL_MODES = [
@@ -372,9 +546,8 @@ export const SPECIAL_MODES = [
     {
         id: 'clan-war',
         label: '部落战',
-        description: '部落战辅助与自动进攻（预留扩展）',
-        comingSoon: true,
-        render: renderComingSoon,
+        description: '指定对方 2 个序号与下兵方向自动进攻，1 星结束',
+        render: renderClanWar,
     },
 ];
 

@@ -2,6 +2,7 @@ from typing import Annotated, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from autoclash.vision.army_catalog import army_styles_issue, default_army_units, load_army_catalog, normalize_army_units
 from autoclash.vision.clan_games_catalog import default_clan_games_tasks, normalize_clan_games_tasks
 from autoclash.vision.magic_item_catalog import normalize_buy_items, normalize_sell_items
 from autoclash.workflows.search_config import combo_condition_issue, weighted_condition_issue
@@ -62,7 +63,39 @@ class ClanGames(StrictModel):
         return list(normalize_clan_games_tasks(value, strict=True))
 
 
-class Home(StrictModel):
+class SiegePreferences(StrictModel):
+    # Empty keeps the original left-to-right selection for existing accounts.
+    siege_priority: list[str] = Field(default_factory=list)
+
+    @field_validator('siege_priority')
+    @classmethod
+    def check_priority(cls, value):
+        catalog = load_army_catalog()
+        if any(name not in catalog or catalog[name].category != 'siege' for name in value):
+            raise ValueError('优先级只能包含已知的攻城机器')
+        if len(value) != len(set(value)):
+            raise ValueError('攻城机器优先级不能重复')
+        return value
+
+
+class ArmyStyle(SiegePreferences):
+    name: str
+    match_troops: list[str]
+    mode: Literal['all', 'any'] = 'all'
+    deploy_units: list[str]
+
+    @field_validator('name')
+    @classmethod
+    def trim_name(cls, value):
+        return value.strip()
+
+    @field_validator('match_troops', 'deploy_units')
+    @classmethod
+    def check_units(cls, value):
+        return list(normalize_army_units(value))
+
+
+class Home(SiegePreferences):
     enabled: bool = False
     battles: Positive = 1
     max_skips: Count = 0
@@ -71,12 +104,27 @@ class Home(StrictModel):
     dark_elixir: Optional[Count] = None
     advanced_search: AdvancedSearch = Field(default_factory=AdvancedSearch)
     clan_games: ClanGames = Field(default_factory=ClanGames)
+    deploy_units: list[str] = Field(default_factory=lambda: list(default_army_units()))
+    army_styles: list[ArmyStyle] = Field(default_factory=list)
     wall_threshold: Optional[Percent] = None
     wall_spend_percent: Percent = 20
     event_rewards: bool = False
     donate_reinforcements: bool = False
     request_reinforcements: bool = True
     restart_after_deploy: bool = False
+
+    @field_validator('army_styles')
+    @classmethod
+    def check_styles(cls, value):
+        issue = army_styles_issue([style.model_dump() for style in value])
+        if issue:
+            raise ValueError(issue)
+        return value
+
+    @field_validator('deploy_units')
+    @classmethod
+    def check_deploy_units(cls, value):
+        return list(normalize_army_units(value, strict=True))
 
 
 class Changes(StrictModel):
@@ -163,6 +211,28 @@ class AccountSelection(StrictModel):
 
 class CwlMedalsStart(AccountSelection):
     account_ids: list[Positive] = Field(min_length=1)
+
+
+ClanWarDirection = Literal['上', '下', '左', '右', '左上', '右上', '左下', '右下']
+
+
+class ClanWarTarget(StrictModel):
+    index: Annotated[int, Field(ge=1, le=50)]
+    direction: ClanWarDirection
+
+
+class ClanWarStart(AccountSelection):
+    account_ids: list[Positive] = Field(min_length=1)
+    targets: list[ClanWarTarget] = Field(min_length=1, max_length=2)
+
+    @model_validator(mode='after')
+    def check_unique(self):
+        if len(self.account_ids) != len(set(self.account_ids)):
+            raise ValueError('账号列表包含重复项')
+        indices = [item.index for item in self.targets]
+        if len(indices) != len(set(indices)):
+            raise ValueError('部落战目标序号不能重复')
+        return self
 
 
 class DonateAccount(StrictModel):

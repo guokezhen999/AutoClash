@@ -20,9 +20,10 @@ from autoclash.device.discovery import (
 )
 from autoclash.runner.capture import read_manifest
 from autoclash.runner.manager import Manager
+from autoclash.vision.army_catalog import army_catalog_payload, get_army_unit_icon_path
 from autoclash.vision.clan_games_catalog import clan_games_catalog_payload, get_task_icon_path
 from autoclash.web.schemas import (
-    AccountsReplace, Connect, CwlMedalsStart, DonateStart, ImportAccountConfig, Migrate, Patch, Resolution, SaveScreenshots, ShopClaim, ShopToken, Start,
+    AccountsReplace, ClanWarStart, Connect, CwlMedalsStart, DonateStart, ImportAccountConfig, Migrate, Patch, Resolution, SaveScreenshots, ShopClaim, ShopToken, Start,
 )
 from autoclash.web.shop import Shop
 from autoclash.web.store import Conflict, Store
@@ -75,12 +76,18 @@ async def local_only(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request, error):
+    if any('siege_priority' in item['loc'] for item in error.errors()):
+        return JSONResponse({'detail': '请检查攻城机器优先级，机型必须有效且不能重复'}, 422)
+    if any('army_styles' in item['loc'] for item in error.errors()):
+        return JSONResponse({'detail': '请检查流派名称、识别兵种和要放置的单位'}, 422)
     if request.url.path == '/api/shop/token':
         return JSONResponse({'detail': '请输入有效的 Playwright 扩展令牌。'}, 422)
     if request.url.path.startswith('/api/shop/'):
         return JSONResponse({'detail': '请检查商城账号选择或记录页码。'}, 422)
     if request.url.path.endswith('/donate'):
         return JSONResponse({'detail': '捐兵设置无效，请检查所选账号、单号运行时长（正整数分钟）、资源补给阈值（1~100%）和循环次数'}, 422)
+    if request.url.path.endswith('/clan-war'):
+        return JSONResponse({'detail': '部落战设置无效，请检查所选账号、对方序号（1~50，不能重复）和下兵位置'}, 422)
     if request.url.path.endswith('/import-config'):
         return JSONResponse({'detail': '导入配置参数无效，请检查来源设备、来源账号和目标账号选择'}, 422)
     return JSONResponse({'detail': '设置无效，请检查任务开关、场数、换人次数、资源门槛、满仓跳过比例或都城捐币阈值'}, 422)
@@ -256,6 +263,21 @@ async def clan_games_task_icon(task_id: str):
     if path is None or not path.is_file():
         raise HTTPException(404, '竞赛任务图标不存在')
     return FileResponse(path, media_type='image/png')
+
+
+@app.get('/api/home-army/catalog')
+async def home_army_catalog():
+    return {'units': army_catalog_payload()}
+
+
+@app.get('/api/home-army/units/{unit_id}/icon')
+async def home_army_unit_icon(unit_id: str):
+    path = get_army_unit_icon_path(unit_id)
+    if path is None or not path.is_file():
+        raise HTTPException(404, '兵种图标不存在')
+    # Siege recognition uses a narrow strip. Use the square portrait for the editor.
+    portrait = STATIC / 'siege_icons' / path.name
+    return FileResponse(portrait if portrait.is_file() else path, media_type='image/png')
 
 
 @app.get('/api/shop/state')
@@ -448,6 +470,11 @@ async def cwl_medals(serial: str, body: CwlMedalsStart):
 
 @app.post('/api/devices/{serial}/donate', status_code=202)
 async def donate(serial: str, body: DonateStart):
+    return await _launch(serial, body)
+
+
+@app.post('/api/devices/{serial}/clan-war', status_code=202)
+async def clan_war(serial: str, body: ClanWarStart):
     return await _launch(serial, body)
 
 

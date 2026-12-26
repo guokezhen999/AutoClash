@@ -16,6 +16,7 @@ export function runTotals(run) {
     let measured = 0;
     let homeAttacks = 0;
     let capitalAttacks = 0;
+    let clanWarAttacks = 0;
     let donations = 0;
     for (const item of accounts) {
         if (!['running', 'queued', 'cancelled'].includes(item.status)) finished++;
@@ -24,6 +25,8 @@ export function runTotals(run) {
         capitalAttacks += Number(item.capital_attacks || 0);
         const donateResult = item.tasks?.find(task => task.task === 'donate')?.result;
         donations += Number(donateResult?.donations || 0);
+        const cwResult = item.tasks?.find(task => task.task === 'clan_war')?.result;
+        clanWarAttacks += Number(cwResult?.completed_attacks || 0);
     }
     return {
         total: accounts.length,
@@ -31,6 +34,7 @@ export function runTotals(run) {
         measured,
         homeAttacks,
         capitalAttacks,
+        clanWarAttacks,
         donations,
         totalAttacks: homeAttacks + capitalAttacks,
     };
@@ -129,6 +133,19 @@ function buildRow(item, kind) {
         row.append(element('td', formatNum(balance), 'col-rt-atk'));
         return row;
     }
+    if (kind === 'clan_war') {
+        const cwResult = item.tasks.find(task => task.task === 'clan_war')?.result;
+        const attacks = cwResult?.completed_attacks;
+        row.append(element('td', attacks != null ? `${attacks} 次` : '—', 'col-rt-atk'));
+        const attacked = cwResult?.attacked_targets || [];
+        const detail = attacked.length
+            ? attacked.map(t => `${t.index}号(${t.direction})`).join('、')
+            : (cwResult?.status === 'NO_WAR_ENTRANCE' ? '无部落战入口'
+                : cwResult?.status === 'NOT_BATTLE_DAY' ? '非战斗日'
+                : cwResult?.status === 'NO_CHANCES' ? '无剩余次数' : '—');
+        row.append(element('td', detail, 'col-rt-res'));
+        return row;
+    }
     if (kind === 'donate') {
         const durText = item.duration_minutes != null ? `${item.duration_minutes} 分钟` : '—';
         row.append(element('td', durText, 'col-rt-atk'));
@@ -176,6 +193,11 @@ export function renderRunTable(headEl, tbodyEl, run) {
     ];
     if (run.kind === 'cwl_medals') {
         cols.push({label: '联赛奖章', cls: 'col-rt-atk'});
+    } else if (run.kind === 'clan_war') {
+        cols.push(
+            {label: '完成进攻', cls: 'col-rt-atk'},
+            {label: '进攻详情', cls: 'col-rt-res'},
+        );
     } else if (run.kind === 'donate') {
         cols.push(
             {label: '计划时长', cls: 'col-rt-atk'},
@@ -219,6 +241,14 @@ export function renderTotalsChips(container, totals, run) {
             container.append(element('span', `补给阈值 < ${run.resource_threshold}%`, 'chip chip-muted'));
         } else {
             container.append(element('span', '不自动进攻', 'chip chip-muted'));
+        }
+        return;
+    }
+    if (run.kind === 'clan_war') {
+        container.append(element('span', `部落战进攻 ${totals.clanWarAttacks} 次`, 'chip chip-accent'));
+        if (Array.isArray(run.targets) && run.targets.length) {
+            const desc = run.targets.map(t => `${t.index}号(${t.direction})`).join(' · ');
+            container.append(element('span', `目标：${desc}`, 'chip chip-muted'));
         }
         return;
     }

@@ -551,6 +551,89 @@
         </form>
     </dialog>
 
+    <dialog id="home-army-dialog" class="dialog home-army-dialog" aria-labelledby="ha-title">
+        <header class="dialog-head">
+            <div class="heading">
+                <svg class="ha-emblem" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3.5 6v5c0 5 3.7 8.7 8.5 10.5 4.8-1.8 8.5-5.5 8.5-10.5V6Z"/><path d="m8 13 4-4 4 4m-4-4v7"/></svg>
+                <h2 id="ha-title">家乡出兵配置</h2>
+                <span id="ha-scope-badge" class="badge"></span>
+            </div>
+            <button type="button" id="ha-close" class="icon-btn" aria-label="关闭家乡出兵配置" autofocus>
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </header>
+        <form id="ha-form" novalidate>
+            <div class="ha-layout">
+                <aside class="ha-sidebar" aria-label="流派管理">
+                    <div class="ha-heading">
+                        <h3>流派 <span id="ha-style-count"></span></h3>
+                        <button type="button" id="ha-add" class="mini-btn">＋ 新增流派</button>
+                    </div>
+                    <nav id="ha-style-list" aria-label="选择出兵方案"></nav>
+                    <div class="ha-sidebar-foot">
+                        <div class="ha-actions">
+                            <button type="button" id="ha-up" aria-label="上移流派"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>上移</button>
+                            <button type="button" id="ha-down" aria-label="下移流派"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>下移</button>
+                        </div>
+                        <p>按编号依次匹配，使用首个命中的流派。未命中时使用默认方案。</p>
+                    </div>
+                </aside>
+                <div class="ha-editor" role="region" aria-label="方案配置">
+                    <section id="ha-default">
+                        <h3>默认方案</h3>
+                        <p>未设置流派或没有匹配到流派时，按此方案出兵。</p>
+                    </section>
+                    <section id="ha-rule" hidden>
+                        <div class="ha-heading">
+                            <label class="ha-name-field">流派名称<input type="text" id="ha-name" placeholder="如龙球流" autocomplete="off"></label>
+                            <button type="button" id="ha-remove" class="plain">
+                                <svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>删除流派
+                            </button>
+                        </div>
+                        <div class="ha-conditions">
+                            <label>识别条件
+                                <select id="ha-mode" aria-label="识别方式">
+                                    <option value="all">全部命中</option>
+                                    <option value="any">任一命中</option>
+                                </select>
+                            </label>
+                            <div id="ha-troops" role="group" aria-label="识别兵种"></div>
+                        </div>
+                    </section>
+                    <section class="ha-machines" aria-labelledby="ha-priority-title">
+                        <div class="ha-heading">
+                            <h3 id="ha-priority-title">攻城机器 <span id="ha-machine-count"></span></h3>
+                            <label class="ha-switch"><input type="checkbox" id="ha-priority-enabled">自定义顺序</label>
+                        </div>
+                        <p id="ha-priority-hint"></p>
+                        <ol id="ha-priority-list" aria-label="攻城机器选用顺序"></ol>
+                        <span id="ha-announce" class="sr-only" role="status"></span>
+                    </section>
+                    <section class="ha-units" aria-label="放置单位">
+                        <div class="ha-heading">
+                            <h3>放置单位 <span id="ha-units-count"></span></h3>
+                            <div class="ha-actions">
+                                <button type="button" id="ha-units-all" class="plain">全选</button>
+                                <button type="button" id="ha-units-clear" class="plain">清空</button>
+                                <button type="button" id="ha-units-default" class="plain">恢复默认</button>
+                            </div>
+                        </div>
+                        <div id="ha-units-empty" class="placeholder" hidden>暂无可用单位，请检查模板目录。</div>
+                        <div id="ha-unit-grid"></div>
+                    </section>
+                </div>
+            </div>
+            <footer class="drawer-foot">
+                <button type="button" id="ha-units-refresh" class="plain">
+                    <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>刷新单位库
+                </button>
+                <p id="ha-feedback" class="dialog-feedback error" role="alert" hidden></p>
+                <button type="button" id="ha-cancel">取消</button>
+                <button type="submit" id="ha-save" class="primary">保存</button>
+            </footer>
+        </form>
+    </dialog>
+
     <!-- 高级搜索条件弹窗 -->
     <dialog id="advanced-search-dialog" class="dialog advanced-search-dialog" aria-labelledby="adv-title">
         <header class="dialog-head">

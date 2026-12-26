@@ -1,10 +1,12 @@
 import {openAdvancedSearchDialog} from './advanced_search_dialog.js';
 import {openClanGamesDialog} from './clan_games_view.js';
+import {openHomeArmyDialog} from './home_army_view.js';
 import {checkbox, element} from './api.js';
 import {
     ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS,
-    advancedSearchSummary, clanGamesSummary, getField, getMagicItemCatalog,
-    hasConfiguredAdvancedRules, normalizeAdvancedSearch, normalizeClanGames,
+    advancedSearchSummary, armyStylesIssue, armyUnitsIssue, armyUnitsSummary, clanGamesSummary, getField,
+    getMagicItemCatalog, hasConfiguredAdvancedRules, normalizeAdvancedSearch,
+    normalizeArmyUnits, normalizeClanGames,
 } from './state.js';
 
 export function settingsValues(account) {
@@ -22,6 +24,9 @@ export function settingsValues(account) {
         numbers,
         advanced_search: normalizeAdvancedSearch(account.home.advanced_search),
         clan_games: normalizeClanGames(account.home.clan_games),
+        deploy_units: normalizeArmyUnits(account.home.deploy_units),
+        army_styles: structuredClone(account.home.army_styles || []),
+        siege_priority: [...(account.home.siege_priority || [])],
         sell_items: [...(account.sell_items || [])],
         buy_items: [...(account.buy_items || [])],
     };
@@ -29,7 +34,7 @@ export function settingsValues(account) {
 
 export function renderSettings(
     container, draft, locked,
-    {onSwitch, onNumber, onItems, onAdvanced, onClanGames, batch = false, accountLabel = ''},
+    {onSwitch, onNumber, onItems, onAdvanced, onClanGames, onDeployUnits, batch = false, accountLabel = ''},
 ) {
     const {switches, numbers} = draft;
     const catalog = getMagicItemCatalog();
@@ -184,6 +189,46 @@ export function renderSettings(
     advBar.append(advLeft, advBtn);
     syncAdvancedBar(currentAdvanced);
 
+    let currentDeployUnits = normalizeArmyUnits(draft.deploy_units);
+    let currentStyles = draft.army_styles;
+    let currentPriority = draft.siege_priority;
+    const armyBar = element('div', null, 'advanced-search-bar');
+    const armyLeft = element('div', null, 'advanced-search-info');
+    const armyTitle = element('span', '流派与出兵', 'advanced-search-title');
+    const armySummary = element('span', '', 'advanced-search-summary');
+    const armyBtn = element('button', '详细配置', 'row-edit-btn');
+    armyBtn.type = 'button';
+    armyBtn.setAttribute('aria-haspopup', 'dialog');
+    armyBtn.setAttribute('aria-controls', 'home-army-dialog');
+    armyBtn.disabled = locked;
+
+    function syncArmyBar(value) {
+        currentDeployUnits = normalizeArmyUnits(value);
+        const issue = armyUnitsIssue(currentDeployUnits) || armyStylesIssue(currentStyles);
+        armySummary.textContent = issue || armyUnitsSummary(currentDeployUnits, currentStyles);
+        armyBar.classList.toggle('is-on', !issue && currentDeployUnits.length > 0);
+        armyBar.classList.toggle('has-error', Boolean(issue));
+    }
+
+    armyBtn.onclick = () => openHomeArmyDialog({
+        value: currentDeployUnits,
+        styles: currentStyles,
+        siegePriority: currentPriority,
+        scopeLabel: batch ? '批量编辑草稿' : accountLabel,
+        submitLabel: batch ? '确定' : '保存',
+        locked,
+        onSave: (next, styles, priority) => {
+            currentPriority = priority;
+            currentStyles = styles;
+            syncArmyBar(next);
+            onDeployUnits?.(next, styles, priority);
+        },
+    });
+
+    armyLeft.append(armyTitle, armySummary);
+    armyBar.append(armyLeft, armyBtn);
+    syncArmyBar(currentDeployUnits);
+
     let currentClanGames = normalizeClanGames(draft.clan_games);
     const cgBar = element('div', null, 'advanced-search-bar');
     const cgLeft = element('div', null, 'advanced-search-info');
@@ -231,6 +276,7 @@ export function renderSettings(
         fields(['battles', 'max_skips', 'skip_storage_ratio']),
         fields(RESOURCES),
         advBar,
+        armyBar,
         cgBar,
         fields(['wall_threshold', 'wall_spend_percent']),
         options,

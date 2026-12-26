@@ -2,8 +2,8 @@ import {byId, checkbox, element} from './api.js';
 import {accountName, accountSubtitle} from './account_names.js';
 import {
     HOME_SWITCH_DEFS, NUMBERS, RESOURCES, TASKS,
-    accountIssue, advancedSearchSummary, buildToggleOps, clanGamesSummary, getField,
-    hasActiveAdvancedSearch, magicItemSummary, normalizeClanGames,
+    accountIssue, advancedSearchSummary, armyStylesIssue, armyUnitsIssue, armyUnitsSummary, buildToggleOps,
+    clanGamesSummary, getField, hasActiveAdvancedSearch, magicItemSummary, normalizeClanGames,
 } from './state.js';
 
 const COLUMN_KEYS = ['selected', ...Object.keys(TASKS)];
@@ -94,6 +94,11 @@ function openDetails(account) {
             '高级搜索条件',
             advancedSearchSummary(home.advanced_search, {forDetails: true}),
             hasActiveAdvancedSearch(home.advanced_search) ? 'is-on' : '',
+        ),
+        detailValue(
+            '流派与出兵',
+            armyUnitsSummary(home.deploy_units, home.army_styles),
+            armyUnitsIssue(home.deploy_units) || armyStylesIssue(home.army_styles) ? '' : 'is-on',
         ),
         detailValue(
             '部落竞赛',

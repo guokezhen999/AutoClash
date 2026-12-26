@@ -35,6 +35,7 @@ config.ini          # If it contains sensitive API keys/credentials
 *.jpg
 *.png
 !/tests/fixtures/home/*.jpg
+!/autoclash/web/static/siege_icons/*.png
 !/res/template/army/**/*.png
 !/res/template/capital/**/*.png
 !/res/template/magic_item/*.png

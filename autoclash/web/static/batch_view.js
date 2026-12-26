@@ -4,7 +4,8 @@ import {setDrawerHeader, showDrawer} from './drawer.js';
 import {renderSettings, settingsValues} from './settings_form.js';
 import {
     ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS,
-    advancedSearchIssue, clanGamesIssue, normalizeAdvancedSearch, normalizeClanGames,
+    advancedSearchIssue, armyStylesIssue, armyUnitsIssue, clanGamesIssue, normalizeAdvancedSearch,
+    normalizeArmyUnits, normalizeClanGames,
 } from './state.js';
 
 let draft = null;
@@ -57,6 +58,11 @@ function buildPayload() {
     const cgError = clanGamesIssue(draft.clan_games);
     if (cgError) return {error: cgError};
     home.clan_games = normalizeClanGames(draft.clan_games);
+    const armyError = armyUnitsIssue(draft.deploy_units) || armyStylesIssue(draft.army_styles);
+    if (armyError) return {error: armyError};
+    home.deploy_units = normalizeArmyUnits(draft.deploy_units);
+    home.army_styles = draft.army_styles;
+    home.siege_priority = draft.siege_priority;
     return {changes};
 }
 
@@ -177,6 +183,12 @@ export function renderBatchDrawer(accounts, context) {
         },
         onClanGames: next => {
             draft.clan_games = normalizeClanGames(next);
+            updatePreview();
+        },
+        onDeployUnits: (next, styles, priority) => {
+            draft.siege_priority = priority;
+            draft.army_styles = styles;
+            draft.deploy_units = normalizeArmyUnits(next);
             updatePreview();
         },
     });

@@ -819,6 +819,15 @@ label { cursor: pointer }
     font-size: 13px;
     text-align: center;
 }
+.param select {
+    height: 24px;
+    padding: 0 4px;
+    border-radius: 5px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface, #fff);
+    color: inherit;
+    font-size: 13px;
+}
 .param-check {
     padding-left: 8px;
     border-left: 1px solid var(--line);
@@ -1553,6 +1562,16 @@ body:has(.config-details[open]) { overflow: hidden }
     border-color: var(--accent-border);
     background: var(--accent-soft);
 }
+.advanced-search-bar.has-error {
+    border-color: var(--red-border, #f5c2c7);
+    background: var(--red-soft, #fef2f2);
+}
+.advanced-search-title {
+    font-size: 13.5px;
+    font-weight: 550;
+    color: var(--ink);
+}
+.advanced-search-bar.has-error .advanced-search-summary { color: var(--red) }
 .advanced-search-info {
     display: grid;
     gap: 2px;
@@ -1610,12 +1629,12 @@ body:has(.config-details[open]) { overflow: hidden }
 .clan-games-dialog[open] { display: flex; flex-direction: column }
 .clan-games-dialog .dialog-head { align-items: center; flex: none }
 .clan-games-dialog .heading { min-width: 0 }
-#cg-title { flex: none }
-#cg-scope-badge { overflow: hidden; text-overflow: ellipsis }
-#cg-form { display: flex; flex-direction: column; min-height: 0 }
+#cg-title, #ha-title { flex: none }
+#cg-scope-badge, #ha-scope-badge { overflow: hidden; text-overflow: ellipsis }
+#cg-form, #ha-form { display: flex; flex-direction: column; min-height: 0 }
 #cg-form .dialog-body { display: block; overflow-y: auto; overscroll-behavior: contain }
-#cg-form .drawer-foot { flex: none; justify-content: flex-end; gap: 8px; padding: 10px 16px }
-#cg-feedback { color: var(--red); padding: 6px 9px }
+#cg-form .drawer-foot, #ha-form .drawer-foot { flex: none; justify-content: flex-end; gap: 8px; padding: 10px 16px }
+#cg-feedback, #ha-feedback { color: var(--red); padding: 6px 9px }
 .cg-panel {
     display: grid;
     gap: 10px;
@@ -1810,7 +1829,6 @@ body:has(.config-details[open]) { overflow: hidden }
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-
 .accounts-dialog { width: min(680px, calc(100vw - 32px)); }
 .accounts-dialog .dialog-body {
     max-height: min(60vh, 480px);
@@ -2142,4 +2160,237 @@ body:has(.config-details[open]) { overflow: hidden }
     .nav-link { padding: 0 4px; font-size: 13px; gap: 3px }
     .nav-live { padding: 2px 4px }
     .nav-live i { display: none }
+}
+
+/* Home army editor */
+.home-army-dialog {
+    width: min(1090px, calc(100vw - 32px));
+    height: min(830px, 92dvh);
+    max-height: 94dvh;
+    overflow: hidden;
+    border-radius: 16px;
+}
+.home-army-dialog[open] { display: flex; flex-direction: column }
+.home-army-dialog .dialog-head { flex: none; align-items: center; padding: 14px 20px; background: var(--surface) }
+.home-army-dialog .heading { min-width: 0; gap: 10px }
+#ha-title { font-size: 17px; font-weight: 680 }
+.ha-emblem { width: 25px; height: 25px; fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round }
+#ha-form { flex: 1 }
+.ha-layout { flex: 1; display: grid; grid-template-columns: 238px minmax(0, 1fr); min-height: 0 }
+.ha-heading, .ha-actions, .ha-conditions, #ha-troops { display: flex; align-items: center; gap: 8px }
+.ha-heading { justify-content: space-between; flex-wrap: wrap }
+.ha-layout h3 { margin: 0; font-size: 15px; font-weight: 670; display: flex; align-items: center; gap: 9px }
+.ha-layout h3 span, .ha-layout p, .ha-layout small { color: var(--muted); font-size: 12px; font-weight: 400 }
+.ha-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px 12px 16px;
+    background: var(--surface-subtle);
+    border-right: 1px solid var(--line);
+    min-width: 0;
+    min-height: 0;
+}
+.ha-sidebar .ha-heading { padding: 0 4px }
+#ha-style-count { background: #e6ebf1; border-radius: 6px; min-width: 22px; text-align: center; font-weight: 600 }
+#ha-add { color: var(--accent); border-color: var(--accent-border); padding: 5px 8px }
+#ha-style-list { display: flex; flex-direction: column; gap: 7px; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 3px }
+.ha-plan {
+    display: flex;
+    gap: 10px;
+    flex: none;
+    padding: 12px 10px;
+    text-align: left;
+    justify-content: flex-start;
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 10px;
+    color: var(--ink-soft);
+}
+.ha-plan[aria-pressed=true], .ha-plan[aria-pressed=true]:hover:not(:disabled) {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+}
+.ha-number {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 27px;
+    height: 27px;
+    background: var(--surface);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+.ha-plan[aria-pressed=true] .ha-number { color: white; background: var(--accent); border-color: transparent }
+.ha-plan-text { min-width: 0; display: grid; gap: 4px }
+.ha-plan-text strong, .ha-plan-text small { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.ha-plan-text strong { font-size: 14px }
+.ha-empty { margin: 8px 10px; line-height: 1.8 }
+.ha-sidebar-foot { padding: 13px 6px 0; border-top: 1px solid var(--line) }
+.ha-sidebar-foot button { flex: 1 }
+.ha-sidebar-foot p { margin: 10px 0 0; line-height: 1.7 }
+.ha-editor { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px 22px }
+.ha-editor > section + section { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 18px }
+.ha-editor > #ha-rule { border: none; padding: 0; margin: 0 }
+#ha-default h3 { font-size: 19px }
+#ha-default p, #ha-priority-hint { margin: 4px 0 0; font-size: 12.5px }
+#ha-rule label { font-size: 13px; font-weight: 550; gap: 10px; white-space: nowrap }
+.ha-name-field { min-width: 0; flex: 1 }
+#ha-name { flex: 1; max-width: 320px; min-width: 0; height: 36px; font-size: 14px; font-weight: 600 }
+#ha-remove { color: var(--red); font-size: 12px }
+#ha-remove:hover:not(:disabled) { background: var(--red-soft) }
+.ha-conditions { margin-top: 12px; gap: 12px; flex-wrap: wrap }
+#ha-mode { font-weight: 450; height: 34px }
+#ha-troops { flex-wrap: wrap; gap: 6px }
+#ha-rule #ha-troops label {
+    padding: 4px 8px 4px 5px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    gap: 6px;
+    font-size: 12.5px;
+    position: relative;
+    background: var(--surface);
+    color: var(--ink-soft);
+}
+#ha-troops img { width: 30px; height: 24px; object-fit: cover; border-radius: 5px }
+#ha-troops input { position: absolute; width: 100%; height: 100%; inset: 0; opacity: 0 }
+#ha-rule #ha-troops label:has(:checked) { border-color: var(--accent); color: var(--accent-hover); background: var(--accent-soft) }
+#ha-troops label:has(:focus-visible), .ha-unit:has(:focus-visible), .ha-machine:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px }
+.ha-switch { color: var(--ink-soft); font-size: 12.5px; font-weight: 550; gap: 7px }
+.ha-switch input[type=checkbox] { appearance: none; width: 32px; height: 18px; background: var(--line-strong); border-radius: 12px; padding: 3px; transition: background .14s }
+.ha-switch input:checked { background: var(--accent) }
+.ha-switch input::before { content: ''; display: block; width: 12px; height: 12px; border-radius: 50%; background: white; transition: transform .14s }
+.ha-switch input:checked::before { transform: translateX(14px) }
+#ha-priority-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px }
+.ha-machine { list-style: none; position: relative; min-width: 0; border-radius: 11px; user-select: none; -webkit-user-select: none }
+.ha-machine label {
+    gap: 8px;
+    padding: 12px 8px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    border-radius: inherit;
+    transition: border-color .12s, background .12s;
+}
+.ha-machine:has(:checked) label { background: #f5fcfa; border-color: var(--accent-border) }
+.ha-machine[data-position] label { cursor: grab; touch-action: none }
+.ha-machine label:hover { border-color: var(--accent) }
+.ha-grip {
+    width: 8px;
+    height: 16px;
+    flex: none;
+    background: radial-gradient(circle, #8291a2 1.2px, transparent 1.4px) 0 0 / 4px 5px;
+}
+.ha-machine:not([data-position]) .ha-grip { visibility: hidden }
+.ha-machine img { width: 46px; height: 46px; object-fit: cover; border-radius: 10px; flex: none; box-shadow: 0 1px 3px #0f22342b }
+.ha-machine:not(:has(:checked)) img { opacity: .65; filter: saturate(.55) }
+.ha-machine-info { display: grid; flex: 1; gap: 5px; min-width: 0 }
+.ha-machine-info strong { font-size: 13px; line-height: 1.3; font-weight: 650 }
+.ha-machine-info small { font-size: 11.5px; font-variant-numeric: tabular-nums }
+.ha-machine:has(:checked) small { color: var(--accent) }
+.ha-machines:has(#ha-priority-enabled:checked) li:first-child label { border-color: var(--accent); background: var(--accent-soft) }
+.ha-machines:has(#ha-priority-enabled:checked) li:first-child small { font-weight: 700 }
+.ha-machine input[type=checkbox] { width: 15px; height: 15px; align-self: flex-start }
+.ha-machine.is-dragging { opacity: .27 }
+.ha-machine.ha-ghost { position: fixed; z-index: 10; pointer-events: none; box-shadow: 0 10px 22px #0c363a33 }
+.ha-machine.ha-ghost label { background: var(--surface); border-color: var(--accent) }
+.ha-machine[data-drop]::before { content: ''; position: absolute; inset-block: 2px; width: 3px; border-radius: 3px; background: var(--accent) }
+.ha-machine[data-drop=before]::before { left: -6px }
+.ha-machine[data-drop=after]::before { right: -6px }
+.ha-actions { gap: 4px; flex-wrap: wrap }
+.ha-actions .plain, .ha-group-head button { padding: 3px 6px; font-size: 12px }
+.ha-actions .plain:hover:not(:disabled), .ha-group-head button:hover:not(:disabled) { color: var(--accent) }
+#ha-unit-grid { display: grid; gap: 12px; margin-top: 12px }
+.ha-group { display: grid; grid-template-columns: 68px minmax(0,1fr); gap: 10px; align-items: center }
+.ha-group-head { display: grid; align-content: center; justify-items: start; gap: 1px }
+.ha-group-head strong { font-size: 13px; font-weight: 650 }
+.ha-group-head button { margin-left: -6px; color: var(--accent) }
+.ha-unit-grid { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: 8px }
+.ha-unit {
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    position: relative;
+    padding: 10px 3px 6px;
+    min-width: 0;
+    color: var(--ink-soft);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-weight: 550;
+    font-size: 12px;
+    background: var(--surface);
+    transition: border-color .12s, background .12s;
+}
+.ha-unit img { width: 40px; height: 36px; object-fit: cover; border-radius: 8px }
+.ha-unit input[type=checkbox] { position: absolute; top: 5px; right: 5px; width: 13px; height: 13px }
+.ha-unit:has(:checked) { border-color: var(--accent-border); background: #f1fbf8; color: var(--accent-hover) }
+.ha-unit:hover, #ha-rule #ha-troops label:hover { border-color: var(--accent) }
+#ha-units-refresh { margin-right: auto }
+#ha-cancel, #ha-save { min-width: 82px; padding: 8px 16px }
+#ha-feedback { min-width: 0 }
+@media (max-width: 1080px) {
+    .ha-layout { grid-template-columns: 205px minmax(0,1fr) }
+    .ha-editor { padding: 16px }
+    .ha-machine label { padding: 10px 6px; gap: 5px }
+    .ha-machine img { width: 36px; height: 36px }
+    .ha-machine-info strong { font-size: 12.5px }
+    .ha-unit-grid { grid-template-columns: repeat(auto-fill,minmax(78px,1fr)) }
+}
+@media (max-width: 925px) {
+    #ha-priority-list { grid-template-columns: repeat(2,minmax(0,1fr)) }
+    .ha-sidebar { padding: 14px 9px }
+    .ha-machine label { gap: 9px }
+    .ha-unit-grid { grid-template-columns: repeat(auto-fill,minmax(74px,1fr)) }
+}
+@media (max-width: 680px) {
+    .home-army-dialog { width: calc(100vw - 12px); max-width: calc(100vw - 12px); height: 96dvh; max-height: 96dvh; border-radius: 12px }
+    .home-army-dialog .dialog-head { padding: 10px 12px }
+    .ha-layout { display: flex; flex-direction: column }
+    .ha-sidebar {
+        display: grid;
+        grid-template-columns: minmax(0,1fr) auto;
+        align-items: center;
+        border-right: none;
+        border-bottom: 1px solid var(--line);
+        padding: 8px 10px;
+        gap: 6px;
+        flex: none;
+    }
+    .ha-sidebar .ha-heading { padding: 0; flex-wrap: nowrap; gap: 3px }
+    .ha-sidebar .ha-heading h3 { gap: 5px }
+    #ha-add { padding: 4px 6px }
+    #ha-style-list { grid-column: 1 / -1; grid-row: 2 }
+    #ha-style-list { flex: none; flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 5px }
+    .ha-plan { padding: 7px 10px; max-width: 200px }
+    .ha-plan-text small, .ha-empty, .ha-sidebar-foot p { display: none }
+    .ha-number { width: 21px; height: 21px; font-size: 11px }
+    .ha-sidebar-foot { border: none; padding: 0; grid-column: 2; grid-row: 1 }
+    .ha-sidebar-foot button { font-size: 12px; padding: 4px 6px; gap: 0 }
+    .ha-editor { padding: 12px; flex: 1 }
+    #ha-troops { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100% }
+    #ha-rule #ha-troops label { justify-content: center }
+    .ha-heading { gap: 5px }
+    .ha-layout h3 { font-size: 14px }
+    .ha-layout h3 span { font-size: 11px }
+    .ha-machine img { width: 32px; height: 32px }
+    .ha-machine label { gap: 5px; padding: 10px 6px }
+    .ha-grip { width: 7px }
+    .ha-machine-info strong { font-size: 12px }
+    .ha-group { display: block }
+    .ha-group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px }
+    .ha-group-head button { margin-left: auto }
+    .ha-unit-grid { grid-template-columns: repeat(auto-fill,minmax(72px,1fr)) }
+    #ha-form .drawer-foot { padding: 8px; gap: 5px }
+    #ha-cancel, #ha-save { min-width: 60px; padding: 7px 10px }
+    #ha-feedback { order: -1; flex-basis: 100% }
+}
+
+@media (max-width: 360px) {
+    .ha-machine label { padding: 9px 4px; gap: 4px }
+    .ha-machine img { width: 29px; height: 29px }
+    .ha-machine-info strong { font-size: 11.5px }
+    .ha-machine input[type=checkbox] { width: 12px; height: 12px }
+    #ha-style-count { display: none }
 }

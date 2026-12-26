@@ -37,6 +37,7 @@ function renderDetail(account, locked) {
         onItems: (key, items) => save({[key]: items}),
         onAdvanced: next => save({home: {advanced_search: next}}),
         onClanGames: next => save({home: {clan_games: next}}),
+        onDeployUnits: (deploy_units, army_styles, siege_priority) => save({home: {deploy_units, army_styles, siege_priority}}),
         accountLabel: accountName(account),
     });
 

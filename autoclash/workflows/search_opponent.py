@@ -167,7 +167,8 @@ def _evaluate_loot(loot, scaled_minimums, scaled_advanced):
 
 def search_opponent(device, minimums, templates, *, record=None, event_rewards=False,
                     max_skips=None, on_skip=None, restart_after_deploy=False, request_reinforcements=True,
-                    donate_reinforcements=False, advanced_search=None):
+                    donate_reinforcements=False, advanced_search=None, deploy_units=None, army_styles=None,
+                    siege_priority=None):
     minimums = dict(minimums or {})
     if any(key not in RESOURCES or isinstance(value, bool) or value < 0 for key, value in minimums.items()):
         raise ValueError('请指定至少一项非负资源门槛')
@@ -281,6 +282,8 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                     donate_reinforcements=donate_reinforcements,
                                     request_reinforcements=request_reinforcements,
                                     restart_after_deploy=restart_after_deploy,
+                                    deploy_units=deploy_units, army_styles=army_styles,
+                                    siege_priority=siege_priority,
                                 )
                             except MissingDeploymentArea:
                                 current = device.screenshot()
