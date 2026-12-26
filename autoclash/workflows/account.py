@@ -147,7 +147,7 @@ def _run(device, target=None, record=None, *, on_error=None):
 def _open_settings(device, frame, screen, record):
     for _ in range(MAX_OPEN_STEPS):
         if screen['state'] in ('SETTINGS', 'ACCOUNTS'):
-            return frame
+            return frame, screen
         following = STATES[STATES.index(screen['state']) + 1:]
         device.tap(*screen['target'], jitter=NAV_JITTER)
         frame, screen = _wait(device, following, record, recover_states=STATES)
@@ -157,16 +157,30 @@ def _open_settings(device, frame, screen, record):
 def detect_current_account(device, accounts, record=None, *, on_error=None):
     """Identify the currently logged-in account from HOME or SETTINGS without scrolling."""
     frame, screen = _wait(device, STATES, record)
+    missing = {a['name'] for a in accounts if not a.get('village')}
+    village = None
     if screen['state'] == 'HOME':
-        matched = match_account_by_village(accounts, home_village(frame))
+        village = home_village(frame)
+        matched = match_account_by_village(accounts, village, exact_only=bool(missing))
         if matched is not None:
             return matched
     failed = False
     reconnected = False
     try:
-        frame = _open_settings(device, frame, screen, record)
+        frame, screen = _open_settings(device, frame, screen, record)
         _, banner_village = current_banner_info(frame)
-        return match_account_by_village(accounts, banner_village)
+        village = banner_village or village
+        matched = match_account_by_village(accounts, village, exact_only=bool(missing))
+        if matched or not missing or not village:
+            return matched
+        # Older scans could lose the entire village name next to emoji.
+        # Verify a visible card by ID and text without selecting it or editing the scan.
+        frame = _open(device, frame, screen, record)
+        _, page = _read_page(device, frame, 0, None, {}, record)
+        visible = match_account_by_village(page['accounts'], village, exact_only=True)
+        if visible in missing:
+            return visible
+        return None
     except ReconnectedToHome:
         reconnected = True
         logger.info('识别当前账号中途掉线重连已回到家乡，跳过当前步骤')
@@ -205,7 +219,7 @@ def switch_account(device, name, record=None, *, wait_for_home=False, on_error=N
             submitted = result['state'] == 'SUBMITTED'
             if submitted:
                 if wait_for_home:
-                    result['frame'] = wait_home(device, timeout=SWITCH_HOME_TIMEOUT, record=record)
+                    result['frame'] = wait_home(device, timeout=SWITCH_HOME_TIMEOUT, record=record, zoom_out=True)
                 return result
             if attempt == SWITCH_ATTEMPTS:
                 return result

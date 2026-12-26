@@ -35,14 +35,37 @@ def _clean_text(text):
     return ''.join(ch.lower() for ch in (text or '') if ch.isalnum() or '\u4e00' <= ch <= '\u9fff')
 
 
+def _white_village(crop):
+    """Locate white lettering without turning colored decorations into letters."""
+    # Opening the account panel dims the settings banner behind it.
+    brightness = crop.min(axis=2)
+    white = brightness >= max(128, round(int(brightness.max()) * 0.92))
+    columns = np.flatnonzero(np.count_nonzero(white, axis=0) >= 3)
+    # Plain names start near the left edge. Keep the original antialiased
+    # strokes and outlines, especially for thin Chinese characters.
+    if columns.size and columns[0] >= 24:
+        text = read_text(crop[:, columns[0] - 4:columns[-1] + 5], mode='raw', clean=False)
+        if _clean_text(text):
+            return text
+    return read_text(crop, mode='raw', clean=False)
+
+
+def _card_village(crop):
+    # The card has neutral gray text on white. Remove color before grayscale
+    # conversion so an emoji cannot obscure the remaining text during OCR.
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    gray[np.ptp(crop, axis=2) > 12] = 255
+    return read_text(gray, mode='raw', clean=False)
+
+
 def home_village(frame):
     """Read the currently logged-in village name at the top-left of HOME."""
     if frame is None or frame.shape[:2] != (900, 1600):
         raise ValueError('账号流程需要 1600×900 截图')
-    return read_text(frame[70:104, 150:480], mode='raw', lang='chi_sim+eng', clean=False)
+    return _white_village(frame[70:104, 150:480])
 
 
-def match_account_by_village(accounts, village):
+def match_account_by_village(accounts, village, *, exact_only=False):
     """Match a displayed village name to an account in the run queue."""
     target = _clean_text(village)
     if not target:
@@ -50,6 +73,8 @@ def match_account_by_village(accounts, village):
     exact = [account['name'] for account in accounts if _clean_text(account.get('village')) == target]
     if len(exact) == 1:
         return exact[0]
+    if exact_only or exact:
+        return None
     scored = []
     for account in accounts:
         candidate = _clean_text(account.get('village'))
@@ -72,7 +97,7 @@ def current_banner_info(frame):
         raise ValueError('账号流程需要 1600×900 截图')
     avatar = frame[143:198, 644:699].copy()
     crop = frame[138:178, 718:988]
-    village = read_text(crop, mode='raw', lang='chi_sim+eng', clean=False)
+    village = _white_village(crop)
     if not village:
         red = crop[:, :, 2]
         norm = cv2.normalize(red, None, 0, 255, cv2.NORM_MINMAX)
@@ -130,7 +155,8 @@ def account_list(frame, *, details=True, cache=None):
             continue
         x1 = max(0, col - round(4 * best_scale))
         x2 = min(frame.shape[1] - round(119 * best_scale), col + round(308 * best_scale))
-        block = cv2.cvtColor(frame[row - pad_top:row + pad_bot, x1:x2], cv2.COLOR_BGR2GRAY)
+        color = frame[row - pad_top:row + pad_bot, x1:x2]
+        block = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
         if block.shape[0] < block_height or block.shape[1] < round(75 * best_scale):
             continue
         name_end = round(23 * best_scale)
@@ -147,7 +173,7 @@ def account_list(frame, *, details=True, cache=None):
                 continue
             card = {'name': name}
             if details:
-                card['village'] = read_text(block[village_top:village_bot, village_left:], mode='raw', lang='chi_sim+eng', clean=False)
+                card['village'] = _card_village(color[village_top:village_bot, village_left:])
                 level = re.search(r'\d+', read_text(block[level_top:], mode='raw', lang='chi_sim+eng', clean=False))
                 card['town_hall'] = int(level.group()) if level else None
             if cache is not None:

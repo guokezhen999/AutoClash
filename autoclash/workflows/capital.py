@@ -17,6 +17,7 @@ from autoclash.workflows._common import (
     poll_state,
     region_moved,
     views_stable,
+    zoom_out_home,
 )
 from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 from autoclash.workflows.reconnect import reconnect
@@ -38,7 +39,7 @@ SWIPE_JITTER = (24, 12)
 SWIPE_DURATION_JITTER = 70
 
 
-def _wait(device, expected, *, timeout=120):
+def _wait(device, expected, *, timeout=120, zoom_on_home=False):
     states = (expected,) if isinstance(expected, str) else expected
     last_state = None
     last_log = time.monotonic()
@@ -64,6 +65,9 @@ def _wait(device, expected, *, timeout=120):
         sleep_fn=sleep_jitter,
     )
     if matched:
+        if zoom_on_home and screen['state'] == 'HOME':
+            zoom_out_home(device)
+            return _wait(device, 'HOME', timeout=timeout)
         return frame
     raise ValueError(f'等待都城页面 {states} 超时，最后画面：{screen["state"]}')
 
@@ -173,14 +177,14 @@ def _prepare_home(device, frame, *, allow_reconnect=True):
         for attempt in range(1, 6):
             logger.info('家乡视角：%s %d/5', stage, attempt)
             if stage == '缩至最小':
-                device.zoom('out', center_jitter=(24, 18), radius_jitter=16, duration_jitter=50)
+                zoom_out_home(device)
             else:
                 device.swipe(
                     800, 613, 800, 188, 600,
                     start_jitter=SWIPE_JITTER, end_jitter=SWIPE_JITTER,
                     duration_jitter=SWIPE_DURATION_JITTER,
                 )
-            sleep_jitter(0.8, 0.15)
+                sleep_jitter(0.8, 0.15)
             frame = device.screenshot()
             if not capital_home(frame):
                 recovered = _recover_home(device, frame) if allow_reconnect else None
@@ -378,7 +382,7 @@ def _return_home(device, *, from_map=True):
             if point is not None:
                 logger.info('识别到都城回营按钮，点击 %s', point)
                 device.tap(*point, jitter=CORNER_JITTER)
-                _wait(device, 'HOME')
+                _wait(device, 'HOME', zoom_on_home=True)
                 return
         raise ValueError('未识别到都城回营按钮')
     except ReconnectedToHome:
@@ -468,7 +472,7 @@ def raid_once(device, *, rng=None, record=None, on_attack=None,
             if frame is None:
                 logger.info('兵种与法术均已耗尽，重新启动游戏')
                 device.restart_game()
-                frame = _wait(device, START_STATES)
+                frame = _wait(device, START_STATES, zoom_on_home=True)
             state = capital_state(frame)
     except ReconnectedToHome:
         logger.info('都城进攻中途掉线重连已回到家乡，跳过当前步骤')

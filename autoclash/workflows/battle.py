@@ -381,7 +381,7 @@ def _finish_deployment(device, frame, cards, templates, rng, record, area_frame=
 
 def finish_battle(device, record=None, *, request_reinforcements, donate_reinforcements=False, timeout=45):
     home_record = (lambda s, img: record('HOME', s, img)) if record else None
-    frame = wait_home(device, timeout=timeout, record=home_record)
+    frame = wait_home(device, timeout=timeout, record=home_record, zoom_out=True)
     if donate_reinforcements or request_reinforcements:
         chat_record = (lambda s, img: record('REINFORCEMENT', s, img)) if record else None
         reinforcement.handle_reinforcements(device, frame, donate=donate_reinforcements,

@@ -669,7 +669,7 @@ def _return_to_home(device, frame, screen, record):
         logger.info('点击「回营」返回家乡：%s', point)
         if record:
             record({'state': 'WAR_RETURN_HOME', 'point': point}, frame)
-    wait_home(device, timeout=30, record=record)
+    wait_home(device, timeout=30, record=record, zoom_out=True)
 
 
 def attack_clan_war(device, targets, templates, *, deploy_units=None, rng=None, record=None):

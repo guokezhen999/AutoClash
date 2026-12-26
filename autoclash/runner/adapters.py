@@ -363,7 +363,7 @@ def _prepare_queue(device, queue, emit, capture, account_directory=None):
 def _enter_account(device, name, already_here, report, capture, on_error):
     record = capture.screen_recorder(account=name, task='switch') if capture else None
     if already_here:
-        frame = wait_home(device, record=record)
+        frame = wait_home(device, record=record, zoom_out=True)
     else:
         switched = switch_account(device, name, record=record, wait_for_home=True, on_error=on_error)
         if switched['state'] == 'RECONNECTED':

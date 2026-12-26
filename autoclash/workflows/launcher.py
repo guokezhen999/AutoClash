@@ -1,3 +1,4 @@
+import logging
 import time
 
 from autoclash.device.jitter import sleep_jitter
@@ -10,16 +11,27 @@ from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
 from autoclash.vision.reinforcement import detect_reinforcement
 from autoclash.vision.sell_magic_item import detect_sell_magic_item
+from autoclash.workflows._common import zoom_out_home
 from autoclash.workflows.interrupt import CLOSE_JITTER, handle_interrupt
 from autoclash.workflows.reconnect import reconnect
 
 
-def wait_home(device, timeout=45, *, record=None):
+logger = logging.getLogger(__name__)
+
+
+def wait_home(device, timeout=45, *, record=None, zoom_out=False):
+    """Optionally pinch once on arrival and return a fresh, confirmed home frame."""
     deadline = time.monotonic() + timeout
     counters = {}
     while time.monotonic() < deadline:
         frame = device.screenshot()
         if is_home(frame):
+            if zoom_out:
+                logger.info('已进入家乡，双指缩小地图')
+                zoom_out_home(device)
+                zoom_out = False
+                deadline = time.monotonic() + timeout
+                continue
             return frame
         if handle_interrupt(device, frame, record=record, counters=counters) is not None:
             deadline = time.monotonic() + timeout

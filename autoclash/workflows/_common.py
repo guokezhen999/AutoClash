@@ -14,10 +14,15 @@ CONFIRM_JITTER = (22, 10)
 RETURN_JITTER = (24, 12)
 
 TOP_LEFT_SWIPES = (
-    (988, 556, 713, 381, 420),
     (531, 256, 1088, 644, 550),
     (531, 256, 1088, 644, 550),
 )
+
+
+def zoom_out_home(device):
+    """Pinch once on a confirmed Home Village and let the camera settle."""
+    device.zoom('out', center_jitter=(24, 18), radius_jitter=16, duration_jitter=50)
+    sleep_jitter(0.8, 0.15)
 
 
 def tap_with_delay(device, point, *, jitter, delay=0.2, delay_jitter=0.05, sleep_fn=sleep_jitter):
