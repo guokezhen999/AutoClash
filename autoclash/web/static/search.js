@@ -1,27 +1,43 @@
 import {api, byId, checkbox, element, formatDateTime} from './api.js';
 import {exportTrendsCsv, renderTrendCard} from './search_charts.js';
 
-const GROUP_TABS = new Set(['my_player', 'focus_player', 'robot']);
-const ALL_TABS = new Set(['lookup', 'my_player', 'clans', 'focus_player', 'robot', 'trends', 'config']);
-const GROUP_TITLES = {my_player: '我的玩家', focus_player: '关注玩家', robot: '脚本号'};
+const STATIC_TABS = new Set(['lookup', 'clans', 'trends', 'config']);
 const STORAGE_COL_PREFIX = 'autoclash:search:cols:';
 const STORAGE_TREND_METRICS = 'autoclash:search:trend_metrics';
 
 let catalog = null;
 let appState = null;
+let groupsList = [
+    {key: 'my_player', name: '我的玩家', is_system: true, count: 0},
+    {key: 'focus_player', name: '关注玩家', is_system: true, count: 0},
+];
 let activeTab = 'lookup';
 let lookupKind = 'player';
 let authMode = 'developer';
 let pollTimer = null;
 
-// Per-group players cache & UI state
-const playersCache = {my_player: [], focus_player: [], robot: []};
-const playerPicked = {my_player: new Set(), focus_player: new Set(), robot: new Set()};
-const playerSort = {
-    my_player: {key: 'id', asc: true},
-    focus_player: {key: 'id', asc: true},
-    robot: {key: 'id', asc: true},
-};
+// Per-group players cache & UI state (dynamic keys)
+const playersCache = {};
+const playerPicked = {};
+const playerSort = {};
+
+function getGroupObj(key) {
+    return groupsList.find(g => g.key === key) || null;
+}
+
+function isGroupTab(tab) {
+    return Boolean(getGroupObj(tab));
+}
+
+function groupTitle(key) {
+    return getGroupObj(key)?.name || key;
+}
+
+function ensureGroupState(key) {
+    if (!playersCache[key]) playersCache[key] = [];
+    if (!playerPicked[key]) playerPicked[key] = new Set();
+    if (!playerSort[key]) playerSort[key] = {key: 'id', asc: true};
+}
 
 // Clans cache & UI state
 let clansCache = [];
@@ -43,8 +59,9 @@ let lastTrendResult = null;
 // Column picker modal context
 let colPickerContext = null;
 
-// Player form modal context
+// Player form & group form modal contexts
 let playerFormCtx = {mode: 'add', group: 'my_player', oldTag: null};
+let groupFormCtx = {mode: 'create', key: null};
 
 // ---------- Helpers ----------
 function assetUrl(remoteUrl) {
@@ -174,14 +191,41 @@ function formatCountdown(isoTime) {
 }
 
 // ---------- App State & Polling ----------
+function renderGroupsNav() {
+    const container = byId('cs-custom-group-tabs');
+    container.replaceChildren();
+    for (const g of groupsList) {
+        ensureGroupState(g.key);
+        if (g.is_system) {
+            const cnt = byId('cnt-' + g.key);
+            if (cnt) cnt.textContent = g.count ?? 0;
+        } else {
+            const link = element('a', null, 'nav-link');
+            link.href = `#${g.key}`;
+            link.dataset.tab = g.key;
+            link.append(document.createTextNode(g.name + ' '), element('small', String(g.count ?? 0)));
+            if (activeTab === g.key) link.setAttribute('aria-current', 'page');
+            container.append(link);
+        }
+    }
+    const clanCnt = byId('cnt-clans');
+    if (clanCnt && appState?.counts) clanCnt.textContent = appState.counts.clans ?? 0;
+
+    // Sync trend-group dropdown options
+    const sel = byId('trend-group');
+    const prev = sel.value;
+    sel.replaceChildren(...groupsList.map(g => new Option(g.name, g.key)));
+    if (groupsList.some(g => g.key === prev)) sel.value = prev;
+    else if (groupsList.length) sel.value = groupsList[0].key;
+}
+
 function renderState(state) {
     const wasBusy = appState?.busy;
     appState = state;
-
-    for (const key of ['my_player', 'focus_player', 'robot', 'clans']) {
-        const node = byId('cnt-' + key);
-        if (node) node.textContent = state.counts[key] ?? 0;
+    if (Array.isArray(state.groups) && state.groups.length) {
+        groupsList = state.groups;
     }
+    renderGroupsNav();
 
     const authPill = byId('cs-auth-pill');
     if (state.auth.configured) {
@@ -234,7 +278,7 @@ async function loadState(autoSync = false) {
 // ---------- Routing ----------
 function setTabFromHash() {
     const raw = location.hash.replace(/^#\/?/, '').trim();
-    const tab = ALL_TABS.has(raw) ? raw : 'lookup';
+    const tab = (STATIC_TABS.has(raw) || isGroupTab(raw)) ? raw : 'lookup';
     activeTab = tab;
 
     for (const link of document.querySelectorAll('.cs-nav a')) {
@@ -242,8 +286,9 @@ function setTabFromHash() {
         else link.removeAttribute('aria-current');
     }
 
+    const groupActive = isGroupTab(tab);
     byId('tab-lookup').hidden = tab !== 'lookup';
-    byId('tab-players').hidden = !GROUP_TABS.has(tab);
+    byId('tab-players').hidden = !groupActive;
     byId('tab-clans').hidden = tab !== 'clans';
     byId('tab-trends').hidden = tab !== 'trends';
     byId('tab-config').hidden = tab !== 'config';
@@ -252,7 +297,7 @@ function setTabFromHash() {
 }
 
 async function refreshCurrentTab() {
-    if (GROUP_TABS.has(activeTab)) {
+    if (isGroupTab(activeTab)) {
         await loadPlayers(activeTab);
     } else if (activeTab === 'clans') {
         await loadClans();
@@ -412,8 +457,9 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
 
     const actions = element('div', null, 'cs-detail-actions');
     const inGroups = new Set(player.in_groups || []);
-    for (const grp of ['my_player', 'focus_player', 'robot']) {
-        const label = GROUP_TITLES[grp];
+    for (const grpObj of groupsList) {
+        const grp = grpObj.key;
+        const label = grpObj.name;
         const exists = inGroups.has(grp);
         const btn = element('button', exists ? `已在${label}` : `+ 加入${label}`, exists ? 'plain' : '');
         btn.type = 'button';
@@ -618,10 +664,11 @@ function openPlayerDetailDialog(player) {
     openDialog('player-detail-dialog');
 }
 
-// ---------- Players Table (my_player / focus_player / robot) ----------
+// ---------- Players Table (all built-in & custom groups) ----------
 async function loadPlayers(group) {
+    ensureGroupState(group);
     try {
-        const res = await api(`/search/players/${group}`);
+        const res = await api(`/search/players/${encodeURIComponent(group)}`);
         playersCache[group] = res.players || [];
         renderPlayersTable(group);
     } catch (err) {
@@ -630,8 +677,12 @@ async function loadPlayers(group) {
 }
 
 function renderPlayersTable(group) {
-    byId('players-title').textContent = GROUP_TITLES[group];
-    byId('btn-import-robots').hidden = group !== 'robot';
+    ensureGroupState(group);
+    const groupObj = getGroupObj(group);
+    byId('players-title').textContent = groupTitle(group);
+    const isCustom = Boolean(groupObj && !groupObj.is_system);
+    byId('btn-rename-group').hidden = !isCustom;
+    byId('btn-delete-group').hidden = !isCustom;
     const query = byId('players-search').value.trim().toLowerCase();
     const list = playersCache[group] || [];
     const visible = list.filter(p => {
@@ -789,7 +840,7 @@ function buildPlayerCell(p, col, icons) {
 // ---------- Add/Edit Player Form ----------
 function openPlayerForm(mode, group, player = null) {
     playerFormCtx = {mode, group, oldTag: player?.tag || null};
-    byId('pf-title').textContent = mode === 'edit' ? '编辑玩家' : `添加到${GROUP_TITLES[group]}`;
+    byId('pf-title').textContent = mode === 'edit' ? '编辑玩家' : `添加到「${groupTitle(group)}」`;
     byId('pf-tag').value = player?.tag || '';
     byId('pf-email').value = player?.email || '';
     byId('pf-bind-date').value = player?.bind_date || '';
@@ -840,15 +891,72 @@ async function submitPlayerForm(evt) {
     }
 }
 
-// ---------- Bulk Import Robots ----------
-function updateRobotImportPreview() {
+// ---------- Custom Group Form ----------
+function openGroupForm(mode, key = null) {
+    groupFormCtx = {mode, key};
+    byId('gf-title').textContent = mode === 'rename' ? '重命名自定义分组' : '新建自定义分组';
+    byId('gf-name').value = mode === 'rename' ? groupTitle(key) : '';
+    byId('gf-feedback').hidden = true;
+    openDialog('group-form-dialog');
+    byId('gf-name').focus();
+}
+
+async function submitGroupForm(evt) {
+    evt.preventDefault();
+    const fb = byId('gf-feedback');
+    fb.hidden = true;
+    const name = byId('gf-name').value.trim();
+    if (!name) return;
+    byId('gf-submit').disabled = true;
+    try {
+        if (groupFormCtx.mode === 'create') {
+            const res = await api('/search/groups', 'POST', {name});
+            renderState(res.state);
+            closeDialog('group-form-dialog');
+            location.hash = `#${res.group.key}`;
+        } else {
+            const res = await api(`/search/groups/${encodeURIComponent(groupFormCtx.key)}`, 'PATCH', {name});
+            renderState(res.state);
+            closeDialog('group-form-dialog');
+            if (activeTab === groupFormCtx.key) renderPlayersTable(activeTab);
+        }
+    } catch (err) {
+        fb.textContent = err.message;
+        fb.hidden = false;
+    } finally {
+        byId('gf-submit').disabled = false;
+    }
+}
+
+async function handleDeleteGroup() {
+    const group = activeTab;
+    const obj = getGroupObj(group);
+    if (!obj || obj.is_system) return;
+    if (!confirm(`确定删除自定义分组「${obj.name}」吗？该分组下的玩家列表和历史快照也会一并清除。`)) return;
+    showBannerError('');
+    try {
+        const res = await api(`/search/groups/${encodeURIComponent(group)}`, 'DELETE');
+        delete playersCache[group];
+        delete playerPicked[group];
+        delete playerSort[group];
+        renderState(res.state);
+        location.hash = '#my_player';
+    } catch (err) {
+        showBannerError(err.message);
+    }
+}
+
+// ---------- Bulk Import Players ----------
+function updateBulkImportPreview() {
     const text = byId('ir-text').value;
     const matches = new Set((text.match(/#[0-9A-Za-z]{3,16}/g) || []).map(t => t.toUpperCase()));
     byId('ir-preview').textContent = `预览识别到 ${matches.size} 个带 # 标签（服务端也会自动解析无 # 行）`;
 }
 
-async function submitImportRobots(evt) {
+async function submitImportPlayers(evt) {
     evt.preventDefault();
+    if (!isGroupTab(activeTab)) return;
+    const targetGroup = activeTab;
     const text = byId('ir-text').value.trim();
     const fb = byId('ir-feedback');
     fb.hidden = true;
@@ -860,11 +968,11 @@ async function submitImportRobots(evt) {
     }
     byId('ir-submit').disabled = true;
     try {
-        const res = await api('/search/robots/import', 'POST', {text});
-        fb.textContent = `导入完成：新增 ${res.added} 个，跳过重复/无效 ${res.skipped} 个。`;
+        const res = await api(`/search/players/${encodeURIComponent(targetGroup)}/import`, 'POST', {text});
+        fb.textContent = `导入到「${groupTitle(targetGroup)}」完成：新增 ${res.added} 个，跳过重复/无效 ${res.skipped} 个。`;
         fb.className = 'dialog-feedback';
         fb.hidden = false;
-        await loadPlayers('robot');
+        await loadPlayers(targetGroup);
         loadState(false);
     } catch (err) {
         fb.textContent = err.message;
@@ -1183,7 +1291,7 @@ async function submitAddClan(evt) {
 
 // ---------- War Tracker Dialog ----------
 async function openWarDialogForGroup(group) {
-    byId('war-title').textContent = `${GROUP_TITLES[group]} · 当前部落战`;
+    byId('war-title').textContent = `${groupTitle(group)} · 当前部落战`;
     byId('war-sub').textContent = '正在实时拉取对战状态…';
     byId('war-body').replaceChildren(element('p', '正在查询官方 API，请稍候…', 'placeholder'));
     openDialog('war-dialog');
@@ -1524,8 +1632,9 @@ function renderConfigTab() {
     byId('cfg-clear').hidden = !auth.bound;
     byId('cfg-auto-sync').checked = Boolean(auto_daily_sync);
     byId('cfg-last-sync').textContent = last_sync_at ? `上次全量快照：${last_sync_at}` : '尚未执行过全量快照';
+    const groupParts = groupsList.map(g => `${g.name} ${g.count}`);
     byId('cfg-db-stats').textContent =
-        `SQLite 数据库统计 · 我的玩家 ${counts.my_player} · 关注玩家 ${counts.focus_player} · 脚本号 ${counts.robot} · 关注部落 ${counts.clans} · 每日快照 ${counts.snapshots} 条 · 历史战绩 ${counts.war_logs} 场`;
+        `SQLite 数据库统计 · ${groupParts.join(' · ')} · 关注部落 ${counts.clans} · 每日快照 ${counts.snapshots} 条 · 历史战绩 ${counts.war_logs} 场`;
 }
 
 function setAuthModeUI(mode) {
@@ -1631,22 +1740,29 @@ function bindEvents() {
     // Global sync
     byId('cs-sync-all').addEventListener('click', () => startSync('all'));
 
+    // Custom group management
+    byId('btn-create-group').addEventListener('click', () => openGroupForm('create'));
+    byId('btn-rename-group').addEventListener('click', () => openGroupForm('rename', activeTab));
+    byId('btn-delete-group').addEventListener('click', handleDeleteGroup);
+    byId('group-form').addEventListener('submit', submitGroupForm);
+
     // Players toolbar
     byId('players-search').addEventListener('input', () => {
-        if (GROUP_TABS.has(activeTab)) renderPlayersTable(activeTab);
+        if (isGroupTab(activeTab)) renderPlayersTable(activeTab);
     });
     byId('btn-add-player').addEventListener('click', () => openPlayerForm('add', activeTab));
-    byId('btn-import-robots').addEventListener('click', () => {
+    byId('btn-import-players').addEventListener('click', () => {
+        byId('ir-title').textContent = `批量导入到「${groupTitle(activeTab)}」`;
         byId('ir-feedback').hidden = true;
-        openDialog('import-robots-dialog');
+        openDialog('import-players-dialog');
     });
     byId('btn-update-players').addEventListener('click', () => startSync(activeTab));
     byId('btn-select-columns').addEventListener('click', () => {
-        openColumnPicker(activeTab, `选择「${GROUP_TITLES[activeTab]}」显示列`, () => renderPlayersTable(activeTab));
+        openColumnPicker(activeTab, `选择「${groupTitle(activeTab)}」显示列`, () => renderPlayersTable(activeTab));
     });
     byId('btn-player-wars').addEventListener('click', () => openWarDialogForGroup(activeTab));
     byId('btn-player-trends').addEventListener('click', () => {
-        const picked = playerPicked[activeTab];
+        const picked = playerPicked[activeTab] || new Set();
         byId('trend-group').value = activeTab;
         if (picked.size) {
             trendSelectedPlayers = new Set(picked);
@@ -1654,7 +1770,7 @@ function bindEvents() {
         location.hash = '#trends';
     });
     byId('players-clear-pick').addEventListener('click', () => {
-        if (GROUP_TABS.has(activeTab)) {
+        if (isGroupTab(activeTab)) {
             playerPicked[activeTab].clear();
             renderPlayersTable(activeTab);
         }
@@ -1662,15 +1778,15 @@ function bindEvents() {
 
     byId('player-form').addEventListener('submit', submitPlayerForm);
 
-    // Robots bulk import
+    // Players bulk import
     byId('ir-file').addEventListener('change', async evt => {
         const file = evt.target.files?.[0];
         if (!file) return;
         byId('ir-text').value = await file.text();
-        updateRobotImportPreview();
+        updateBulkImportPreview();
     });
-    byId('ir-text').addEventListener('input', updateRobotImportPreview);
-    byId('import-robots-form').addEventListener('submit', submitImportRobots);
+    byId('ir-text').addEventListener('input', updateBulkImportPreview);
+    byId('import-players-form').addEventListener('submit', submitImportPlayers);
 
     // Clans toolbar
     byId('clans-search').addEventListener('input', renderClansTable);
@@ -1752,6 +1868,7 @@ function bindEvents() {
 
 async function init() {
     bindEvents();
+    renderGroupsNav();
     try {
         catalog = await api('/search/catalog');
         await loadState(true);

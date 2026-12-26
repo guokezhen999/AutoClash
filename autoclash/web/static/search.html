@@ -43,12 +43,13 @@
             </div>
         </header>
 
-        <nav class="device-nav cs-nav" aria-label="数据查询导航">
+        <nav class="device-nav cs-nav" id="cs-nav" aria-label="数据查询导航">
             <a class="nav-link" href="#lookup" data-tab="lookup" aria-current="page">在线查询</a>
             <a class="nav-link" href="#my_player" data-tab="my_player">我的玩家 <small id="cnt-my_player">0</small></a>
             <a class="nav-link" href="#clans" data-tab="clans">关注部落 <small id="cnt-clans">0</small></a>
             <a class="nav-link" href="#focus_player" data-tab="focus_player">关注玩家 <small id="cnt-focus_player">0</small></a>
-            <a class="nav-link" href="#robot" data-tab="robot">脚本号 <small id="cnt-robot">0</small></a>
+            <span id="cs-custom-group-tabs" class="cs-custom-tabs"></span>
+            <button type="button" id="btn-create-group" class="plain cs-new-group-btn">+ 新建分组</button>
             <a class="nav-link" href="#trends" data-tab="trends">历史趋势</a>
             <a class="nav-link" href="#config" data-tab="config">API 配置</a>
         </nav>
@@ -84,18 +85,20 @@
             <div id="lookup-result" class="cs-lookup-result" hidden></div>
         </section>
 
-        <!-- 2. 玩家列表（我的玩家 / 关注玩家 / 脚本号 共用视图） -->
+        <!-- 2. 玩家列表（我的玩家 / 关注玩家 / 自定义分组 共用视图） -->
         <section id="tab-players" class="cs-tab" hidden>
             <div class="panel">
                 <div class="cs-toolbar">
                     <div class="cs-toolbar-left">
                         <h2 id="players-title">我的玩家</h2>
                         <span id="players-count-meta" class="muted"></span>
+                        <button type="button" id="btn-rename-group" class="plain mini-link" hidden>重命名</button>
+                        <button type="button" id="btn-delete-group" class="plain mini-link cs-danger-text" hidden>删除分组</button>
                     </div>
                     <div class="cs-toolbar-actions">
                         <input id="players-search" type="text" placeholder="搜索名称 / 标签 / 部落 / 邮箱" autocomplete="off">
                         <button type="button" id="btn-add-player" class="primary">添加玩家</button>
-                        <button type="button" id="btn-import-robots" hidden>批量导入脚本号</button>
+                        <button type="button" id="btn-import-players">批量导入</button>
                         <button type="button" id="btn-update-players">更新数据</button>
                         <button type="button" id="btn-select-columns">筛选列</button>
                         <button type="button" id="btn-player-wars">当前部落战</button>
@@ -150,11 +153,7 @@
                 <div class="cs-trends-row">
                     <label class="cs-field">
                         <span>玩家分组</span>
-                        <select id="trend-group">
-                            <option value="my_player">我的玩家</option>
-                            <option value="focus_player">关注玩家</option>
-                            <option value="robot">脚本号</option>
-                        </select>
+                        <select id="trend-group"></select>
                     </label>
                     <label class="cs-field">
                         <span>开始日期</span>
@@ -348,26 +347,49 @@
         </form>
     </dialog>
 
-    <!-- 批量导入脚本号弹窗 -->
-    <dialog id="import-robots-dialog" class="dialog cs-dialog-md" aria-labelledby="ir-title">
+    <!-- 新建 / 重命名自定义分组弹窗 -->
+    <dialog id="group-form-dialog" class="dialog cs-dialog-sm" aria-labelledby="gf-title">
         <header class="dialog-head">
-            <h2 id="ir-title">批量导入脚本号</h2>
-            <button type="button" class="icon-btn" data-close-dialog="import-robots-dialog" aria-label="关闭">
+            <h2 id="gf-title">新建自定义分组</h2>
+            <button type="button" class="icon-btn" data-close-dialog="group-form-dialog" aria-label="关闭">
                 <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
             </button>
         </header>
-        <form id="import-robots-form">
+        <form id="group-form">
+            <div class="dialog-body cs-stack">
+                <p id="gf-feedback" class="dialog-feedback error" hidden></p>
+                <label class="cs-field">
+                    <span>分组名称 *</span>
+                    <input id="gf-name" type="text" maxlength="32" placeholder="例如：小号、联赛主力、备选账号" required autocomplete="off">
+                </label>
+            </div>
+            <footer class="drawer-foot">
+                <button type="button" data-close-dialog="group-form-dialog">取消</button>
+                <button type="submit" id="gf-submit" class="primary">保存</button>
+            </footer>
+        </form>
+    </dialog>
+
+    <!-- 批量导入玩家弹窗 -->
+    <dialog id="import-players-dialog" class="dialog cs-dialog-md" aria-labelledby="ir-title">
+        <header class="dialog-head">
+            <h2 id="ir-title">批量导入玩家</h2>
+            <button type="button" class="icon-btn" data-close-dialog="import-players-dialog" aria-label="关闭">
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+        </header>
+        <form id="import-players-form">
             <div class="dialog-body cs-stack">
                 <p id="ir-feedback" class="dialog-feedback" hidden></p>
                 <div class="cs-file-row">
                     <input id="ir-file" type="file" accept=".txt,.csv,text/plain">
-                    <span class="muted">支持原 ClashSearch 格式（如 <code>备注-#TAG</code> 或每行一个 <code>#TAG</code>）</span>
+                    <span class="muted">支持多行格式（如 <code>备注-#TAG</code> 或每行一个 <code>#TAG</code>）</span>
                 </div>
                 <textarea id="ir-text" rows="10" placeholder="粘贴包含玩家标签的多行文本，或选择本地 .txt 文件…"></textarea>
                 <p id="ir-preview" class="muted">已识别 0 个标签</p>
             </div>
             <footer class="drawer-foot">
-                <button type="button" data-close-dialog="import-robots-dialog">取消</button>
+                <button type="button" data-close-dialog="import-players-dialog">取消</button>
                 <button type="submit" id="ir-submit" class="primary">导入</button>
             </footer>
         </form>

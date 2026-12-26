@@ -50,7 +50,11 @@ class PlayerEditBody(_Strict):
     note: Optional[str] = Field(default=None, max_length=300)
 
 
-class RobotImportBody(_Strict):
+class GroupNameBody(_Strict):
+    name: str = Field(min_length=1, max_length=32)
+
+
+class BulkImportBody(_Strict):
     text: str = Field(min_length=1, max_length=500_000)
 
 
@@ -64,11 +68,11 @@ class ClanWarsBody(_Strict):
 
 
 class SyncBody(_Strict):
-    scope: Literal['my_player', 'focus_player', 'robot', 'clans', 'all']
+    scope: str = Field(min_length=1, max_length=64)
 
 
 class TrendsBody(_Strict):
-    group_type: Literal['my_player', 'focus_player', 'robot']
+    group_type: str = Field(min_length=1, max_length=64)
     tags: list[str] = Field(min_length=1, max_length=30)
     metrics: list[str] = Field(min_length=1, max_length=30)
     start_date: Optional[str] = None
@@ -180,6 +184,35 @@ async def search_verify_token(request: Request, body: VerifyTokenBody):
         _raise_api_error(exc)
 
 
+@router.get('/api/search/groups')
+async def search_list_groups(request: Request):
+    return {'groups': _svc(request).list_groups()}
+
+
+@router.post('/api/search/groups', status_code=201)
+async def search_create_group(request: Request, body: GroupNameBody):
+    try:
+        return _svc(request).create_group(body.name)
+    except Exception as exc:
+        _raise_api_error(exc)
+
+
+@router.patch('/api/search/groups/{group}')
+async def search_rename_group(request: Request, group: str, body: GroupNameBody):
+    try:
+        return _svc(request).rename_group(group, body.name)
+    except Exception as exc:
+        _raise_api_error(exc)
+
+
+@router.delete('/api/search/groups/{group}')
+async def search_delete_group(request: Request, group: str):
+    try:
+        return _svc(request).delete_group(group)
+    except Exception as exc:
+        _raise_api_error(exc)
+
+
 @router.get('/api/search/players/{group}')
 async def search_list_players(request: Request, group: str):
     try:
@@ -228,10 +261,10 @@ async def search_delete_player(request: Request, group: str, tag: str):
         _raise_api_error(exc)
 
 
-@router.post('/api/search/robots/import')
-async def search_import_robots(request: Request, body: RobotImportBody):
+@router.post('/api/search/players/{group}/import')
+async def search_import_players(request: Request, group: str, body: BulkImportBody):
     try:
-        return _svc(request).import_robots(body.text)
+        return _svc(request).import_players(group, body.text)
     except Exception as exc:
         _raise_api_error(exc)
 

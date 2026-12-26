@@ -10,12 +10,12 @@ from typing import Any
 ICONS_DIR = Path(__file__).resolve().parents[1] / 'web' / 'static' / 'search_icons'
 _TAG_RE = re.compile(r'^#[0-9A-Z]{3,16}$')
 
-PLAYER_GROUPS = ('my_player', 'focus_player', 'robot')
-PLAYER_GROUP_LABELS = {
-    'my_player': '我的玩家',
-    'focus_player': '关注玩家',
-    'robot': '脚本号',
-}
+DEFAULT_PLAYER_GROUPS = (
+    ('my_player', '我的玩家'),
+    ('focus_player', '关注玩家'),
+)
+PLAYER_GROUPS = tuple(k for k, _ in DEFAULT_PLAYER_GROUPS)
+PLAYER_GROUP_LABELS = dict(DEFAULT_PLAYER_GROUPS)
 
 ROLE_LABELS = {
     'leader': '首领',

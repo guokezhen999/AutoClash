@@ -261,16 +261,45 @@ class StoreAndServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(edited['email'], 'new@example.com')
         self.assertEqual(edited['note'], '改备注')
 
-        # Bulk import robots
-        imp = self.service.import_robots('号1-#QRYU2892P\n#2J29JJC20\n#QRYU2892P')
-        self.assertEqual(imp['added'], 2)
-        self.assertEqual(len(self.store.list_players('robot')), 2)
+        # Verify default groups do not include 'robot'
+        default_keys = [g['key'] for g in self.store.list_groups()]
+        self.assertEqual(default_keys, ['my_player', 'focus_player'])
 
-        self.service.delete_player('robot', '#2J29JJC20')
-        self.assertEqual(len(self.store.list_players('robot')), 1)
+        # Create custom group, bulk import into it, rename, trends, and delete
+        created = self.service.create_group('联赛主力')
+        custom_key = created['group']['key']
+        self.assertFalse(created['group']['is_system'])
+
+        imp = self.service.import_players(custom_key, '号1-#QRYU2892P\n#2J29JJC20\n#QRYU2892P')
+        self.assertEqual(imp['added'], 2)
+        self.assertEqual(len(self.store.list_players(custom_key)), 2)
+
+        renamed = self.service.rename_group(custom_key, '自定义大号')
+        self.assertEqual(renamed['group']['name'], '自定义大号')
+
+        self.store.upsert_player_data(custom_key, p1, record_snapshot=True, snapshot_date='2026-12-26')
+        custom_trends = self.store.player_trends(custom_key, ['#QRYU2892P'], ['trophies'])
+        self.assertEqual(custom_trends['charts'][0]['series'][0]['values'], [502])
+
+        self.service.delete_player(custom_key, '#2J29JJC20')
+        self.assertEqual(len(self.store.list_players(custom_key)), 1)
+
+        # System groups cannot be deleted or renamed
+        with self.assertRaises(ValueError):
+            self.service.delete_group('my_player')
+        with self.assertRaises(ValueError):
+            self.service.rename_group('focus_player', '改名')
+
+        # Deleting custom group removes its players and snapshots
+        self.service.delete_group(custom_key)
+        self.assertIsNone(self.store.get_group(custom_key))
+        with self.assertRaises(KeyError):
+            self.store.list_players(custom_key)
 
     async def test_sync_all_and_war_tracking(self):
         self.store.add_player('my_player', '#QRYU2892P')
+        custom = self.service.create_group('小号组')['group']['key']
+        self.store.add_player(custom, '#QRYU2892P')
         self.store.add_clan('#Q2JV2JRL')
 
         with (
@@ -289,7 +318,7 @@ class StoreAndServiceTest(unittest.IsolatedAsyncioTestCase):
             self.service.start_sync('all')
             await self.service.task
             self.assertEqual(self.service.job['status'], 'done')
-            self.assertEqual(self.service.job['updated_players'], 1)
+            self.assertEqual(self.service.job['updated_players'], 2)
             self.assertEqual(self.service.job['updated_clans'], 1)
             self.assertEqual(self.service.job['updated_members'], 1)
             self.assertEqual(self.service.job['updated_war_logs'], 1)
@@ -298,7 +327,7 @@ class StoreAndServiceTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(detail['members']), 1)
             self.assertEqual(detail['war_log_count'], 1)
 
-            wars = await self.service.query_wars_for_group('my_player')
+            wars = await self.service.query_wars_for_group(custom)
             self.assertEqual(len(wars['wars']), 1)
             self.assertEqual(wars['wars'][0]['matched_members'][0]['tag'], '#QRYU2892P')
 

@@ -1,9 +1,12 @@
 .local { margin-left: auto }
 .cs-main { max-width: 1460px; margin: 0 auto; padding: 16px clamp(14px, 2vw, 28px) 32px }
 .cs-main .page-head { margin-bottom: 6px }
-.cs-nav { border-bottom: 1px solid var(--line-strong); margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 4px }
+.cs-nav { border-bottom: 1px solid var(--line-strong); margin-bottom: 14px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px }
 .cs-nav .nav-link { padding: 8px 14px; font-size: 13.5px }
 .cs-nav small { font-size: 11.5px; background: var(--surface-hover); color: var(--muted); padding: 0 7px; border-radius: 999px; font-weight: 600 }
+.cs-custom-tabs { display: contents }
+.cs-new-group-btn { font-size: 12.5px; padding: 4px 10px; color: var(--accent); margin: 0 4px }
+.cs-danger-text { color: var(--red) !important }
 
 .cs-banner {
     display: flex; align-items: center; gap: 10px;

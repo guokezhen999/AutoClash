@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from autoclash.search.catalog import PLAYER_GROUPS, extract_metric_value, normalize_tag
+from uuid import uuid4
+
+from autoclash.search.catalog import DEFAULT_PLAYER_GROUPS, extract_metric_value, normalize_tag
 
 
 def _now_iso() -> str:
@@ -17,12 +19,6 @@ def _now_iso() -> str:
 
 def _today_local() -> str:
     return datetime.now().astimezone().strftime('%Y-%m-%d')
-
-
-def _validate_group(group_type: str) -> str:
-    if group_type not in PLAYER_GROUPS:
-        raise ValueError(f'无效的玩家分组：{group_type}')
-    return group_type
 
 
 def _row_to_player(row: sqlite3.Row) -> dict[str, Any]:
@@ -57,6 +53,14 @@ class SearchStore:
         self.db.row_factory = sqlite3.Row
         self.db.execute('PRAGMA foreign_keys = ON')
         self.db.executescript('''
+            CREATE TABLE IF NOT EXISTS player_groups (
+                key TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                is_system INTEGER NOT NULL DEFAULT 0,
+                position INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS players (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 tag TEXT NOT NULL,
@@ -235,9 +239,114 @@ class SearchStore:
                 value TEXT NOT NULL
             );
         ''')
+        now = _now_iso()
+        with self.db:
+            for pos, (key, name) in enumerate(DEFAULT_PLAYER_GROUPS):
+                self.db.execute(
+                    '''INSERT OR IGNORE INTO player_groups(key, name, is_system, position, created_at)
+                       VALUES (?, ?, 1, ?, ?)''',
+                    (key, name, pos, now),
+                )
 
     def close(self) -> None:
         self.db.close()
+
+    # ---------- Groups ----------
+    def _validate_group(self, group_type: str) -> str:
+        row = self.db.execute('SELECT key FROM player_groups WHERE key=?', (group_type,)).fetchone()
+        if not row:
+            raise KeyError(f'玩家分组不存在：{group_type}')
+        return group_type
+
+    def list_groups(self) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            '''SELECT g.key, g.name, g.is_system, g.position, g.created_at,
+                      COUNT(p.id) AS player_count
+               FROM player_groups g
+               LEFT JOIN players p ON p.group_type = g.key
+               GROUP BY g.key
+               ORDER BY g.position ASC, g.created_at ASC'''
+        ).fetchall()
+        return [
+            {
+                'key': r['key'],
+                'name': r['name'],
+                'is_system': bool(r['is_system']),
+                'position': r['position'],
+                'count': r['player_count'],
+            }
+            for r in rows
+        ]
+
+    def get_group(self, key: str) -> dict[str, Any] | None:
+        row = self.db.execute(
+            '''SELECT g.key, g.name, g.is_system, g.position, COUNT(p.id) AS player_count
+               FROM player_groups g
+               LEFT JOIN players p ON p.group_type = g.key
+               WHERE g.key=?
+               GROUP BY g.key''',
+            (key,),
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            'key': row['key'],
+            'name': row['name'],
+            'is_system': bool(row['is_system']),
+            'position': row['position'],
+            'count': row['player_count'],
+        }
+
+    def create_group(self, name: str) -> dict[str, Any]:
+        clean = (name or '').strip()
+        if not clean:
+            raise ValueError('分组名称不能为空')
+        if len(clean) > 32:
+            raise ValueError('分组名称不能超过 32 个字符')
+        existing = self.db.execute('SELECT 1 FROM player_groups WHERE name=?', (clean,)).fetchone()
+        if existing:
+            raise ValueError(f'分组「{clean}」已存在')
+        max_pos = self.db.execute('SELECT COALESCE(MAX(position), 0) FROM player_groups').fetchone()[0]
+        key = f'g_{uuid4().hex[:8]}'
+        with self.db:
+            self.db.execute(
+                '''INSERT INTO player_groups(key, name, is_system, position, created_at)
+                   VALUES (?, ?, 0, ?, ?)''',
+                (key, clean, max_pos + 1, _now_iso()),
+            )
+        return self.get_group(key)  # type: ignore[return-value]
+
+    def rename_group(self, key: str, new_name: str) -> dict[str, Any]:
+        group = self.get_group(key)
+        if not group:
+            raise KeyError(f'玩家分组不存在：{key}')
+        if group['is_system']:
+            raise ValueError('系统内置分组不允许重命名')
+        clean = (new_name or '').strip()
+        if not clean:
+            raise ValueError('分组名称不能为空')
+        if len(clean) > 32:
+            raise ValueError('分组名称不能超过 32 个字符')
+        conflict = self.db.execute(
+            'SELECT 1 FROM player_groups WHERE name=? AND key!=?',
+            (clean, key),
+        ).fetchone()
+        if conflict:
+            raise ValueError(f'分组「{clean}」已存在')
+        with self.db:
+            self.db.execute('UPDATE player_groups SET name=? WHERE key=?', (clean, key))
+        return self.get_group(key)  # type: ignore[return-value]
+
+    def delete_group(self, key: str) -> None:
+        group = self.get_group(key)
+        if not group:
+            raise KeyError(f'玩家分组不存在：{key}')
+        if group['is_system']:
+            raise ValueError('系统内置分组不允许删除')
+        with self.db:
+            self.db.execute('DELETE FROM players WHERE group_type=?', (key,))
+            self.db.execute('DELETE FROM player_snapshots WHERE group_type=?', (key,))
+            self.db.execute('DELETE FROM player_groups WHERE key=?', (key,))
 
     # ---------- Meta ----------
     def get_meta(self, key: str, default: str = '') -> str:
@@ -253,10 +362,9 @@ class SearchStore:
 
     # ---------- Summary counts ----------
     def counts(self) -> dict[str, int]:
-        counts = {g: 0 for g in PLAYER_GROUPS}
-        for row in self.db.execute('SELECT group_type, COUNT(*) AS cnt FROM players GROUP BY group_type'):
-            if row['group_type'] in counts:
-                counts[row['group_type']] = row['cnt']
+        counts: dict[str, int] = {}
+        for g in self.list_groups():
+            counts[g['key']] = g['count']
         counts['clans'] = self.db.execute('SELECT COUNT(*) FROM clans').fetchone()[0]
         counts['snapshots'] = self.db.execute('SELECT COUNT(*) FROM player_snapshots').fetchone()[0]
         counts['war_logs'] = self.db.execute('SELECT COUNT(*) FROM war_logs').fetchone()[0]
@@ -264,7 +372,7 @@ class SearchStore:
 
     # ---------- Players ----------
     def list_players(self, group_type: str) -> list[dict[str, Any]]:
-        _validate_group(group_type)
+        self._validate_group(group_type)
         rows = self.db.execute(
             'SELECT * FROM players WHERE group_type=? ORDER BY id ASC',
             (group_type,),
@@ -272,7 +380,7 @@ class SearchStore:
         return [_row_to_player(row) for row in rows]
 
     def get_player(self, group_type: str, tag: str) -> dict[str, Any] | None:
-        _validate_group(group_type)
+        self._validate_group(group_type)
         clean = normalize_tag(tag)
         row = self.db.execute(
             'SELECT * FROM players WHERE group_type=? AND tag=?',
@@ -294,7 +402,7 @@ class SearchStore:
         bind_date: str | None = None,
         note: str | None = None,
     ) -> dict[str, Any]:
-        _validate_group(group_type)
+        self._validate_group(group_type)
         clean = normalize_tag(tag)
         clean_email = (email or '').strip() or None
         clean_date = (bind_date or '').strip() or None
@@ -311,7 +419,7 @@ class SearchStore:
         return self.get_player(group_type, clean)  # type: ignore[return-value]
 
     def add_players_bulk(self, group_type: str, tags: list[str]) -> dict[str, int]:
-        _validate_group(group_type)
+        self._validate_group(group_type)
         now = _now_iso()
         added = 0
         skipped = 0
@@ -348,7 +456,7 @@ class SearchStore:
         bind_date: str | None = None,
         note: str | None = None,
     ) -> dict[str, Any]:
-        _validate_group(group_type)
+        self._validate_group(group_type)
         clean_old = normalize_tag(old_tag)
         existing = self.get_player(group_type, clean_old)
         if not existing:
@@ -375,7 +483,7 @@ class SearchStore:
         return self.get_player(group_type, clean_new)  # type: ignore[return-value]
 
     def delete_player(self, group_type: str, tag: str) -> None:
-        _validate_group(group_type)
+        self._validate_group(group_type)
         clean = normalize_tag(tag)
         with self.db:
             cur = self.db.execute('DELETE FROM players WHERE group_type=? AND tag=?', (group_type, clean))
@@ -390,7 +498,7 @@ class SearchStore:
         record_snapshot: bool = True,
         snapshot_date: str | None = None,
     ) -> dict[str, Any]:
-        _validate_group(group_type)
+        self._validate_group(group_type)
         now = _now_iso()
         snap_date = snapshot_date or _today_local()
         payload_str = json.dumps(normalized.get('payload') or {}, ensure_ascii=False)
@@ -687,7 +795,7 @@ class SearchStore:
         start_date: str | None = None,
         end_date: str | None = None,
     ) -> dict[str, Any]:
-        _validate_group(group_type)
+        self._validate_group(group_type)
         clean_tags = [normalize_tag(t) for t in tags]
         if not clean_tags or not metrics:
             return {'dates': [], 'charts': []}
@@ -749,7 +857,7 @@ class SearchStore:
 
     def list_snapshot_dates(self, group_type: str | None = None) -> list[str]:
         if group_type:
-            _validate_group(group_type)
+            self._validate_group(group_type)
             rows = self.db.execute(
                 'SELECT DISTINCT snapshot_date FROM player_snapshots WHERE group_type=? ORDER BY snapshot_date DESC',
                 (group_type,),

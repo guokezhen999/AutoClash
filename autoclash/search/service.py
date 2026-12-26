@@ -9,8 +9,6 @@ from datetime import datetime
 from typing import Any
 
 from autoclash.search.catalog import (
-    PLAYER_GROUP_LABELS,
-    PLAYER_GROUPS,
     catalog_payload,
     normalize_clan_payload,
     normalize_player_payload,
@@ -73,6 +71,7 @@ class SearchService:
     def state(self) -> dict[str, Any]:
         return {
             'auth': self.client.auth_state(),
+            'groups': self.store.list_groups(),
             'counts': self.store.counts(),
             'busy': self.busy,
             'job': self.job,
@@ -83,7 +82,30 @@ class SearchService:
         }
 
     def catalog(self) -> dict[str, Any]:
-        return catalog_payload()
+        payload = catalog_payload()
+        payload['groups'] = [
+            {'key': g['key'], 'label': g['name'], 'is_system': g['is_system']}
+            for g in self.store.list_groups()
+        ]
+        return payload
+
+    # ---------- Custom Groups ----------
+    def list_groups(self) -> list[dict[str, Any]]:
+        return self.store.list_groups()
+
+    def create_group(self, name: str) -> dict[str, Any]:
+        group = self.store.create_group(name)
+        return {'group': group, 'state': self.state()}
+
+    def rename_group(self, key: str, name: str) -> dict[str, Any]:
+        group = self.store.rename_group(key, name)
+        return {'group': group, 'state': self.state()}
+
+    def delete_group(self, key: str) -> dict[str, Any]:
+        if self.busy:
+            raise RuntimeError('当前正在同步数据，请等待完成后再删除分组。')
+        self.store.delete_group(key)
+        return {'deleted': key, 'state': self.state()}
 
     def set_auto_daily_sync(self, enabled: bool) -> dict[str, Any]:
         self.store.set_meta('auto_daily_sync', '1' if enabled else '0')
@@ -172,11 +194,11 @@ class SearchService:
     def delete_player(self, group_type: str, tag: str) -> None:
         self.store.delete_player(group_type, tag)
 
-    def import_robots(self, raw_text: str) -> dict[str, Any]:
+    def import_players(self, group_type: str, raw_text: str) -> dict[str, Any]:
         tags = parse_bulk_tags(raw_text)
         if not tags:
             raise ValueError('未解析到有效的玩家标签（请确保包含类似 #QRYU2892P 的标签）。')
-        result = self.store.add_players_bulk('robot', tags)
+        result = self.store.add_players_bulk(group_type, tags)
         return {**result, 'parsed': len(tags)}
 
     # ---------- Clan CRUD ----------
@@ -278,8 +300,8 @@ class SearchService:
 
     # ---------- Background Sync Jobs ----------
     def start_sync(self, scope: str) -> dict[str, Any]:
-        valid_scopes = (*PLAYER_GROUPS, 'clans', 'all')
-        if scope not in valid_scopes:
+        groups = {g['key']: g['name'] for g in self.store.list_groups()}
+        if scope not in (*groups.keys(), 'clans', 'all'):
             raise ValueError(f'无效的同步范围：{scope}')
         if self.busy:
             raise RuntimeError('已有同步任务正在运行，请等待完成。')
@@ -287,7 +309,7 @@ class SearchService:
             raise RuntimeError('尚未配置 CoC 官方 API 凭证，请先在「API 配置」中绑定。')
 
         scope_label = {
-            **PLAYER_GROUP_LABELS,
+            **groups,
             'clans': '关注部落及成员',
             'all': '全部数据与每日快照',
         }[scope]
@@ -314,8 +336,8 @@ class SearchService:
             return False
         if not self.client.auth_state()['configured']:
             return False
-        counts = self.store.counts()
-        if counts['my_player'] + counts['focus_player'] + counts['robot'] + counts['clans'] == 0:
+        total_players = sum(g['count'] for g in self.store.list_groups())
+        if total_players + self.store.counts().get('clans', 0) == 0:
             return False
         if self.store.get_meta('last_daily_sync_date') == _today_local():
             return False
@@ -323,11 +345,14 @@ class SearchService:
         return True
 
     async def _sync_player_group(self, group_type: str) -> None:
+        group = self.store.get_group(group_type)
+        if not group:
+            return
         players = self.store.list_players(group_type)
         tags = [p['tag'] for p in players]
         if not tags:
             return
-        label = PLAYER_GROUP_LABELS[group_type]
+        label = group['name']
         if self.job:
             self.job['message'] = f'正在更新{label}（共 {len(tags)} 个）…'
         raw_players, errors = await self.client.get_players(tags)
@@ -394,16 +419,16 @@ class SearchService:
 
     async def _run_sync(self, scope: str) -> None:
         try:
-            if scope in PLAYER_GROUPS:
-                await self._sync_player_group(scope)
-            elif scope == 'clans':
+            if scope == 'clans':
                 await self._sync_clans()
             elif scope == 'all':
-                for g in PLAYER_GROUPS:
-                    await self._sync_player_group(g)
+                for g in self.store.list_groups():
+                    await self._sync_player_group(g['key'])
                 await self._sync_clans()
                 self.store.set_meta('last_daily_sync_date', _today_local())
                 self.store.set_meta('last_daily_sync_at', _now_local_str())
+            else:
+                await self._sync_player_group(scope)
 
             if self.job:
                 err_cnt = len(self.job['errors'])
