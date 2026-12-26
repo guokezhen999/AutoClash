@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import Mock, call, patch
 
+from autoclash.runner import adapters
 from autoclash.workflows import search_opponent as search
 
 
@@ -41,6 +42,29 @@ class SearchOpponentTest(unittest.TestCase):
         priority = ['飞艇', '空中战车']
         search.search_opponent(self.device, {'gold': 100}, {}, siege_priority=priority)
         self.assertEqual(self.deploy.call_args.kwargs['siege_priority'], priority)
+
+    def test_cooldown_closes_menu_and_skips_remaining_battles(self):
+        self.inspect.side_effect = [{'state': 'HOME'}, {'state': 'ATTACK_COOLDOWN'}]
+        settings = dict(gold=100, elixir=None, dark_elixir=None, battles=3, max_skips=5, event_rewards=False)
+        stats = dict(home_attacks=2, resources={})
+        with patch.object(search, 'wait_home') as wait_home, patch.object(adapters, '_templates', return_value={}):
+            state, _, details = adapters._home(self.device, settings, Mock(), stats=stats)
+        self.assertEqual(state, 'skipped')
+        self.assertEqual(details['completed_battles'], 0)
+        self.assertEqual(details['home_attacks'], 2)
+        self.assertEqual(self.device.tap.call_args_list, [
+            call(103, 781, jitter=search.ATTACK_JITTER),
+            call(1500, 565, jitter=search.BUTTON_JITTER),
+        ])
+        wait_home.assert_called_once_with(self.device, timeout=10, record=None)
+        self.deploy.assert_not_called()
+
+    def test_cooldown_does_not_report_skip_if_menu_stays_open(self):
+        self.inspect.side_effect = [{'state': 'HOME'}, {'state': 'ATTACK_COOLDOWN'}]
+        with patch.object(search, 'wait_home', side_effect=ValueError('等待家乡页面超时')):
+            with self.assertRaisesRegex(ValueError, '等待家乡页面超时'):
+                search.search_opponent(self.device, {'gold': 100}, {})
+        self.deploy.assert_not_called()
 
     def test_missing_required_resource_skips_on_first_read(self):
         result = self.search(preview(200, None), {'state': 'SEARCHING'}, preview(200))

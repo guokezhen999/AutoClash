@@ -2,14 +2,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import ANY, Mock, patch
 
 import cv2
 import numpy as np
 
 from autoclash.device.adb_device import normalize_frame
 from autoclash.runner.queue import build_queue
-from autoclash.vision.buy_magic_item import detect_buy_magic_item
+from autoclash.vision.buy_magic_item import _tent, detect_buy_magic_item
 from autoclash.vision.magic_item_catalog import (
     BUY_ITEMS, DEFAULT_BUY_ITEMS, DEFAULT_SELL_ITEMS, SELL_ITEMS,
     magic_item_catalog_payload, match_item_text, normalize_buy_items, normalize_sell_items,
@@ -70,6 +70,53 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(len(payload['buy']), 8)
         self.assertNotIn('price', payload['sell'][0])
         self.assertIn('price', payload['buy'][0])
+
+
+class TraderTentTest(unittest.TestCase):
+    def test_new_badge_can_overlap_roof_but_is_not_a_target(self):
+        crop = cv2.imread(str(ROOT / 'tests/fixtures/home/trader_new.jpg'))
+        frame = np.zeros((900, 1600, 3), dtype=np.uint8)
+        frame[124:220, 320:392] = crop
+        self.assertEqual(_tent(frame), (354, 190))
+        # Move the badge down to obscure the upper part of the template.
+        frame[134:177, 320:392] = crop[:43]
+        self.assertEqual(_tent(frame), (354, 190))
+        frame[177:220, 320:392] = 0
+        self.assertIsNone(_tent(frame))
+
+    def test_zoomed_tent_with_resource_bubble(self):
+        frame = np.zeros((900, 1600, 3), dtype=np.uint8)
+        frame[560:656, 768:864] = cv2.imread(str(ROOT / 'tests/fixtures/home/trader_resource.jpg'))
+        col, row = _tent(frame)
+        self.assertAlmostEqual(col, 792, delta=2)
+        self.assertAlmostEqual(row, 614, delta=2)
+
+    def test_zoom_out_and_recheck_before_tapping(self):
+        device = Mock()
+        missing = (None, {'state': 'HOME', 'target': None})
+        found = (None, {'state': 'HOME', 'target': (354, 190)})
+        shop = (None, {'state': 'SHOP'})
+        misses = [missing] * (1 + len(buy_workflow.TOP_LEFT_SWIPES))
+        with (
+            patch.object(buy_workflow, '_wait', side_effect=[*misses, found, shop]),
+            patch.object(buy_workflow, 'zoom_out_home') as zoom,
+            patch.object(buy_workflow, 'sleep_jitter'),
+        ):
+            self.assertIs(buy_workflow._open_shop(device, None), shop)
+            zoom.assert_called_once_with(device)
+            device.tap.assert_called_once_with(354, 190, jitter=ANY)
+
+    def test_no_tap_when_still_hidden_after_zoom(self):
+        device = Mock()
+        with (
+            patch.object(buy_workflow, '_wait', return_value=(None, {'state': 'HOME', 'target': None})),
+            patch.object(buy_workflow, 'zoom_out_home') as zoom,
+            patch.object(buy_workflow, 'sleep_jitter'),
+        ):
+            with self.assertRaisesRegex(ValueError, '未找到商人帐篷'):
+                buy_workflow._open_shop(device, None)
+            zoom.assert_called_once_with(device)
+            device.tap.assert_not_called()
 
 
 @unittest.skipUnless(SELL_SHOTS.is_dir() and BUY_SHOTS.is_dir(), 'pipeline screenshots unavailable')

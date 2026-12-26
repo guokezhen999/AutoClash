@@ -37,10 +37,18 @@ def dismiss_rating(device, *, frame=None, record=None):
     return True
 
 
-def open_chest(device, *, frame=None, record=None, timeout=45):
-    """Handle rating dialog and chest-tapping until clicking '继续' closes the reward."""
+def inspect_chest(frame):
+    """Recognize a reload dialog even during a chest animation."""
+    target = detect_disconnect(frame)
+    if target is not None:
+        return {'state': 'DISCONNECTED', 'target': target}
+    return detect_chest(frame)
+
+
+def open_chest(device, *, frame=None, record=None, timeout=45, on_disconnect=None):
+    """Open a chest, yielding any reload dialog to the caller's reconnect policy."""
     current = device.screenshot() if frame is None else frame
-    screen = detect_chest(current)
+    screen = inspect_chest(current)
     if screen['state'] == 'UNKNOWN':
         return {'state': 'NO_CHEST', 'rating_dismissed': False, 'taps': 0}
 
@@ -55,6 +63,15 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
 
     while time.monotonic() < deadline:
         state = screen['state']
+        if state == 'DISCONNECTED':
+            if on_disconnect is None:
+                from autoclash.workflows.reconnect import reconnect
+
+                state = reconnect(device, frame=current, record=record)
+            else:
+                state = on_disconnect(current) or state
+            return {'state': state, 'rating_dismissed': rating_dismissed, 'taps': taps}
+
         if state == 'RATING_DIALOG':
             rating_taps += 1
             if rating_taps > MAX_RATING_TAPS:
@@ -66,7 +83,7 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
                 record(screen, current)
             sleep_jitter(0.45, 0.12)
             current = device.screenshot()
-            screen = detect_chest(current)
+            screen = inspect_chest(current)
             if screen['state'] == 'UNKNOWN' and not seen_chest:
                 return {'state': 'RATING_DISMISSED', 'rating_dismissed': True, 'taps': taps}
             continue
@@ -83,12 +100,12 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
             device.tap(*screen['target'], jitter=BUTTON_JITTER)
             sleep_jitter(0.6, 0.15)
             current = device.screenshot()
-            screen = detect_chest(current)
+            screen = inspect_chest(current)
             transition_deadline = min(deadline, time.monotonic() + CLAIM_TRANSITION_WAIT)
             while screen['state'] == 'UNKNOWN' and time.monotonic() < transition_deadline:
                 sleep_jitter(0.45, 0.12)
                 current = device.screenshot()
-                screen = detect_chest(current)
+                screen = inspect_chest(current)
             continue
 
         if state == 'CHEST_SINGLE_TAP':
@@ -101,8 +118,8 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
             while time.monotonic() < deadline:
                 sleep_jitter(0.45, 0.12)
                 current = device.screenshot()
-                screen = detect_chest(current)
-                if screen['state'] == 'CHEST_REWARD':
+                screen = inspect_chest(current)
+                if screen['state'] in ('CHEST_REWARD', 'DISCONNECTED'):
                     break
             else:
                 raise ValueError('点击彩虹宝箱后未识别到奖励页面')
@@ -129,7 +146,7 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
             else:
                 sleep_jitter(0.45, 0.12)
             current = device.screenshot()
-            screen = detect_chest(current)
+            screen = inspect_chest(current)
             continue
 
         if state == 'CHEST_REWARD':
@@ -146,14 +163,14 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
             while time.monotonic() < close_deadline:
                 sleep_jitter(0.45, 0.12)
                 current = device.screenshot()
-                screen = detect_chest(current)
+                screen = inspect_chest(current)
+                if screen['state'] == 'DISCONNECTED':
+                    break
                 if screen['state'] != 'CHEST_REWARD':
                     return {'state': 'DONE', 'rating_dismissed': rating_dismissed, 'taps': taps}
             continue
 
         # state == 'UNKNOWN' after seeing chest (e.g., opening animation before reward)
-        if detect_disconnect(current) is not None:
-            return {'state': 'DISCONNECTED', 'rating_dismissed': rating_dismissed, 'taps': taps}
         if is_home(current):
             return {'state': 'DONE', 'rating_dismissed': rating_dismissed, 'taps': taps}
         unknown_streak += 1
@@ -166,6 +183,6 @@ def open_chest(device, *, frame=None, record=None, timeout=45):
             unknown_streak = 0
         sleep_jitter(0.45, 0.12)
         current = device.screenshot()
-        screen = detect_chest(current)
+        screen = inspect_chest(current)
 
     raise ValueError('处理评分弹窗或敲宝箱超时')

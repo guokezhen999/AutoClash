@@ -28,6 +28,7 @@ from autoclash.workflows.battle import (
 )
 from autoclash.workflows.chest import dismiss_rating
 from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
+from autoclash.workflows.launcher import wait_home
 from autoclash.workflows.reconnect import reconnect
 from autoclash.workflows.search_config import RESOURCES, prepare_advanced_search
 
@@ -37,6 +38,7 @@ MAX_ABORT_RETRIES = 3
 NEXT_RETRY_DELAY = 3.0
 ATTACK_JITTER = (18, 14)
 BUTTON_JITTER = (24, 12)
+MENU_DISMISS_POS = (1500, 565)
 
 
 def exit_preview(device):
@@ -211,6 +213,12 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                         observation['advanced_conditions'] = scaled_advanced
                 if record:
                     record(phase, observation, frame)
+                if state == 'ATTACK_COOLDOWN':
+                    logger.info('常规战进攻需等待，点击右侧空地退出进攻菜单')
+                    device.tap(*MENU_DISMISS_POS, jitter=BUTTON_JITTER)
+                    home_record = (lambda s, img: record(phase, s, img)) if record else None
+                    wait_home(device, timeout=10, record=home_record)
+                    return dict(status='ATTACK_COOLDOWN', phase=phase)
                 # The red end button also appears while the next opponent loads.
                 if state == 'IN_BATTLE' and phase != 'PREVIEW':
                     return dict(status='IN_BATTLE', phase=phase)

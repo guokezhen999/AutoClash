@@ -239,6 +239,8 @@ def _home(device, settings, report, *, account_name=None, capture=None,
         if settings.get('army_styles'):
             search_kwargs['army_styles'] = settings['army_styles']
         result = search_opponent(device, minimums, _templates(), **search_kwargs)
+        if result['status'] == 'ATTACK_COOLDOWN':
+            return 'skipped', '常规战进攻需等待，已回营，跳过本轮剩余家乡进攻', build_details()
         if result['status'] == 'LIMIT':
             return 'limit', f'换人达到上限，已回营，本轮完成 {number - 1}/{total} 场', progress
         if result['status'] == 'RECONNECTED':

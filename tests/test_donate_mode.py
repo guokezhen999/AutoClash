@@ -137,7 +137,12 @@ class DonateLoopTest(unittest.TestCase):
         # Opened once on f_chat_a, skipped on unchanged f_chat_a, retried once chat changed to f_chat_b.
         self.assertEqual(seen_dialogs['n'], 2)
 
-    def test_low_resource_triggers_farm_and_limit_cooldown(self):
+    def test_low_resource_farming_pauses_after_limit_or_skip(self):
+        for outcome in ('limit', 'skipped'):
+            with self.subTest(outcome=outcome):
+                self._check_farm_cooldown(outcome)
+
+    def _check_farm_cooldown(self, outcome):
         clock = FakeClock()
         f_chat = _frame(10)
         f_home = _frame(30)
@@ -154,7 +159,7 @@ class DonateLoopTest(unittest.TestCase):
         def on_need_farm(low, _res):
             farm_calls.append(low)
             clock.advance(1.0)
-            return 'limit'
+            return outcome
 
         def fake_sleep(seconds, _jitter=0):
             clock.advance(seconds)

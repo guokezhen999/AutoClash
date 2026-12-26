@@ -50,19 +50,27 @@ def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reco
     """Handle one blocking popup/chest/disconnect on `frame`; return its kind or None."""
     counts = counters if counters is not None else {}
 
-    if allow_reconnect and detect_disconnect(frame) is not None:
+    def reconnect_dialog(current):
+        # While reconnect() is waiting for home, its own loop owns retry timing.
+        if not allow_reconnect:
+            return None
         counts['reconnect'] = counts.get('reconnect', 0) + 1
         if counts['reconnect'] > MAX_RECONNECTS:
             raise ValueError('连续触发掉线重连次数已达上限')
         from autoclash.workflows.reconnect import reconnect
 
-        result = reconnect(device, frame=frame, record=record)
+        result = reconnect(device, frame=current, record=record)
         if result == 'HOME':
             if raise_on_reconnect:
                 raise ReconnectedToHome('掉线重连已回到家乡')
             return 'DISCONNECT'
         if result != 'NO_DIALOG':
             raise ValueError('掉线重连超时，未能回到家乡')
+
+    if allow_reconnect and detect_disconnect(frame) is not None:
+        handled = reconnect_dialog(frame)
+        if handled:
+            return handled
 
     popups = (
         ('update', 'UPDATE_DIALOG', detect_update_dialog, MAX_UPDATE_TAPS, DISMISS_JITTER,
@@ -89,7 +97,9 @@ def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reco
             counts['chest'] = counts.get('chest', 0) + 1
             if counts['chest'] > MAX_CHEST_ROUNDS:
                 raise ValueError('连续处理宝箱或评分弹窗次数已达上限')
-            result = open_chest(device, frame=frame, record=record)
+            result = open_chest(device, frame=frame, record=record, on_disconnect=reconnect_dialog)
+            if result['state'] == 'DISCONNECT':
+                return 'DISCONNECT'
             return 'RATING_DIALOG' if result['state'] == 'RATING_DISMISSED' else 'CHEST'
     else:
         return _dismiss_popup(

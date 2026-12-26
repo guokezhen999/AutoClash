@@ -6,10 +6,13 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 
 from autoclash.runner import adapters
+from autoclash.vision import disconnect
+from autoclash.vision.ocr import TextBox
 from autoclash.workflows import (
     account as account_wf,
     buy_magic_item as buy_wf,
     capital as capital_wf,
+    chest as chest_wf,
     clan_games as cg_wf,
     cwl_medal as cwl_wf,
     interrupt as interrupt_wf,
@@ -49,6 +52,38 @@ class _DummyDevice:
 
 
 class ReconnectSkipTests(unittest.TestCase):
+    def test_sync_error_requires_reload_below_the_message(self):
+        message = TextBox('客户端和服务器不同步！请前往您的应用商店查看并下载最新版本，以', (26, 68, 772, 100))
+        line = TextBox('便获得最佳游戏体验。', (26, 104, 258, 135))
+        reload_button = TextBox('重新载入游戏', (26, 167, 154, 193))
+        with patch.object(disconnect, 'has_dark_dialog', return_value=True), \
+                patch.object(disconnect, 'read_dialog_lines') as read:
+            read.return_value = [message, line, reload_button]
+            self.assertEqual(disconnect.detect_disconnect(_frame()), (484, 527))
+            for lines in ([line, reload_button], [message, TextBox('重试', reload_button.bbox)],
+                          [message, TextBox('重新载入游戏', (26, 10, 154, 35))]):
+                read.return_value = lines
+                self.assertIsNone(disconnect.detect_disconnect(_frame()))
+
+    def test_chest_transition_reuses_reconnect_and_skips_interrupted_step(self):
+        for state in ('CHEST_SINGLE_TAP', 'CHEST_REWARD', 'CHEST_CLAIM'):
+            with self.subTest(state=state):
+                device = _DummyDevice()
+                dialog = _frame(30)
+                device.screenshot = MagicMock(return_value=dialog)
+                chest = {'state': state, 'target': (800, 450)}
+                counters = {}
+                with patch.object(interrupt_wf, 'detect_chest', return_value=chest), \
+                        patch.object(chest_wf, 'detect_chest', return_value=chest), \
+                        patch.object(chest_wf, 'detect_disconnect', side_effect=[None, (484, 527)]), \
+                        patch.object(chest_wf, 'sleep_jitter'), \
+                        patch.object(reconnect_wf, 'reconnect', return_value='HOME') as reconnect:
+                    with self.assertRaises(ReconnectedToHome):
+                        interrupt_wf.handle_interrupt(device, _frame(), counters=counters, raise_on_reconnect=True)
+                reconnect.assert_called_once_with(device, frame=dialog, record=None)
+                self.assertEqual(counters['reconnect'], 1)
+                self.assertEqual(device.taps, [(800, 450)])
+
     def test_handle_interrupt_raises_only_when_reconnected_to_home(self):
         device = _DummyDevice()
         with patch.object(interrupt_wf, 'detect_disconnect', return_value=(800, 500)), \

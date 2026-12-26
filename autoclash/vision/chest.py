@@ -13,7 +13,7 @@ from autoclash.vision.template import load_template, match_score
 
 CHEST_TEMPLATE_DIR = Path(__file__).resolve().parents[2] / 'res' / 'template' / 'chest'
 TAP_POINT = (800, 450)
-CONTINUE_BUTTONS = ((785, 771), (813, 791))
+CONTINUE_BUTTONS = ((785, 771), (813, 791), (813, 801))
 RAINBOW_LOCK_REGION = (708, 330, 932, 570)
 CLAIM_BUTTON = (800, 708)
 SLOT_Y_RANGE = (720, 791)
@@ -47,9 +47,9 @@ def _chest_template(name):
         raise ValueError(f'缺少宝箱模板：{error}') from error
 
 
-def _detect_tap_slots(frame):
-    tap_ready = _chest_template('tap_ready.png')
-    tap_used = _chest_template('tap_used.png')
+def _match_tap_slots(frame, prefix):
+    tap_ready = _chest_template(f'{prefix}_ready.png')
+    tap_used = _chest_template(f'{prefix}_used.png')
     ready = used = 0
     y1, y2 = SLOT_Y_RANGE
     for x1, x2 in SLOT_X_RANGES:
@@ -79,7 +79,8 @@ def detect_chest(frame):
     continue_target = _find_continue_button(frame)
     if continue_target is not None:
         return {'state': 'CHEST_REWARD', 'target': continue_target}
-    slots = _detect_tap_slots(frame)
+    # Require at least three matching slots of the same style.
+    slots = _match_tap_slots(frame, 'tap') or _match_tap_slots(frame, 'hammer')
     if slots is not None:
         ready, used = slots
         return {

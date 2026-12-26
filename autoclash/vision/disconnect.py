@@ -17,7 +17,8 @@ def detect_disconnect(frame):
     action = None
     for box in lines:
         text = ''.join(box.text.split())
-        if '太久没有进行操作' in text and '已断开连接' in text:
+        if ('客户端和服务器不同步' in text
+                or ('太久没有进行操作' in text and '已断开连接' in text)):
             action = '重新载入游戏'
             message_bottom = box.bottom
             continue

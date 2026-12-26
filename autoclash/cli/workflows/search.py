@@ -83,7 +83,7 @@ def main():
     except (ValueError, RuntimeError, OSError, cv2.error) as error:
         outcome = {'status': 'FAILED', 'reason': str(error)}
     write_result(directory, outcome)
-    return 0 if outcome['status'] == 'DEPLOYED' else 1
+    return 0 if outcome['status'] in ('DEPLOYED', 'ATTACK_COOLDOWN') else 1
 
 
 if __name__ == '__main__':

@@ -6,6 +6,20 @@ import numpy as np
 from autoclash.vision import opponent
 
 
+class OpponentMenuTest(unittest.TestCase):
+    def test_cooldown_requires_gray_button_and_wait_label(self):
+        frame = np.zeros((900, 1600, 3), dtype=np.uint8)
+        frame[610:725, 65:428] = 158
+        with patch.object(opponent, 'has_text', return_value=False) as read:
+            self.assertEqual(opponent.inspect_opponent(frame)['state'], 'UNKNOWN')
+            read.side_effect = lambda crop, text, **kw: text == '进攻需等待'
+            self.assertEqual(opponent.inspect_opponent(frame)['state'], 'ATTACK_COOLDOWN')
+            frame[610:725, 65:428] = (40, 180, 240)
+            self.assertEqual(opponent.inspect_opponent(frame)['state'], 'UNKNOWN')
+            read.side_effect = lambda crop, text, **kw: text == '搜索对手'
+            self.assertEqual(opponent.inspect_opponent(frame)['state'], 'SEARCH_MENU')
+
+
 class OpponentLootTest(unittest.TestCase):
     def read_preview(self, values):
         # Empty masks keep the test independent of platform OCR and font rendering.

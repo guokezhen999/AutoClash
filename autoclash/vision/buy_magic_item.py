@@ -12,6 +12,7 @@ from autoclash.vision.template import match_template
 
 
 PRICES = {name: spec.buy.price for name, spec in BUY_ITEMS.items()}
+TENT_SCALES = (1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.3, 2.6)
 
 
 def medal_balance(frame):
@@ -19,12 +20,23 @@ def medal_balance(frame):
 
 
 def _tent(frame):
-    region = frame[88:781, 113:1413]
+    roi = (113, 88, 1413, 781)
     for name, offset in [('tent_uncovered', 0), ('tent', 0), ('tent_small', -2)]:
-        match = _match(region, name, 0.89)
-        if match:
-            (col, row), _ = match
-            return col + 113 + offset, row + 88 + 6
+        hit = match_template(frame, _template(name), roi=roi, threshold=0.89, max_diff=22)
+        if hit:
+            col, row = hit.center
+            return col + offset, row + 6
+
+    # The “新” badge can cover the roof, and resource bubbles can hide the right side.
+    # Cropping eight rows shifts the first template's center down by four pixels.
+    for template, dx, dy in [(_template('tent_uncovered')[8:], 0, 2), (_template('tent_small'), -2, 6)]:
+        hit = match_template(
+            frame, template, roi=roi, threshold=0.90, max_diff=18,
+            scales=TENT_SCALES, mode='gray',
+        )
+        if hit:
+            col, row = hit.center
+            return col + round(dx * hit.scale), row + round(dy * hit.scale)
     return None
 
 

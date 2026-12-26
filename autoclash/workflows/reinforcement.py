@@ -276,7 +276,7 @@ def donate_loop(
         outcome = on_need_farm(low, res)
         _clear_unfillable()
         interrupt_counters.clear()
-        if outcome == 'limit':
+        if outcome in ('limit', 'skipped'):
             farm_cooldown_until = time.monotonic() + farm_cooldown
         return True
 

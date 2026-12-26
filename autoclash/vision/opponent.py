@@ -123,6 +123,10 @@ def inspect_opponent(frame, *, include_loot=False, previous=None):
         return {'state': 'HOME'}
     if color_coverage(crop(25, 678, 200, 729), *END_BATTLE_RED) >= 0.65:
         return {'state': 'IN_BATTLE'}
+    # The disabled regular battle button has a fixed label above a changing timer.
+    if (color_coverage(crop(75, 625, 415, 714), (135,) * 3, (195,) * 3) >= 0.65
+            and has_text(crop(162, 623, 326, 665), '进攻需等待')):
+        return {'state': 'ATTACK_COOLDOWN'}
     if has_text(crop(192, 629, 299, 664), '搜索对手'):
         return {'state': 'SEARCH_MENU'}
     if has_text(crop(1369, 775, 1488, 828), '进攻', exact=False):

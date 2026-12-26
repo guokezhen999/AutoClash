@@ -13,6 +13,7 @@ from autoclash.workflows._common import (
     region_moved,
     tap_with_delay,
     wait_state,
+    zoom_out_home,
 )
 from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 
@@ -61,6 +62,10 @@ def _open_shop(device, record, *, items=None):
                     duration_jitter=SWIPE_DURATION_JITTER,
                 )
                 sleep_jitter(0.45, 0.10)
+                _, home = _wait(device, ('HOME',), record, items=items)
+            if not home['target']:
+                # At high zoom the bottom toolbar can still obscure the trader.
+                zoom_out_home(device)
                 _, home = _wait(device, ('HOME',), record, items=items)
             if not home['target']:
                 raise ValueError('未找到商人帐篷')
