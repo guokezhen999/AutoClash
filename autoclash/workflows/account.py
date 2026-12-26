@@ -1,6 +1,7 @@
 """Scan saved accounts or select one by its displayed Supercell ID."""
 
 import logging
+import subprocess
 import time
 
 from autoclash.device.jitter import sleep_jitter
@@ -8,10 +9,11 @@ from autoclash.vision.account import (
     account_list,
     current_banner_info,
     detect_account_screen,
+    detect_tag_screen,
     home_village,
     match_account_by_village,
 )
-from autoclash.workflows._common import CLOSE_JITTER, region_moved, wait_state
+from autoclash.workflows._common import CLOSE_JITTER, poll_state, region_moved, wait_state
 from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
 from autoclash.workflows.launcher import recover_home, wait_home
 
@@ -199,14 +201,78 @@ def detect_current_account(device, accounts, record=None, *, on_error=None):
                     raise
 
 
+def read_player_tag(device, record=None):
+    """Copy the current player's tag from My Profile and return to HOME."""
+    _, home = _wait(device, ('HOME',), record)
+    device.tap(*home['target'], jitter=NAV_JITTER)
+    _wait(device, ('PROFILE', 'SETTINGS'), record)
+    # After switching accounts the panel usually reopens on Settings.
+    device.tap(269, 78, jitter=NAV_JITTER)
+    found, frame, share = poll_state(device, 'TAG_SHARE', detect_tag_screen, timeout=2, record=record)
+    if not found:
+        # The game can reopen My Profile scrolled down to achievements.
+        if detect_account_screen(frame, read_cards=False)['state'] == 'PROFILE':
+            device.swipe(790, 290, 790, 815, 220)
+        _, share = wait_state(device, 'TAG_SHARE', detect_tag_screen, timeout=6, record=record)
+    device.tap(*share['target'], jitter=(5, 5))
+    _, copy = wait_state(device, 'TAG_COPY', detect_tag_screen, timeout=5, record=record)
+    before, _ = device.clipboard_tag()
+    device.tap(*copy['target'], jitter=NAV_JITTER)
+    for _ in range(12):
+        sleep_jitter(0.15, 0.03)
+        timestamp, tag = device.clipboard_tag()
+        if timestamp > before and tag:
+            _close(device, record)
+            return tag
+    raise ValueError('复制后未读到新的玩家标签')
+
+
+def _scan_tags(device, accounts, record, on_error):
+    # Visit the original village last without changing the saved list order.
+    original = match_account_by_village(accounts, home_village(device.screenshot()))
+    ordered = sorted(accounts, key=lambda card: card['name'] == original)
+    seen = set()
+    for index, card in enumerate(ordered, 1):
+        name = card['name']
+        logger.info('获取玩家标签（%d/%d）：%s', index, len(accounts), name)
+        try:
+            if len(accounts) > 1 or original != name:
+                result = switch_account(device, name, record, wait_for_home=True, zoom_out=False)
+                if result['state'] != 'SUBMITTED':
+                    raise ValueError(f"切号未提交：{result['state']}")
+                actual = match_account_by_village(accounts, home_village(result['frame']), exact_only=True)
+                if actual and actual != name:
+                    raise ValueError('当前村庄与目标账号不符')
+            tag = read_player_tag(device, record)
+            if tag in seen:
+                raise ValueError('标签与其他账号重复')
+            seen.add(tag)
+            card['tag'] = tag
+            logger.info('%s 已读取玩家标签 %s', name, tag)
+        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError, ReconnectedToHome) as error:
+            logger.warning('%s 未获取玩家标签：%s', name, error)
+            if on_error:
+                on_error(error)
+            if not recover_home(device, None, record=record):
+                logger.warning('未能回到家乡，停止获取剩余标签')
+                return False
+    return True
+
+
 def detect_accounts(device, record=None, *, on_error=None):
     result = _run(device, record=record, on_error=on_error)
     if result['state'] == 'RECONNECTED':
-        return {'state': 'PARTIAL', 'accounts': result.get('accounts', [])}
+        return {'state': 'PARTIAL', 'accounts': result.get('accounts', []), 'list_incomplete': True}
+    if result['state'] == 'PARTIAL':
+        result['list_incomplete'] = True
+    if result['accounts'] and not _scan_tags(device, result['accounts'], record, on_error):
+        result['home_recovered'] = False
+    if any(not card.get('tag') for card in result['accounts']):
+        result['state'] = 'PARTIAL'
     return result
 
 
-def switch_account(device, name, record=None, *, wait_for_home=False, on_error=None):
+def switch_account(device, name, record=None, *, wait_for_home=False, zoom_out=True, on_error=None):
     name = name.strip()
     if not name:
         raise ValueError('请指定 Supercell ID 名称')
@@ -219,7 +285,7 @@ def switch_account(device, name, record=None, *, wait_for_home=False, on_error=N
             submitted = result['state'] == 'SUBMITTED'
             if submitted:
                 if wait_for_home:
-                    result['frame'] = wait_home(device, timeout=SWITCH_HOME_TIMEOUT, record=record, zoom_out=True)
+                    result['frame'] = wait_home(device, timeout=SWITCH_HOME_TIMEOUT, record=record, zoom_out=zoom_out)
                 return result
             if attempt == SWITCH_ATTEMPTS:
                 return result

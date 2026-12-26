@@ -19,7 +19,8 @@ AVATAR_SCALES = (0.85, 0.95, 1.0, 1.05, 1.15, 1.25)
 
 
 def _template(name):
-    return load_template(TEMPLATE_DIR / f'{name}.png', color=True)
+    extension = 'jpg' if name in ('share', 'copy') else 'png'
+    return load_template(TEMPLATE_DIR / f'{name}.{extension}', color=True)
 
 
 def _icon(frame, name, left, top, right, bottom, *, scales=(1.0,), threshold=0.85, max_diff=25):
@@ -181,6 +182,21 @@ def account_list(frame, *, details=True, cache=None):
         cards.append({**card, 'target': (col + round(145 * best_scale), row + round(11 * best_scale))})
     end = bool(_icon(frame, 'login', 969, 100, 1250, 900, scales=PANEL_SCALES, threshold=0.80, max_diff=30))
     return {'accounts': cards, 'unreadable': unreadable, 'end': end}
+
+
+def detect_tag_screen(frame, states):
+    """Only act inside the profile panel and on the requested button."""
+    close = _icon(frame, 'close', 1350, 29, 1450, 114)
+    if close:
+        if 'TAG_COPY' in states:
+            target = _icon(frame, 'copy', 390, 206, 920, 309)
+            if target:
+                return dict(state='TAG_COPY', target=target, close=close)
+        if 'TAG_SHARE' in states:
+            target = _icon(frame, 'share', 300, 207, 685, 297)
+            if target:
+                return dict(state='TAG_SHARE', target=target, close=close)
+    return {'state': 'UNKNOWN'}
 
 
 def detect_account_screen(frame, *, details=True, read_cards=True):

@@ -189,7 +189,7 @@ class TouchClient:
         return proc
 
     def send(self, command, *, timeout=TOUCH_COMMAND_TIMEOUT):
-        """Send one gesture command to the daemon, respawning once on unexpected disconnect."""
+        """Send a command to the daemon, respawning once on unexpected disconnect."""
         with self._lock:
             last_error = None
             for attempt in range(2):
@@ -200,6 +200,8 @@ class TouchClient:
                     reply = _readline_timeout(proc.stdout, timeout).strip()
                     if reply == 'OK':
                         return
+                    if command == 'clipboard-tag' and reply.startswith('CLIP '):
+                        return reply
                     if reply.startswith('ERR'):
                         raise RuntimeError(f'触控注入失败: {reply}')
                     raise RuntimeError(f'触控守护进程异常退出或返回无效响应: {reply!r}')

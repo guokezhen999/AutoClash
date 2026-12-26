@@ -226,6 +226,14 @@ class AdbDevice:
     def keyevent(self, code):
         self._adb('shell', 'input', 'keyevent', int(code))
 
+    def clipboard_tag(self):
+        """Return the Android clip timestamp and a normalized player tag, if present."""
+        reply = self._touch.send('clipboard-tag')
+        match = re.fullmatch(r'CLIP (\d+) (?:-|#?([0289PYLQGRJCUV]{3,16}))', reply or '')
+        if not match:
+            raise ValueError('无法读取设备剪贴板')
+        return int(match[1]), f'#{match[2]}' if match[2] else None
+
     def restart_game(self, *, start_delay=0):
         package = 'com.supercell.clashofclans'
         activity = self._adb('shell', 'cmd', 'package', 'resolve-activity', '--brief', package)

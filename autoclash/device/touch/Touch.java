@@ -79,6 +79,11 @@ public final class Touch {
             }
             String[] tokens = trimmed.split("\\s+");
             try {
+                if ("clipboard-tag".equals(trimmed)) {
+                    System.out.println(PlayerClipboard.read());
+                    System.out.flush();
+                    continue;
+                }
                 boolean keepRunning = dispatch(tokens);
                 System.out.println("OK");
                 System.out.flush();

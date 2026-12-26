@@ -15,7 +15,7 @@ function alternateName(account) {
 
 export function accountSubtitle(account) {
     const hall = account.town_hall ? `${account.town_hall} 本` : '大本营未知';
-    return [alternateName(account), hall].filter(Boolean).join(' · ');
+    return [alternateName(account), hall, account.tag].filter(Boolean).join(' · ');
 }
 
 function updateLabel(label) {

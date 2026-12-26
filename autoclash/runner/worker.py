@@ -34,8 +34,11 @@ def main():
     try:
         if job['kind'] == 'scan':
             scan = scan_accounts(device, _report, capture=capture)
-            message = f"识别到 {len(scan['accounts'])} 个账号，已返回家乡"
-            if scan['state'] == 'PARTIAL':
+            total = len(scan['accounts'])
+            tagged = sum(bool(card.get('tag')) for card in scan['accounts'])
+            message = f"识别到 {total} 个账号，获取玩家标签 {tagged}/{total}"
+            message += '，已返回家乡' if scan.get('home_recovered', True) else '，未能返回家乡'
+            if scan.get('list_incomplete'):
                 message += '，列表可能不完整'
             _send(status=scan['state'].lower(), message=message, scan=scan)
         elif job['kind'] == 'cwl_medals':

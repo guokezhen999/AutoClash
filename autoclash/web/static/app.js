@@ -410,7 +410,7 @@ function controls() {
             ? '请在设备上允许 USB 调试（当前仍可修改配置）。'
             : '设备未连接，当前仍可修改配置，连接 ADB 后即可启动任务。');
     } else if (data.scan_state === 'partial') {
-        hint = '账号列表可能不完整，仅显示本次成功识别的账号。';
+        hint = '部分账号或玩家标签未能读取，请查看本次检测日志。';
     }
 
     const activeProblem = route.page === 'config' && hasAccounts && !device.busy ? problem : null;

@@ -45,6 +45,7 @@ _TABLE_MIGRATIONS = {
         ('save_screenshots', 'INTEGER DEFAULT 0'),
     ),
     'accounts': (
+        ('tag', 'TEXT'),
         ('restart_after_deploy', 'INTEGER DEFAULT 0'),
         ('request_reinforcements', 'INTEGER NOT NULL DEFAULT 1'),
         ('donate_reinforcements', 'INTEGER NOT NULL DEFAULT 0'),
@@ -178,7 +179,8 @@ def _dump_deploy_units(units):
 
 
 def _account(row):
-    return dict(id=row['id'], name=row['display_name'], village=row['village'], town_hall=row['town_hall'],
+    return dict(id=row['id'], name=row['display_name'], village=row['village'], tag=row['tag'],
+                town_hall=row['town_hall'],
                 selected=bool(row['selected']), sell=bool(row['sell']), buy=bool(row['buy']),
                 sell_items=_parse_items(row['sell_items'], DEFAULT_SELL_ITEMS, SELL_ITEMS),
                 buy_items=_parse_items(row['buy_items'], DEFAULT_BUY_ITEMS, BUY_ITEMS),
@@ -211,7 +213,7 @@ class Store:
                 resolution_width INTEGER, resolution_height INTEGER,
                 save_screenshots INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS accounts (
-                id INTEGER PRIMARY KEY, serial TEXT, display_name TEXT, village TEXT, town_hall INTEGER,
+                id INTEGER PRIMARY KEY, serial TEXT, display_name TEXT, village TEXT, tag TEXT, town_hall INTEGER,
                 scan_id TEXT, position INTEGER, selected INTEGER DEFAULT 0, sell INTEGER DEFAULT 0,
                 buy INTEGER DEFAULT 0, sell_items TEXT, buy_items TEXT,
                 capital INTEGER DEFAULT 0, home_enabled INTEGER DEFAULT 0,
@@ -402,37 +404,39 @@ class Store:
                     'SELECT display_name FROM accounts WHERE serial=? AND scan_id=?', (target_serial, target_scan_id))}
                 visible = set()
                 matched = sum(1 for row in rows if row['display_name'] in existing)
-            insert_cols = ('serial', 'display_name', 'village', 'town_hall', 'scan_id', 'position',
+            insert_cols = ('serial', 'display_name', 'village', 'tag', 'town_hall', 'scan_id', 'position',
                            *_ACCOUNT_MIGRATE_COLUMNS)
             placeholders = ','.join('?' for _ in insert_cols)
             update_sql = ','.join(f'{col}=excluded.{col}' for col in _ACCOUNT_MIGRATE_COLUMNS)
             migrate_sql = (
                 f"INSERT INTO accounts({','.join(insert_cols)}) VALUES ({placeholders}) "
-                f"ON CONFLICT(serial,display_name) DO UPDATE SET {update_sql}"
+                f"ON CONFLICT(serial,display_name) DO UPDATE SET tag=COALESCE(accounts.tag,excluded.tag),{update_sql}"
             )
             for row in rows:
                 scan_id = target_scan_id if (create_preview and row['display_name'] in visible) else None
                 values = (
-                    target_serial, row['display_name'], row['village'], row['town_hall'], scan_id, row['position'],
+                    target_serial, row['display_name'], row['village'], row['tag'], row['town_hall'], scan_id, row['position'],
                     *(row[col] for col in _ACCOUNT_MIGRATE_COLUMNS),
                 )
                 self.db.execute(migrate_sql, values)
             return dict(source_serial=source_serial, target_serial=target_serial, total=len(rows), matched=matched,
                         needs_scan=False)
 
-    def _upsert_account_row(self, serial, name, village, town_hall, scan_id, position):
+    def _upsert_account_row(self, serial, name, village, town_hall, scan_id, position, *, tag=None):
         self.db.execute(
-            '''INSERT INTO accounts(serial,display_name,village,town_hall,scan_id,position)
-               VALUES (?,?,?,?,?,?) ON CONFLICT(serial,display_name) DO UPDATE SET
+            '''INSERT INTO accounts(serial,display_name,village,town_hall,scan_id,position,tag)
+               VALUES (?,?,?,?,?,?,?) ON CONFLICT(serial,display_name) DO UPDATE SET
+               tag=COALESCE(excluded.tag,accounts.tag),
                village=excluded.village,town_hall=excluded.town_hall,
                scan_id=excluded.scan_id,position=excluded.position''',
-            (serial, name, village, town_hall, scan_id, position),
+            (serial, name, village, town_hall, scan_id, position, tag),
         )
 
     def _save_scan(self, serial, run_id, scan):
         for position, card in enumerate(scan['accounts']):
             self._upsert_account_row(
                 serial, card['name'], card.get('village'), card.get('town_hall'), run_id, position,
+                tag=card.get('tag') or None,
             )
         self.db.execute('''UPDATE devices SET scan_id=?,scan_state=?,config_version=config_version+1
                            WHERE serial=?''', (run_id, scan['state'].lower(), serial))

@@ -104,7 +104,7 @@ def scan_accounts(device, report, capture=None):
     def record(screen, frame):
         if screen_record:
             screen_record(screen, frame)
-        if 'page' in screen:
+        if 'page' in screen and not screen.get('requested'):
             report('log', f"第 {screen['page']} 页 · 识别到 {len(screen['accounts'])} 个账号")
 
     with _workflow_logging(report):
