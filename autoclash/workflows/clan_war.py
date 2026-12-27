@@ -1,4 +1,4 @@
-"""Clan War automated attack workflow (up to 2 specified enemy indices with directional deployment)."""
+"""Clan War attacks with fixed targets or map-based cleanup."""
 
 import logging
 import random
@@ -7,7 +7,7 @@ import time
 import numpy as np
 
 from autoclash.device.jitter import sleep_jitter
-from autoclash.vision.army_catalog import DEFAULT_DEPLOYABLE_SPELLS
+from autoclash.vision.army_catalog import DEFAULT_DEPLOYABLE_SPELLS, match_army_style
 from autoclash.vision.battle import (
     MissingDeploymentArea,
     UnitType,
@@ -15,6 +15,9 @@ from autoclash.vision.battle import (
     card_count,
     card_faded,
     match_card,
+    siege_choices,
+    siege_menu_open,
+    siege_switch,
     unit_deployed,
 )
 from autoclash.vision.battle_end import CONFIRM_END_POS, END_BATTLE_POS, destruction_percent
@@ -30,6 +33,7 @@ from autoclash.vision.clan_war import (
     detect_clan_war,
     directional_deployment_region,
     has_one_star,
+    war_scoreboard,
     war_totem_points,
 )
 from autoclash.vision.disconnect import detect_disconnect
@@ -43,7 +47,7 @@ from autoclash.workflows._common import (
     views_stable,
     wait_state,
 )
-from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
+from autoclash.workflows.interrupt import ReconnectedToHome
 from autoclash.workflows.launcher import wait_home
 
 
@@ -213,7 +217,7 @@ def _end_battle_now(device, record, *, frame=None):
     return frame, screen
 
 
-def _activate_war_heroes(device, cards, rng, record, *, frame=None, allowed_units=None):
+def _activate_war_heroes(device, cards, rng, record, *, frame=None, allowed_units=None, stop_at_one=True):
     heroes = [
         name for name, card in cards.items()
         if card.kind == UnitType.HERO and not card.gray
@@ -231,7 +235,7 @@ def _activate_war_heroes(device, cards, rng, record, *, frame=None, allowed_unit
             screen = detect_clan_war(frame)
             if screen['state'] != 'BATTLE':
                 return True, frame
-            if has_one_star(frame):
+            if stop_at_one and has_one_star(frame):
                 logger.info('等待英雄技能期间已获得 1 星，立即结束战斗')
                 return True, frame
         if card_faded(frame, cards[name]):
@@ -245,9 +249,9 @@ def _activate_war_heroes(device, cards, rng, record, *, frame=None, allowed_unit
 
 
 def _finish_war_deployment(device, frame, cards, templates, rng, record, area_frame=None, mask=None, *,
-                           allowed_units=None):
+                           allowed_units=None, stop_at_one=True):
     _check_battle_interrupt(frame, deployed=True)
-    if detect_clan_war(frame)['state'] != 'BATTLE' or has_one_star(frame):
+    if detect_clan_war(frame)['state'] != 'BATTLE' or (stop_at_one and has_one_star(frame)):
         return True, frame
     allowed_spells = DEPLOYABLE_SPELLS if allowed_units is None else allowed_units
     spells = [
@@ -256,7 +260,7 @@ def _finish_war_deployment(device, frame, cards, templates, rng, record, area_fr
     ]
     for name in spells:
         _check_battle_interrupt(frame, deployed=True)
-        if detect_clan_war(frame)['state'] != 'BATTLE' or has_one_star(frame):
+        if detect_clan_war(frame)['state'] != 'BATTLE' or (stop_at_one and has_one_star(frame)):
             return True, frame
         try:
             card = match_card(frame, name, templates[name])
@@ -277,7 +281,7 @@ def _finish_war_deployment(device, frame, cards, templates, rng, record, area_fr
             _check_battle_interrupt(current, deployed=True)
             if detect_clan_war(current)['state'] != 'BATTLE':
                 return True, current
-            if has_one_star(current):
+            if stop_at_one and has_one_star(current):
                 logger.info('施放法术期间已获得 1 星，立即结束战斗')
                 return True, current
             if card_faded(current, card):
@@ -288,22 +292,112 @@ def _finish_war_deployment(device, frame, cards, templates, rng, record, area_fr
         frame = device.screenshot()
         if record:
             record({'state': 'AFTER_SPELL', 'unit': name, 'points': points}, frame)
-    return _activate_war_heroes(device, cards, rng, record, frame=frame, allowed_units=allowed_units)
+    return _activate_war_heroes(
+        device, cards, rng, record, frame=frame, allowed_units=allowed_units, stop_at_one=stop_at_one,
+    )
 
 
-def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy_units=None):
+def _select_war_siege(device, frame, cards, templates, allowed, rng, record, *, siege_priority=None):
+    """Switch siege machine in clan war battle bar when needed."""
+    wanted = {name for name, template in templates.items()
+              if template.kind == UnitType.SIEGE and (allowed is None or name in allowed)}
+    if not wanted or any(card.kind == UnitType.SIEGE and unit_deployed(frame, card)
+                         for card in cards.values()):
+        return None
+    switch = siege_switch(frame)
+    if not switch:
+        return None
+
+    def next_frame():
+        sleep_jitter(0.30, 0.06, rng=rng)
+        current = device.screenshot()
+        _check_battle_interrupt(current)
+        return current
+
+    device.tap(*switch, jitter=(4, 3), rng=rng)
+    for _ in range(4):
+        frame = next_frame()
+        if siege_menu_open(frame):
+            break
+    else:
+        logger.info('未检测到更换部队面板，仅使用已确认的当前卡槽')
+        return frame, battle_cards(frame, templates)
+
+    choices = siege_choices(frame, templates)
+    priority = [name for name in siege_priority or () if name in wanted]
+    rank = {name: i for i, name in enumerate(priority)}
+    choice = min(
+        ((name, card) for name, card in choices if name in wanted),
+        key=lambda item: (rank.get(item[0], len(priority)), item[1].center[0]),
+        default=None,
+    )
+    name = choice[0] if choice else None
+    if record:
+        record({'state': 'SIEGE_MENU', 'choices': [n for n, _ in choices],
+                'priority': priority, 'selected': name}, frame)
+    if choice:
+        card = choice[1]
+        logger.info('攻城机器顺序 %s，选择 %s，面板位置 %s',
+                    ' → '.join(priority) or '从左到右', name, card.center)
+        device.tap(*card.center, jitter=(7, 8), rng=rng)
+    else:
+        logger.info('面板中没有可识别的已选攻城机器，关闭面板')
+        device.tap(60, 825, jitter=(5, 5), rng=rng)
+
+    for _ in range(5):
+        frame = next_frame()
+        if siege_menu_open(frame):
+            continue
+        if not choice or detect_clan_war(frame)['state'] != 'BATTLE':
+            break
+        try:
+            if not match_card(frame, name, templates[name]).gray:
+                break
+        except ValueError:
+            continue
+    if siege_menu_open(frame):
+        raise ValueError('更换部队面板未关闭，停止下兵')
+    updated = battle_cards(frame, templates)
+    if choice and (name not in updated or updated[name].gray):
+        logger.info('切换后未能确认%s，本场跳过攻城机器', name)
+        updated = {key: card for key, card in updated.items() if card.kind != UnitType.SIEGE}
+    return frame, updated
+
+
+def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy_units=None,
+                     army_styles=None, siege_priority=None, stop_at_one=True):
     """Zoom, swipe opposite to `direction`, detect war deployment mask, deploy into that direction."""
     frame = _prepare_war_field(device, direction, rng, record)
     if detect_clan_war(frame)['state'] != 'BATTLE':
         return frame
     cards = battle_cards(frame, templates)
+    detected = [name for name, card in cards.items() if card.kind == UnitType.TROOP]
+    style = match_army_style(army_styles, detected)
+    if style:
+        deploy_units = style['deploy_units']
+        siege_priority = style.get('siege_priority')
     allowed = None if deploy_units is None else frozenset(deploy_units)
+    style_name = style['name'] if style else '默认方案'
+    logger.info('检测到兵种 %s，使用流派 %s', '、'.join(detected) or '无', style_name)
+    if record:
+        record({'state': 'ARMY_STYLE', 'style': style_name, 'troops': detected,
+                'deploy_units': sorted(allowed) if allowed is not None else None}, frame)
+
+    refreshed = _select_war_siege(device, frame, cards, templates, allowed, rng, record,
+                                  siege_priority=siege_priority)
+    if refreshed is not None:
+        frame, cards = refreshed
+        if detect_clan_war(frame)['state'] != 'BATTLE':
+            return frame
+
     troops = [n for n, c in cards.items() if c.kind == UnitType.TROOP and (allowed is None or n in allowed)]
     heroes = [n for n, c in cards.items() if c.kind == UnitType.HERO and (allowed is None or n in allowed)]
-    machines = [n for n, c in cards.items() if c.kind == UnitType.SIEGE and (allowed is None or n in allowed)]
+    machines = [n for n, c in cards.items() if c.kind == UnitType.SIEGE and (allowed is None or n in allowed)][:1]
     rng.shuffle(heroes)
     order = troops + heroes + machines
     if not order:
+        if allowed is not None:
+            raise ValueError('部落战未识别到已勾选的可部署兵种、英雄或攻城机器')
         raise ValueError('部落战未识别到可部署的兵种、英雄或攻城机器')
 
     pending = [(n, cards[n], card_count(frame, cards[n])) for n in order if not cards[n].gray]
@@ -364,7 +458,7 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
         return pending_list, unmatched
 
     if area_tap is not None:
-        if has_one_star(frame):
+        if stop_at_one and has_one_star(frame):
             return frame
         before = list(pending)
         pending, unmatched = _pending_units(frame)
@@ -405,7 +499,7 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
                 record({'state': 'AREA_PROBE', 'direction': direction, 'attempt': probe_index,
                         'unit': probe_name}, frame)
             _check_battle_interrupt(frame, deployed=any_deployed)
-            if detect_clan_war(frame)['state'] != 'BATTLE' or has_one_star(frame):
+            if detect_clan_war(frame)['state'] != 'BATTLE' or (stop_at_one and has_one_star(frame)):
                 return frame
             pending, unmatched = _pending_units(frame)
             if _has_progress(before_pending, pending, unmatched) or (
@@ -453,7 +547,7 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
                 _check_battle_interrupt(current, deployed=any_deployed)
                 if detect_clan_war(current)['state'] != 'BATTLE':
                     return current
-                if has_one_star(current):
+                if stop_at_one and has_one_star(current):
                     logger.info('下兵过程中已获得 1 星，提前结束部署')
                     return current
             if selected_unit != name:
@@ -468,22 +562,37 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
                     if attempt % CHECK_INTERVAL_TAPS == 0:
                         current = device.screenshot()
                         _check_battle_interrupt(current, deployed=any_deployed)
-                        if detect_clan_war(current)['state'] != 'BATTLE' or has_one_star(current):
+                        if detect_clan_war(current)['state'] != 'BATTLE' or (stop_at_one and has_one_star(current)):
                             return current
                         if card_faded(current, card):
                             break
         sleep_jitter(0.55, 0.15, rng=rng)
         frame = device.screenshot()
         _check_battle_interrupt(frame, deployed=any_deployed)
-        if detect_clan_war(frame)['state'] != 'BATTLE' or has_one_star(frame):
+        if detect_clan_war(frame)['state'] != 'BATTLE' or (stop_at_one and has_one_star(frame)):
             return frame
         if record:
             record({'state': 'AFTER_ROUND', 'round': round_index, 'direction': direction}, frame)
 
     _, frame = _finish_war_deployment(
-        device, frame, cards, templates, rng, record, area_frame, mask, allowed_units=allowed,
+        device, frame, cards, templates, rng, record, area_frame, mask, allowed_units=allowed, stop_at_one=stop_at_one,
     )
     return frame
+
+
+def _wait_war_result(device, record, frame):
+    """Let a cleanup attack run to natural completion, including long damage plateaus."""
+    deadline = time.monotonic() + BATTLE_TIMEOUT
+    while time.monotonic() < deadline:
+        _check_battle_interrupt(frame, deployed=True)
+        screen = detect_clan_war(frame)
+        if screen['state'] == 'WAR_RESULT':
+            return _end_battle_now(device, record, frame=frame)
+        if screen['state'] in ('WAR_BASE_CARD', 'WAR_MAP'):
+            return frame, screen
+        sleep_jitter(1.0, 0.2)
+        frame = device.screenshot()
+    raise ValueError('等待部落战自然结算超时')
 
 
 def _wait_one_star_and_exit(device, record, frame=None):
@@ -525,11 +634,12 @@ def _wait_one_star_and_exit(device, record, frame=None):
     raise ValueError('等待部落战 1 星或结算超时')
 
 
-def _dismiss_base_card(device, frame, screen, record):
+def _dismiss_base_card(device, frame, screen, record, *, force=False):
     """Tap empty ground on the war map to close the open base info popup."""
     for attempt in range(1, 5):
-        if screen['state'] == 'WAR_MAP':
+        if screen['state'] == 'WAR_MAP' and not force:
             return frame, screen
+        force = False
         point = device.tap(*screen.get('dismiss', WAR_CARD_DISMISS_POS), jitter=DISMISS_JITTER)
         logger.info('点击战争地图空地关闭查看窗口 (%d/4)：%s', attempt, point)
         if record:
@@ -541,6 +651,45 @@ def _dismiss_base_card(device, frame, screen, record):
         if matched and screen['state'] == 'WAR_MAP':
             return frame, screen
     raise ValueError('点击战争地图空地后未能关闭基地查看窗口')
+
+
+def _refresh_after_attack(device, record, previous_remaining, previous_score):
+    """Close the returning card and wait for two consistent, updated map readings."""
+    sleep_jitter(0.6, 0.08)
+    frame, screen = wait_state(
+        device, ('WAR_MAP', 'WAR_BASE_CARD'), _detect_with_bases,
+        timeout=8, interval=(0.35, 0.08), error_prefix='等待战后地图加载',
+    )
+    frame, screen = _dismiss_base_card(device, frame, screen, record, force=True)
+    previous = None
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        if screen['state'] == 'WAR_BASE_CARD':
+            frame, screen = _dismiss_base_card(device, frame, screen, record)
+            previous = None
+        remaining = screen.get('remaining_attacks')
+        refreshed = (remaining is not None and
+                     (previous_remaining is None or remaining < previous_remaining))
+        if screen.get('is_enemy_map') and refreshed:
+            score = war_scoreboard(frame) if previous_score and remaining else None
+            if not remaining or not previous_score or (
+                score and score['total_attacks'] == previous_score['total_attacks']
+                and score['used_attacks'] > previous_score['used_attacks']
+                and score['stars'] >= previous_score['stars']
+            ):
+                reading = (remaining, score)
+                if reading == previous:
+                    return frame, screen, score
+                previous = reading
+            else:
+                previous = None
+        else:
+            previous = None
+        frame, screen = wait_state(
+            device, ('WAR_MAP', 'WAR_BASE_CARD'), _detect_with_bases, sleep_first=True,
+            timeout=5, interval=(0.45, 0.08), error_prefix='等待战后地图稳定',
+        )
+    raise ValueError('战后剩余进攻次数或我方比分未刷新，停止继续进攻')
 
 
 def _open_any_base_card(device, frame, screen, target_index, record):
@@ -616,23 +765,126 @@ def _select_target_base(device, frame, screen, target_index, record):
     raise ValueError(f'切换 {MAX_INDEX_STEPS} 次后仍未定位到敌方 {target_index} 号基地')
 
 
+def _scroll_war_map(device, dy, record):
+    """Drag the map itself. Positive dy reveals lower numbers above the current view."""
+    start = 330 if dy > 0 else 770
+    logger.info('战争地图向%s拖动 %d 像素', '下' if dy > 0 else '上', abs(dy))
+    device.swipe(800, start, 800, start + dy, 600,
+                 start_jitter=(15, 8), end_jitter=(15, 8), duration_jitter=40)
+    frame, screen = wait_state(
+        device, ('WAR_MAP', 'WAR_BASE_CARD'), _detect_with_bases, sleep_first=True, interval=(0.65, 0.08),
+        timeout=6, predicate=lambda _, s: s.get('is_enemy_map'), error_prefix='等待敌军地图停止滑动',
+    )
+    return _dismiss_base_card(device, frame, screen, record)
+
+
+def _wait_cleanup_card(device, index, record):
+    """Keep the card open while its title and attack button settle."""
+    def ready(_, card):
+        if card.get('remaining_attacks') == 0:
+            return True
+        if card.get('target_index') != index or card.get('attack') is None:
+            return False
+        return card.get('attack_enabled') or card.get('attack_disabled')
+
+    matched, frame, screen = poll_state(
+        device, 'WAR_BASE_CARD', _detect_with_bases, sleep_first=True,
+        timeout=6, interval=(0.4, 0.08), predicate=ready,
+    )
+    if screen['state'] != 'WAR_BASE_CARD':
+        raise ValueError(f'等待 {index} 号补星卡片超时，当前界面：{screen["state"]}')
+    if record:
+        record(screen, frame)
+    if not matched:
+        current = screen.get('target_index')
+        if current != index:
+            raise ValueError(f'无法确认 {index} 号补星目标，卡片序号：{current}')
+        raise ValueError(f'无法确认 {index} 号进攻按钮状态')
+    return frame, screen
+
+
+def _find_cleanup_base(device, frame, screen, start, last, skipped, record, *, attacked=()):
+    """Check the current view first. The start number is only a lower bound."""
+    pending = set(range(start, last + 1)).difference(skipped, attacked)
+    visits = {}
+    for _ in range(MAX_INDEX_STEPS):
+        if not pending or screen.get('remaining_attacks') == 0:
+            break
+        bases = screen.get('bases', {})
+        stars = screen.get('base_stars', {})
+        pending.difference_update(i for i in bases if stars.get(i) == 3)
+        if not pending:
+            break
+
+        visible = [i for i in bases if i in pending and stars.get(i) in (0, 1, 2)]
+        if visible:
+            index = min(visible)
+            logger.info('地图识别到 %d 号基地 %d 星，打开进攻卡片', index, stars[index])
+            device.tap(*bases[index], jitter=BUTTON_JITTER)
+            frame, screen = _wait_cleanup_card(device, index, record)
+            if screen.get('remaining_attacks') == 0:
+                break
+            if screen.get('best_stars') == 3:
+                logger.info('%d 号卡片已显示三星，跳过', index)
+            elif screen.get('attack_enabled'):
+                logger.info('确认 %d 号基地可进攻，地图 %d 星，卡片 %s 星',
+                            index, stars[index], screen.get('best_stars'))
+                return frame, screen, index
+            else:
+                logger.info('%d 号进攻按钮置灰，跳过', index)
+            skipped.append(index)
+            pending.remove(index)
+            frame, screen = _dismiss_base_card(device, frame, screen, record)
+            continue
+
+        # Move only when nothing on screen is eligible. Prefer nearby rows.
+        index = min(pending, key=lambda i: (min((abs(i - b) for b in bases), default=0), i))
+        # Keep overlapping views. Reposition clipped rows before considering their stars.
+        # A visible but unreadable target must not bounce between two scroll positions.
+        key = (index, 'unreadable') if index in bases else (
+            index, tuple(sorted((i, pos[1] // 40) for i, pos in bases.items()))
+        )
+        visits[key] = visits.get(key, 0) + 1
+        if visits[key] == 2 or (not bases and visits[key] == 1):
+            logger.info('地图未移动或未识别到基地，点击空地后重新定位 %d 号', index)
+            frame, screen = _dismiss_base_card(device, frame, screen, record, force=True)
+            if screen.get('bases') != bases or screen.get('base_stars') != stars:
+                continue
+        if visits[key] > 2:
+            if not bases:
+                break
+            logger.info('未能读清 %d 号的星标，跳过该基地', index)
+            pending.remove(index)
+            continue
+        if index in bases:
+            dy = 210 if bases[index][1] < 540 else -210
+        elif bases and index < min(bases):
+            dy = 400 if min(bases) - index > 1 else 240
+        elif bases and index > max(bases):
+            dy = -400 if index - max(bases) > 1 else -240
+        else:
+            dy = 170 if visits[key] == 1 else -280
+        frame, screen = _scroll_war_map(device, dy, record)
+    return frame, screen, None
+
+
 def _enter_war_battle(device, frame, screen, record):
-    """Click 进攻！ on WAR_BASE_CARD -> optional CONFIRM_DESTROYED -> ARMY_SCREEN -> CONFIRM_ATTACK -> BATTLE."""
+    """Confirm the selected base and proceed through the army screen to battle."""
     point = device.tap(*screen['attack'], jitter=BUTTON_JITTER)
     logger.info('点击基地卡片「进攻！」：%s', point)
     if record:
         record({'state': 'TAP_CARD_ATTACK', 'point': point}, frame)
 
     frame, screen = wait_state(
-        device, ('CONFIRM_DESTROYED', 'ARMY_SCREEN', 'CONFIRM_ATTACK', 'BATTLE'),
+        device, ('CONFIRM_WAR_TARGET', 'ARMY_SCREEN', 'CONFIRM_ATTACK', 'BATTLE'),
         lambda img, _s: detect_clan_war(img),
         timeout=12.0, interval=(0.35, 0.08), record=record, error_prefix='等待军队确认页',
     )
-    if screen['state'] == 'CONFIRM_DESTROYED':
+    if screen['state'] == 'CONFIRM_WAR_TARGET':
         point = device.tap(*screen['confirm'], jitter=CONFIRM_JITTER)
-        logger.info('该基地已被摧毁，点击「确定」继续进攻：%s', point)
+        logger.info('点击确认进攻弹窗「确定」继续进攻：%s', point)
         if record:
-            record({'state': 'TAP_CONFIRM_DESTROYED', 'point': point}, frame)
+            record({'state': 'TAP_CONFIRM_WAR_TARGET', 'point': point}, frame)
         frame, screen = wait_state(
             device, ('ARMY_SCREEN', 'CONFIRM_ATTACK', 'BATTLE'),
             lambda img, _s: detect_clan_war(img),
@@ -672,21 +924,39 @@ def _return_to_home(device, frame, screen, record):
     wait_home(device, timeout=30, record=record, zoom_out=True)
 
 
-def attack_clan_war(device, targets, templates, *, deploy_units=None, rng=None, record=None):
-    """Enter Clan War from HOME, attack up to 2 specified enemy targets, exit on 1 star, and return HOME."""
-    targets = normalize_clan_war_targets(targets)
-    rng = rng if rng is not None else random.SystemRandom()
+def _enter_enemy_war_map(device, home_frame, record):
+    """Resume map entry on the same account without resetting attack progress."""
+    for attempt in range(3):
+        try:
+            frame, screen, early = _open_enemy_war_map(device, home_frame, record)
+            if attempt and early is None and screen.get('remaining_attacks') is None:
+                frame, screen = wait_state(
+                    device, 'WAR_MAP', _detect_with_bases, sleep_first=True,
+                    timeout=6, interval=(0.5, 0.1),
+                    predicate=lambda _, s: s.get('is_enemy_map') and s.get('remaining_attacks') is not None,
+                    error_prefix='重连后等待确认剩余进攻次数',
+                )
+            if attempt and early is None:
+                logger.info('重连后已返回敌军地图，剩余进攻次数：%d', screen['remaining_attacks'])
+            return frame, screen, early
+        except ReconnectedToHome:
+            if attempt == 2:
+                raise
+            logger.info('进入部落战地图时掉线，保留当前账号进度，重新进图核对剩余次数（%d/2）', attempt + 1)
+            home_frame = wait_home(device, timeout=30, record=record)
 
-    frame = wait_home(device, timeout=30, record=record)
-    entrance = clan_war_entrance(frame)
+
+def _open_enemy_war_map(device, home_frame, record):
+    """Enter Clan War from Home Village and switch to the enemy map."""
+    entrance = clan_war_entrance(home_frame)
     if entrance is None:
         logger.info('家乡左侧未检测到带可进攻次数的部落战入口按钮，跳过')
-        return {'status': 'NO_WAR_ENTRANCE', 'completed_attacks': 0, 'attacked_targets': []}
+        return home_frame, None, 'NO_WAR_ENTRANCE'
 
     logger.info('检测到部落战入口（红点数字：%s），点击进入：%s',
                 entrance.get('badge') or '?', entrance['target'])
     if record:
-        record({'state': 'WAR_ENTRANCE', **entrance}, frame)
+        record({'state': 'WAR_ENTRANCE', **entrance}, home_frame)
     device.tap(*entrance['target'], jitter=BUTTON_JITTER)
 
     frame, screen = wait_state(
@@ -698,8 +968,7 @@ def attack_clan_war(device, targets, templates, *, deploy_units=None, rng=None, 
 
     if not screen.get('battle_day'):
         logger.info('当前部落战不在战斗日，返回家乡')
-        _return_to_home(device, frame, screen, record)
-        return {'status': 'NOT_BATTLE_DAY', 'completed_attacks': 0, 'attacked_targets': []}
+        return frame, screen, 'NOT_BATTLE_DAY'
 
     if not screen.get('is_enemy_map') and screen.get('switch_enemy'):
         logger.info('当前位于我军地图，切换到敌军地图')
@@ -710,6 +979,25 @@ def attack_clan_war(device, targets, templates, *, deploy_units=None, rng=None, 
             predicate=lambda _img, s: bool(s.get('is_enemy_map')),
             error_prefix='等待切换敌军地图',
         )
+    return frame, screen, None
+
+
+def attack_clan_war(device, targets, templates, *, auto_start_index=None, deploy_units=None,
+                    army_styles=None, siege_priority=None, restart_after_deploy=False,
+                    rng=None, record=None):
+    """Use fixed targets unless a cleanup range is configured and our clan is below max stars."""
+    targets = normalize_clan_war_targets(targets)
+    if auto_start_index is not None and (type(auto_start_index) is not int or not 1 <= auto_start_index <= 50):
+        raise ValueError('自动补星起始序号需为 1~50 的整数')
+    rng = rng if rng is not None else random.SystemRandom()
+
+    home_frame = wait_home(device, timeout=30, record=record)
+    frame, screen, early = _enter_enemy_war_map(device, home_frame, record)
+    if early == 'NO_WAR_ENTRANCE':
+        return {'status': 'NO_WAR_ENTRANCE', 'completed_attacks': 0, 'attacked_targets': []}
+    if early == 'NOT_BATTLE_DAY':
+        _return_to_home(device, frame, screen, record)
+        return {'status': 'NOT_BATTLE_DAY', 'completed_attacks': 0, 'attacked_targets': []}
 
     remaining = screen.get('remaining_attacks')
     logger.info('进入敌军战争地图，剩余进攻次数：%s', remaining if remaining is not None else '未知')
@@ -720,43 +1008,106 @@ def attack_clan_war(device, targets, templates, *, deploy_units=None, rng=None, 
 
     attacked = []
     skipped = []
-    for target in targets:
+    status = 'DONE'
+    score = None
+    at_home = False
+    for target_pos, target in enumerate(targets):
         if remaining is not None and remaining <= 0:
             logger.info('已无剩余进攻次数，停止继续进攻')
             break
-        target_index = target['index']
+        cleanup = False
+        if auto_start_index is not None:
+            if score is None:
+                score = war_scoreboard(frame)
+            if score is None:
+                frame, screen = wait_state(
+                    device, 'WAR_MAP', _detect_with_bases, sleep_first=True, interval=(0.5, 0.1),
+                    timeout=5, error_prefix='等待重新识别部落战比分',
+                )
+                remaining = screen.get('remaining_attacks')
+                score = war_scoreboard(frame)
+            if score is None:
+                logger.warning('无法确认我方总次数或星数，停止本账号进攻')
+                status = 'UNKNOWN_SCORE'
+                break
+            if remaining == 0:
+                break
+            cleanup = not score['full']
+            logger.info('我方进攻 %(used_attacks)d/%(total_attacks)d，星数 %(stars)d/%(max_stars)d', score)
+
         direction = target['direction']
-        logger.info('开始查找敌方 %d 号基地（下兵位置：%s）', target_index, direction)
-        frame, screen = _select_target_base(device, frame, screen, target_index, record)
-        if not screen.get('attack_enabled'):
-            logger.info('敌方 %d 号基地「进攻！」按钮不可用（可能已攻打过），跳过该目标', target_index)
-            skipped.append(target_index)
-            frame, screen = _dismiss_base_card(device, frame, screen, record)
+        if cleanup:
+            last = score['total_attacks'] // 2
+            frame, screen, target_index = _find_cleanup_base(
+                device, frame, screen, auto_start_index, last, skipped, record,
+                attacked={item['index'] for item in attacked},
+            )
+            if target_index is None:
+                remaining = screen.get('remaining_attacks')
+                logger.info('%d～%d 号未找到可进攻的未三星基地，停止补星', auto_start_index, last)
+                status = 'NO_CLEANUP_TARGET'
+                break
+            battle_frame = _enter_war_battle(device, frame, screen, record)
+        else:
+            target_index = target['index']
+            if any(item['index'] == target_index for item in attacked):
+                continue
+            logger.info('按固定目标进攻敌方 %d 号基地（下兵位置：%s）', target_index, direction)
+            frame, screen = _select_target_base(device, frame, screen, target_index, record)
+            if not screen.get('attack_enabled'):
+                logger.info('敌方 %d 号基地不可进攻，跳过该目标', target_index)
+                skipped.append(target_index)
+                frame, screen = _dismiss_base_card(device, frame, screen, record)
+                remaining = screen.get('remaining_attacks')
+                continue
+            battle_frame = _enter_war_battle(device, frame, screen, record)
+
+        post_frame = _deploy_war_army(
+            device, battle_frame, direction, templates, rng, record,
+            deploy_units=deploy_units, army_styles=army_styles, siege_priority=siege_priority,
+            stop_at_one=not cleanup and not restart_after_deploy,
+        )
+        if restart_after_deploy and detect_clan_war(post_frame)['state'] == 'BATTLE':
+            logger.info('兵种、法术与英雄技能均已释放，2 秒后关闭游戏，再等 2 秒启动')
+            time.sleep(2)
+            device.restart_game(start_delay=2)
+            home_frame = wait_home(device, timeout=90, record=record, zoom_out=True)
+            attacked.append({'index': target_index, 'direction': direction})
+            has_next = target_pos + 1 < len(targets) and (remaining is None or remaining > 1)
+            if not has_next:
+                if remaining is not None:
+                    remaining = max(0, remaining - 1)
+                at_home = True
+                logger.info('完成进攻敌方 %d 号基地并已重进家乡，剩余进攻次数：%s',
+                            target_index, remaining if remaining is not None else '未知')
+                break
+            frame, screen, early = _enter_enemy_war_map(device, home_frame, record)
+            if early == 'NO_WAR_ENTRANCE':
+                remaining = 0
+                at_home = True
+                break
+            if early == 'NOT_BATTLE_DAY':
+                break
             remaining = screen.get('remaining_attacks')
+            score = None
+            logger.info('重进后回到敌军地图，剩余进攻次数：%s', remaining if remaining is not None else '未知')
             continue
 
-        battle_frame = _enter_war_battle(device, frame, screen, record)
-        post_frame = _deploy_war_army(
-            device, battle_frame, direction, templates, rng, record, deploy_units=deploy_units,
-        )
-        frame, screen = _wait_one_star_and_exit(device, record, frame=post_frame)
+        wait_result = _wait_war_result if cleanup else _wait_one_star_and_exit
+        wait_result(device, record, frame=post_frame)
         attacked.append({'index': target_index, 'direction': direction})
 
-        # Dismiss the viewing window by tapping empty ground on the war map before checking remaining attacks.
-        if screen['state'] == 'WAR_BASE_CARD':
-            frame, screen = _dismiss_base_card(device, frame, screen, record)
-        else:
-            frame, screen = wait_state(
-                device, 'WAR_MAP', _detect_with_bases,
-                timeout=8.0, interval=(0.35, 0.08), error_prefix='等待战争地图稳定',
-            )
+        frame, screen, score = _refresh_after_attack(
+            device, record, remaining, score,
+        )
         remaining = screen.get('remaining_attacks')
         logger.info('完成进攻敌方 %d 号基地，剩余进攻次数：%s',
                     target_index, remaining if remaining is not None else '未知')
 
-    _return_to_home(device, frame, screen, record)
+    if not at_home:
+        _return_to_home(device, frame, screen, record)
     return {
-        'status': 'DONE',
+        'status': status,
         'completed_attacks': len(attacked),
         'attacked_targets': attacked,
         'skipped_targets': skipped,

@@ -411,6 +411,7 @@ function initHomeArmyView() {
 }
 
 export function openHomeArmyDialog({
+    title = '家乡出兵配置',
     scopeLabel,
     submitLabel,
     value,
@@ -425,6 +426,7 @@ export function openHomeArmyDialog({
         fallback: {deploy_units: normalizeArmyUnits(value), siege_priority: [...siegePriority]},
     };
 
+    byId('ha-title').textContent = title;
     byId('ha-scope-badge').textContent = scopeLabel;
     byId('ha-units-refresh').disabled = false;
     byId('ha-save').textContent = submitLabel;

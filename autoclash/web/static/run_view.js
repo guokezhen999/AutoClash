@@ -1,7 +1,7 @@
-import {api, apiText, byId, copyText, downloadRunLog, element, formatDateTime, formatDuration} from './api.js';
+import {api, apiText, byId, copyText, downloadRunLog, element} from './api.js';
 import {renderRunTable, renderTotalsChips, runTotals, updateRunRow} from './run_report.js';
 import {accountLabel} from './account_names.js';
-import {RUN_STATES, TASK_LABELS, runKindLabel, stateTone} from './state.js';
+import {RUN_STATES, TASK_LABELS, stateTone} from './state.js';
 
 let follow = true;
 let textMode = false;
@@ -11,7 +11,6 @@ let generation = 0;
 let plainTextLines = [];
 let callbacks = {};
 let initialized = false;
-let durationTimer = null;
 
 function syncLogMode() {
     const logs = byId('logs');
@@ -72,33 +71,9 @@ export function liveSummary() {
     };
 }
 
-function updateMetaLine() {
-    if (!run) {
-        byId('run-meta').textContent = '';
-        return;
-    }
-    const parts = [runKindLabel(run.kind)];
-    if (run.started_at) parts.push(`开始 ${formatDateTime(run.started_at)}`);
-    if (run.ended_at) {
-        parts.push(`结束 ${formatDateTime(run.ended_at)}`);
-    } else if (run.status === 'running' && run.started_at) {
-        const dur = formatDuration(run.started_at);
-        if (dur) parts.push(`已运行 ${dur}`);
-    }
-    if (run.reason) parts.push(run.reason);
-    byId('run-meta').textContent = parts.join(' · ');
-}
-
-function syncDurationTimer() {
-    clearInterval(durationTimer);
-    durationTimer = null;
-    if (run?.status === 'running') {
-        durationTimer = setInterval(updateMetaLine, 30000);
-    }
-}
-
 export function renderRunView(actionPending = false) {
     syncLogButtons();
+    byId('progress').textContent = '';
     const empty = byId('run-empty');
     const body = byId('run-body');
     const badge = byId('run-badge');
@@ -108,12 +83,10 @@ export function renderRunView(actionPending = false) {
     if (!run) {
         byId('run-title').textContent = '当前运行';
         badge.hidden = true;
-        byId('run-meta').textContent = '暂无运行任务。';
         stopBtn.hidden = true;
         historyLink.hidden = true;
         empty.hidden = false;
         body.hidden = true;
-        byId('progress').textContent = '';
         callbacks.onLiveChange?.(null);
         return;
     }
@@ -128,9 +101,6 @@ export function renderRunView(actionPending = false) {
     badge.hidden = false;
     badge.textContent = RUN_STATES[run.status] || run.status;
     badge.className = `badge ${stateTone(run.status)}`.trim();
-
-    updateMetaLine();
-    syncDurationTimer();
 
     stopBtn.hidden = !isRunning;
     stopBtn.disabled = actionPending;
@@ -161,10 +131,6 @@ export function renderRunView(actionPending = false) {
         head.replaceChildren();
         tbody.replaceChildren();
     }
-
-    byId('progress').textContent = run.kind === 'scan'
-        ? `${runKindLabel(run.kind)} · ${RUN_STATES[run.status] || run.status}`
-        : `${totals.finished}/${totals.total} 账号 · ${RUN_STATES[run.status] || run.status}`;
 
     callbacks.onLiveChange?.(liveSummary());
 }
@@ -204,8 +170,6 @@ export async function watch(runId, finished) {
     const token = ++generation;
     stream?.close();
     stream = null;
-    clearInterval(durationTimer);
-    durationTimer = null;
     run = null;
     plainTextLines = [];
 

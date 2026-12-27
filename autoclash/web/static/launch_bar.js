@@ -1,9 +1,42 @@
-import {api, byId} from './api.js';
+import {api, byId, element} from './api.js';
 import {MAX_INT} from './state.js';
 
 const loopConfigBySerial = new Map();
 let ctx = null;
 let togglingScreenshots = false;
+
+export const SCREENSHOT_MODES = [
+    ['off', '不保存截图'],
+    ['errors', '调试模式（仅报错截图）'],
+    ['all', '保留关键画面'],
+];
+
+export function isTogglingScreenshots() {
+    return togglingScreenshots;
+}
+
+export function screenshotModeValue(device) {
+    return device?.errors_only ? 'errors' : device?.save_screenshots ? 'all' : 'off';
+}
+
+export function createScreenshotSelect({device, disabled, onChange}) {
+    const select = element('select', null, 'param special-screenshots');
+    select.setAttribute('aria-label', '截图保存方式');
+    select.title = '按设备保存设置，下次运行或检测账号时生效';
+    for (const [value, label] of SCREENSHOT_MODES) {
+        select.append(new Option(label, value));
+    }
+    syncScreenshotSelect(select, device, disabled);
+    select.onchange = event => onChange(event.target.value);
+    return select;
+}
+
+export function syncScreenshotSelect(select, device, disabled) {
+    if (!select || !device) return;
+    select.value = screenshotModeValue(device);
+    select.disabled = Boolean(disabled) || togglingScreenshots;
+    select.classList.toggle('is-on', Boolean(device.save_screenshots));
+}
 
 function getLoopConfig(serial) {
     if (!loopConfigBySerial.has(serial)) {
@@ -28,7 +61,7 @@ export function launchParams(serial) {
     return {ok: true, loop_count: loop.value};
 }
 
-async function setScreenshotMode(mode) {
+export async function setScreenshotMode(mode) {
     const view = ctx.current();
     if (!view || togglingScreenshots || view.action) return;
     togglingScreenshots = true;
@@ -96,14 +129,14 @@ export function initLaunchBar(context) {
 }
 
 export function syncLaunchLive(live) {
-    const text = byId('launch-busy-text');
-    if (!live || live.status !== 'running') {
-        text.textContent = '任务运行中';
-    } else if (live.kind === 'scan') {
-        text.textContent = '正在检测账号…';
-    } else {
-        text.textContent = `任务运行中 · ${live.finished} / ${live.total} 账号`;
-    }
+    const label = !live || live.status !== 'running'
+        ? '任务运行中'
+        : live.kind === 'scan'
+            ? '正在检测账号…'
+            : `任务运行中 · ${live.finished} / ${live.total} 账号`;
+    byId('launch-busy-text').textContent = label;
+    const specialBusy = byId('special-content')?.querySelector('.launch-busy-label');
+    if (specialBusy) specialBusy.textContent = label;
 }
 
 export function syncLaunchBar({device, locked, busyUi, hasAccounts, pending, count, problem, action, live}) {
@@ -113,10 +146,8 @@ export function syncLaunchBar({device, locked, busyUi, hasAccounts, pending, cou
     syncLaunchLive(live);
 
     const paramLocked = busyUi;
-    const saveShot = byId('save-screenshots');
-    saveShot.value = device.errors_only ? 'errors' : device.save_screenshots ? 'all' : 'off';
-    saveShot.disabled = paramLocked || togglingScreenshots;
-    saveShot.classList.toggle('is-on', Boolean(device.save_screenshots));
+    syncScreenshotSelect(byId('save-screenshots'), device, paramLocked);
+    syncScreenshotSelect(byId('special-content')?.querySelector('.special-screenshots'), device, paramLocked);
 
     const loopCfg = getLoopConfig(device.serial);
     const loopCount = byId('loop-count');

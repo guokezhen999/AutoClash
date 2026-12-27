@@ -224,6 +224,9 @@ class ClanWarTarget(StrictModel):
 class ClanWarStart(AccountSelection):
     account_ids: list[Positive] = Field(min_length=1)
     targets: list[ClanWarTarget] = Field(min_length=1, max_length=2)
+    auto_start_index: int | None = Field(default=None, ge=1, le=50)
+    restart_after_deploy: bool = False
+    custom_order: bool = False
 
     @model_validator(mode='after')
     def check_unique(self):

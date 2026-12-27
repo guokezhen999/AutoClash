@@ -33,6 +33,46 @@ def _blank_frame(fill=0):
 
 
 class ClanWarVisionPipelineTest(unittest.TestCase):
+    @unittest.skipUnless((PIPELINE_DIR / '20261227_230411_328551.png').is_file(),
+                         'Split-label war map screenshot not present')
+    def test_split_label_selects_one_star_base_without_scrolling(self):
+        frame = cv2.imread(str(PIPELINE_DIR / '20261227_230411_328551.png'))
+        screen = detect_clan_war(frame, scan_bases=True)
+        self.assertEqual(screen['base_stars'][30], 1)
+        self.assertEqual(screen['base_stars'][31], 0)
+        x, y = screen['bases'][30]
+        self.assertAlmostEqual(x, 762, delta=4)
+        self.assertAlmostEqual(y, 475, delta=15)
+        device = MagicMock()
+        card = {'target_index': 30, 'attack_enabled': True, 'best_stars': 1}
+        with patch.object(cw_workflow, '_wait_cleanup_card', return_value=(frame, card)):
+            _, _, index = cw_workflow._find_cleanup_base(device, frame, screen, 21, 45, [], None)
+        self.assertEqual(index, 30)
+        device.tap.assert_called_once_with(x, y, jitter=cw_workflow.BUTTON_JITTER)
+        device.swipe.assert_not_called()
+
+    def test_cleanup_checks_current_view_before_scrolling(self):
+        device = MagicMock()
+        screen = {
+            'bases': {i: (700, i * 20) for i in (20, 25, 26, 27, 28, 29, 30, 31, 46)},
+            'base_stars': {20: 1, 25: 3, 26: None, 27: 1, 28: 2, 29: 0, 30: 1, 31: 0, 46: 1},
+        }
+        with (
+            patch.object(cw_workflow, '_wait_cleanup_card', side_effect=[
+                (None, {'attack_enabled': False}), (None, {'attack_enabled': True}),
+            ]),
+            patch.object(cw_workflow, '_dismiss_base_card', return_value=(None, screen)),
+            patch.object(cw_workflow, '_scroll_war_map') as scroll,
+        ):
+            skipped = [27]
+            _, _, index = cw_workflow._find_cleanup_base(
+                device, None, screen, 21, 45, skipped, None, attacked={30},
+            )
+        self.assertEqual(index, 29)
+        self.assertEqual(skipped, [27, 28])
+        self.assertEqual([call.args for call in device.tap.call_args_list], [(700, 560), (700, 580)])
+        scroll.assert_not_called()
+
     @unittest.skipUnless(PIPELINE_DIR.is_dir() and len(list(PIPELINE_DIR.glob('*.png'))) >= 11,
                          'Clan war pipeline screenshots not present')
     def test_all_pipeline_screens_classified_accurately(self):
@@ -349,3 +389,122 @@ class ClanWarStoreAndAdapterTest(unittest.TestCase):
         done_tasks = [e for e in events if e[0] == 'done' and e[2].get('task') == 'clan_war']
         self.assertEqual(len(done_tasks), 1)
         self.assertEqual(done_tasks[0][2]['details']['completed_attacks'], 2)
+
+    def test_store_clan_war_uses_home_army_and_restart(self):
+        from autoclash.web.schemas import Patch
+        style = {
+            'name': '龙球流',
+            'mode': 'all',
+            'match_troops': ['气球兵', '飞龙'],
+            'deploy_units': ['飞龙', '狂暴法术', '飞艇'],
+            'siege_priority': ['飞艇'],
+        }
+        self.store.patch('dev1', Patch(
+            config_version=self.data['config_version'],
+            account_ids=[self.ids[0]],
+            changes={'home': {
+                'deploy_units': ['飞龙', '弓箭女皇'],
+                'siege_priority': ['飞艇'],
+                'army_styles': [style],
+            }},
+        ))
+        data = self.store.accounts('dev1')
+
+        start = ClanWarStart(
+            scan_id='scan1',
+            config_version=data['config_version'],
+            account_ids=[self.ids[0]],
+            targets=[{'index': 2, 'direction': '左上'}],
+            restart_after_deploy=True,
+        )
+        job = self.store.create('dev1', start)
+        entry = job['queue'][0]
+        self.assertTrue(entry['restart_after_deploy'])
+        self.assertEqual(entry['deploy_units'], ['飞龙', '弓箭女皇'])
+        self.assertEqual(entry['siege_priority'], ['飞艇'])
+        self.assertEqual(entry['army_styles'], [style])
+
+    def test_clan_war_restart_after_deploy_reenters_for_second_attack(self):
+        f_home = _blank_frame(1)
+        f_map2 = _blank_frame(2)
+        f_card3 = _blank_frame(3)
+        f_battle1 = _blank_frame(4)
+        f_home2 = _blank_frame(5)
+        f_map1 = _blank_frame(6)
+        f_card5 = _blank_frame(7)
+        f_battle2 = _blank_frame(8)
+        f_home3 = _blank_frame(9)
+
+        device = MagicMock()
+        device.tap.side_effect = lambda x, y, **_k: (x, y)
+
+        def fake_detect(frame, *, scan_bases=False):
+            if frame is f_battle1 or frame is f_battle2:
+                return {'state': 'BATTLE'}
+            if frame is f_map2:
+                return {'state': 'WAR_MAP', 'battle_day': True, 'is_enemy_map': True,
+                        'remaining_attacks': 2, 'return_home': (103, 813), 'bases': {3: (990, 440)}}
+            if frame is f_card3:
+                return {'state': 'WAR_BASE_CARD', 'battle_day': True, 'is_enemy_map': True,
+                        'remaining_attacks': 2, 'target_index': 3, 'attack_enabled': True,
+                        'attack': (1016, 685), 'dismiss': (280, 420), 'return_home': (103, 813)}
+            if frame is f_map1:
+                return {'state': 'WAR_MAP', 'battle_day': True, 'is_enemy_map': True,
+                        'remaining_attacks': 1, 'return_home': (103, 813), 'bases': {5: (652, 752)}}
+            if frame is f_card5:
+                return {'state': 'WAR_BASE_CARD', 'battle_day': True, 'is_enemy_map': True,
+                        'remaining_attacks': 1, 'target_index': 5, 'attack_enabled': True,
+                        'attack': (1016, 685), 'dismiss': (280, 420), 'return_home': (103, 813)}
+            return {'state': 'HOME'}
+
+        screenshots = iter([f_map2, f_card3, f_map1, f_card5])
+        device.screenshot.side_effect = lambda: next(screenshots)
+        stop_flags = []
+
+        def fake_deploy(_dev, frame, _dir, _tpl, _rng, _rec, **kw):
+            stop_flags.append(kw.get('stop_at_one'))
+            return frame
+
+        with (
+            patch.object(cw_workflow, 'wait_home', side_effect=[f_home, f_home2, f_home3]),
+            patch.object(cw_workflow, 'clan_war_entrance', return_value={'target': (90, 586), 'badge': 2}),
+            patch.object(cw_workflow, 'detect_clan_war', side_effect=fake_detect),
+            patch.object(cw_workflow, '_enter_war_battle', side_effect=[f_battle1, f_battle2]),
+            patch.object(cw_workflow, '_deploy_war_army', side_effect=fake_deploy),
+            patch.object(cw_workflow, '_return_to_home') as return_home,
+            patch.object(cw_workflow, 'sleep_jitter'),
+            patch('time.sleep'),
+        ):
+            result = cw_workflow.attack_clan_war(
+                device,
+                [{'index': 3, 'direction': '左上'}, {'index': 5, 'direction': '右下'}],
+                templates={},
+                restart_after_deploy=True,
+            )
+
+        self.assertEqual(result['status'], 'DONE')
+        self.assertEqual(result['completed_attacks'], 2)
+        self.assertEqual(result['remaining_attacks'], 0)
+        self.assertEqual(stop_flags, [False, False])
+        self.assertEqual(device.restart_game.call_count, 2)
+        return_home.assert_not_called()
+
+    def test_store_and_adapter_preserve_custom_clan_war_order(self):
+        start = ClanWarStart(
+            scan_id='scan1',
+            config_version=self.data['config_version'],
+            account_ids=[self.ids[1], self.ids[0]],
+            targets=[{'index': 1, 'direction': '左上'}],
+            custom_order=True,
+        )
+        job = self.store.create('dev1', start)
+        self.assertTrue(job['preserve_order'])
+        self.assertEqual([a['id'] for a in job['queue']], [self.ids[1], self.ids[0]])
+
+        # Even if currently logged into the second account (id1), preserve_order must NOT rotate.
+        with patch.object(adapters, 'detect_current_account', return_value='id1'):
+            ordered, active = adapters._prepare_queue(
+                MagicMock(), job['queue'], lambda *a, **kw: None, None, preserve_order=True,
+            )
+        self.assertEqual([a['name'] for a in ordered], ['id2', 'id1'])
+        self.assertIsNone(active)

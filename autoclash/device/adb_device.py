@@ -18,6 +18,8 @@ from autoclash.device.touch_client import (
 
 BASE_SIZE = (1600, 900)
 SCREENSHOT_TIMEOUT = 15
+LOCAL_RAW_TIMEOUT = 3
+LOCAL_PNG_TIMEOUT = 6
 SCREENSHOT_ATTEMPTS = 3
 SCREENSHOT_RETRY_DELAY = 1.0
 _RESOLUTION_RE = re.compile(r'^\s*(\d+)\s*[xX*×]\s*(\d+)\s*$')
@@ -91,9 +93,9 @@ class AdbDevice:
             self.serial = _run('adb', 'get-serialno').decode().strip()
             if not self.serial or self.serial == 'unknown':
                 raise RuntimeError('请通过 -s 或 ANDROID_SERIAL 指定已连接的 ADB 设备')
-        self._raw_screenshots = (
-            self.serial.startswith('127.0.0.1:') if raw_screenshots is None else bool(raw_screenshots)
-        )
+        self._local = self.serial.startswith('127.0.0.1:')
+        self._raw_screenshots = self._local if raw_screenshots is None else bool(raw_screenshots)
+        self._shell_screenshots = self._local and self._raw_screenshots
         self._physical_size = self._resolution
         self._size = self._logical_size or self._physical_size
         self._touch = TouchClient(
@@ -129,37 +131,63 @@ class AdbDevice:
             self._size = actual
         return frame
 
-    def _capture_once(self, *, use_raw):
-        if use_raw:
-            data = self._adb('exec-out', 'screencap', timeout=SCREENSHOT_TIMEOUT)
-            if len(data) >= 12:
-                width, height, pixel_format = map(int, np.frombuffer(data, '<u4', count=3))
-                offset = len(data) - width * height * 4
-                if width and height and pixel_format in (1, 2) and offset in (12, 16):
-                    pixels = np.frombuffer(data, np.uint8, offset=offset).reshape(height, width, 4)
-                    self._physical_size = width, height
-                    return cv2.cvtColor(pixels, cv2.COLOR_RGBA2BGR)
-            self._raw_screenshots = False
-        data = self._adb('exec-out', 'screencap', '-p', timeout=SCREENSHOT_TIMEOUT)
+    @staticmethod
+    def _decode_raw(data):
+        if len(data) < 12:
+            return None
+        width, height, pixel_format = map(int, np.frombuffer(data, '<u4', count=3))
+        offset = len(data) - width * height * 4
+        if not width or not height or pixel_format not in (1, 2) or offset not in (12, 16):
+            return None
+        pixels = np.frombuffer(data, np.uint8, offset=offset).reshape(height, width, 4)
+        return cv2.cvtColor(pixels, cv2.COLOR_RGBA2BGR)
+
+    @staticmethod
+    def _decode_png(data):
         if not data.startswith(b'\x89PNG\r\n\x1a\n'):
             raise RuntimeError(f'ADB 截图失败: {data[:120]!r}')
         image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
         if image is None:
             raise RuntimeError('无法解码 ADB 截图')
-        self._physical_size = image.shape[1], image.shape[0]
         return image
 
     def _capture(self):
         for attempt in range(1, SCREENSHOT_ATTEMPTS + 1):
             use_raw = self._raw_screenshots and attempt < SCREENSHOT_ATTEMPTS
+            use_shell = use_raw and self._shell_screenshots and attempt == 1
+            # -T keeps the frame binary, -n leaves stdin to the worker's parent watcher.
+            command = ('shell', '-n', '-T', 'screencap') if use_shell else ('exec-out', 'screencap')
+            if not use_raw:
+                command += ('-p',)
+            timeout = SCREENSHOT_TIMEOUT
+            if self._local:
+                timeout = LOCAL_RAW_TIMEOUT if use_raw else LOCAL_PNG_TIMEOUT
             try:
-                return self._capture_once(use_raw=use_raw)
-            except subprocess.TimeoutExpired:
+                data = self._adb(*command, timeout=timeout)
+            except subprocess.TimeoutExpired as error:
+                logger.warning('ADB 截图超时 (%d/%d) 设备=%s 命令=%s 超时=%ds 已接收=%d 字节',
+                               attempt, SCREENSHOT_ATTEMPTS, self.serial, ' '.join(command),
+                               timeout, len(error.output or b''))
                 if attempt >= SCREENSHOT_ATTEMPTS:
                     raise
-                logger.warning('ADB 截图超时 (%d/%d)，%.1f 秒后重试',
-                               attempt, SCREENSHOT_ATTEMPTS, SCREENSHOT_RETRY_DELAY)
-                time.sleep(SCREENSHOT_RETRY_DELAY)
+                if not self._local or not use_raw:
+                    time.sleep(SCREENSHOT_RETRY_DELAY)
+                continue
+            except RuntimeError:
+                if not use_shell:
+                    raise
+                # Older adb clients may not support these shell options.
+                self._shell_screenshots = False
+                continue
+            image = self._decode_raw(data) if use_raw else self._decode_png(data)
+            if image is None:
+                if use_shell:
+                    self._shell_screenshots = False
+                else:
+                    self._raw_screenshots = False
+                continue
+            self._physical_size = image.shape[1], image.shape[0]
+            return image
 
     @property
     def physical_size(self):

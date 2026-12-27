@@ -24,6 +24,7 @@ from autoclash.vision.clan_war import (
     clan_war_entrance,
     detect_clan_war,
     directional_deployment_region,
+    war_scoreboard,
 )
 from autoclash.workflows.clan_war import attack_clan_war
 
@@ -52,6 +53,7 @@ def main():
         type=_parse_target,
         help='进攻目标，格式为 序号:方向（如 3:左上），最多指定 2 次',
     )
+    parser.add_argument('--auto-start-index', type=int, help='未满星时从该序号（含）起自动补星，满星时按指定目标进攻')
     parser.add_argument('--execute', action='store_true', help='实际执行部落战进攻，默认只识别')
     args = parser.parse_args()
     reject_image_execute(parser, args)
@@ -66,7 +68,9 @@ def main():
 
         if not args.execute:
             screen = detect_clan_war(frame, scan_bases=True)
-            if screen['state'] == 'HOME':
+            if screen['state'] in ('WAR_MAP', 'WAR_BASE_CARD'):
+                screen['scoreboard'] = war_scoreboard(frame)
+            elif screen['state'] == 'HOME':
                 screen['entrance'] = clan_war_entrance(frame)
             elif screen['state'] == 'BATTLE':
                 screen['stars'] = battle_star_count(frame)
@@ -85,7 +89,7 @@ def main():
         if not args.target:
             parser.error('使用 --execute 时请通过 --target 至少指定 1 个目标（如 --target 3:左上）')
         templates = load_templates(args.templates)
-        result = attack_clan_war(device, args.target, templates)
+        result = attack_clan_war(device, args.target, templates, auto_start_index=args.auto_start_index)
         print(dump_json(result, indent=2))
     except CLI_ERRORS as error:
         logging.error('%s', error)

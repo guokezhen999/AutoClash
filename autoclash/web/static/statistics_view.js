@@ -67,30 +67,14 @@ export function renderStatisticsRows() {
     byId('stats-rows').replaceChildren(body);
     byId('stats-empty').hidden = rows.length > 0;
     byId('stats-empty').textContent = accounts.length ? '没有符合条件的账号' : '尚无账号，添加账号或执行任务后会在这里显示。';
-    byId('stats-count').textContent = `显示 ${rows.length} / ${accounts.length} 个账号 · 本周进度按已记录的突袭次数计算，任务失败不扣除已进攻次数。`;
 }
 
-function renderSummary(data) {
+function renderStatistics(data) {
     accounts = data.accounts.map(item => ({
         ...item,
         total: item.home_attacks + item.capital_attacks,
         group: item.weekly_capital >= 6 ? 'full' : item.weekly_capital ? 'some' : 'none',
     }));
-    const sum = key => accounts.reduce((total, item) => total + (item[key] ?? 0), 0);
-    const known = accounts.filter(item => item.raid_medals != null).length;
-    const full = accounts.filter(item => item.group === 'full').length;
-    byId('stats-executions').textContent = sum('executions').toLocaleString();
-    byId('stats-total').textContent = sum('total').toLocaleString();
-    byId('stats-split').textContent = `家乡 ${sum('home_attacks')} · 都城 ${sum('capital_attacks')}`;
-    byId('stats-medals').textContent = known ? sum('raid_medals').toLocaleString('zh-CN') : '—';
-    byId('stats-medals-known').textContent = `最近商店读数 · ${known} / ${accounts.length} 个账号`;
-    const cwlKnown = accounts.filter(item => item.cwl_medals != null).length;
-    byId('stats-cwl').textContent = cwlKnown ? sum('cwl_medals').toLocaleString('zh-CN') : '—';
-    byId('stats-cwl-known').textContent = `最近查询 · ${cwlKnown} / ${accounts.length} 个账号`;
-    byId('stats-weekly').textContent = sum('weekly_capital').toLocaleString();
-    byId('stats-week').textContent = `下次重置 ${data.week_end.replace('T', ' ')}`;
-    byId('stats-full').textContent = `${full} / ${accounts.length}`;
-    byId('stats-remaining').textContent = `还有 ${accounts.length - full} 个账号未满 6 次`;
     byId('stats-reset-time').textContent = data.reset_at ? `最近手动重置：${formatDateTime(data.reset_at)}` : '';
     renderStatisticsRows();
 }
@@ -103,8 +87,7 @@ async function load(reset = false) {
     const errorBar = byId('stats-error');
     try {
         const data = reset ? await api('/statistics/reset-capital', 'POST') : await api('/statistics');
-        renderSummary(data);
-        byId('stats-updated').textContent = `${new Date().toLocaleTimeString('zh-CN')} 更新`;
+        renderStatistics(data);
         errorBar.hidden = true;
     } catch (error) {
         errorBar.textContent = `${reset ? '重置' : '读取统计'}失败：${error.message}`;

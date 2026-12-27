@@ -31,28 +31,23 @@
         <span class="local"><i></i>仅本机访问</span>
     </header>
 
-    <main class="cs-main">
-        <header class="page-head">
-            <div class="page-title">
-                <h1>数据查询</h1>
-                <p class="page-sub" id="cs-subtitle">直连《部落冲突》官方 API，支持玩家/部落追踪、部落战分析与每日快照趋势。</p>
-            </div>
+    <main class="cs-main" aria-label="数据查询">
+        <header class="page-head tools-head">
+            <nav class="device-nav cs-nav" id="cs-nav" aria-label="数据查询导航">
+                <a class="nav-link" href="#lookup" data-tab="lookup" aria-current="page">在线查询</a>
+                <a class="nav-link" href="#my_player" data-tab="my_player">我的玩家 <small id="cnt-my_player">0</small></a>
+                <a class="nav-link" href="#clans" data-tab="clans">关注部落 <small id="cnt-clans">0</small></a>
+                <a class="nav-link" href="#focus_player" data-tab="focus_player">关注玩家 <small id="cnt-focus_player">0</small></a>
+                <span id="cs-custom-group-tabs" class="cs-custom-tabs"></span>
+                <button type="button" id="btn-create-group" class="plain cs-new-group-btn">+ 新建分组</button>
+                <a class="nav-link" href="#trends" data-tab="trends">历史趋势</a>
+                <a class="nav-link" href="#config" data-tab="config">API 配置</a>
+            </nav>
             <div class="page-actions">
                 <span id="cs-auth-pill" class="badge">检查配置…</span>
                 <button type="button" id="cs-sync-all" class="primary" disabled>全部更新快照</button>
             </div>
         </header>
-
-        <nav class="device-nav cs-nav" id="cs-nav" aria-label="数据查询导航">
-            <a class="nav-link" href="#lookup" data-tab="lookup" aria-current="page">在线查询</a>
-            <a class="nav-link" href="#my_player" data-tab="my_player">我的玩家 <small id="cnt-my_player">0</small></a>
-            <a class="nav-link" href="#clans" data-tab="clans">关注部落 <small id="cnt-clans">0</small></a>
-            <a class="nav-link" href="#focus_player" data-tab="focus_player">关注玩家 <small id="cnt-focus_player">0</small></a>
-            <span id="cs-custom-group-tabs" class="cs-custom-tabs"></span>
-            <button type="button" id="btn-create-group" class="plain cs-new-group-btn">+ 新建分组</button>
-            <a class="nav-link" href="#trends" data-tab="trends">历史趋势</a>
-            <a class="nav-link" href="#config" data-tab="config">API 配置</a>
-        </nav>
 
         <div id="cs-banner-error" class="cs-banner error" role="alert" hidden></div>
         <div id="cs-banner-job" class="cs-banner info" role="status" hidden><i></i><span id="cs-job-text"></span></div>

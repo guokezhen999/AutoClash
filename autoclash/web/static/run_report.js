@@ -138,9 +138,10 @@ function buildRow(item, kind) {
         const attacks = cwResult?.completed_attacks;
         row.append(element('td', attacks != null ? `${attacks} 次` : '—', 'col-rt-atk'));
         const attacked = cwResult?.attacked_targets || [];
+        const stopReason = {NO_CLEANUP_TARGET: '范围内未找到可补星目标', UNKNOWN_SCORE: '无法识别我方战况'}[cwResult?.status];
         const detail = attacked.length
             ? attacked.map(t => `${t.index}号(${t.direction})`).join('、')
-            : (cwResult?.status === 'NO_WAR_ENTRANCE' ? '无部落战入口'
+            : stopReason || (cwResult?.status === 'NO_WAR_ENTRANCE' ? '无部落战入口'
                 : cwResult?.status === 'NOT_BATTLE_DAY' ? '非战斗日'
                 : cwResult?.status === 'NO_CHANCES' ? '无剩余次数' : '—');
         row.append(element('td', detail, 'col-rt-res'));

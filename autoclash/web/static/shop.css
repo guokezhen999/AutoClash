@@ -1,7 +1,5 @@
 .local { margin-left: auto }
 .shop { max-width: 1320px; margin: 0 auto; padding: 16px clamp(14px, 2vw, 28px) 24px }
-.shop .page-head { margin-bottom: 6px }
-.shop-nav { border-bottom: 1px solid var(--line-strong); margin-bottom: 14px }
 .shop .table-wrap { max-height: max(260px, calc(100dvh - 330px)) }
 .shop #token-input { min-width: 0 }
 .shop .token-panel { margin-bottom: 16px }

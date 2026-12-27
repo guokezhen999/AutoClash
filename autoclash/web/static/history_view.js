@@ -248,17 +248,6 @@ async function loadDetail(run) {
     badge.textContent = RUN_STATES[run.status] || run.status;
     badge.className = `badge ${stateTone(run.status)}`.trim();
 
-    let period = formatDateTime(run.started_at);
-    if (run.ended_at) {
-        const end = new Date(run.ended_at);
-        const sameDay = end.toDateString() === new Date(run.started_at).toDateString();
-        period += ' – ' + (sameDay ? end.toLocaleTimeString('zh-CN', {hour12: false}) : formatDateTime(run.ended_at));
-    }
-    const metaParts = [period];
-    if (run.account_count) metaParts.push(`${run.account_count} 个账号`);
-    if (run.reason) metaParts.push(run.reason);
-    byId('rec-meta').textContent = metaParts.join(' · ');
-
     byId('rec-copy-dir').hidden = !run.capture_path;
     byId('rec-copy-dir').title = run.capture_path || '';
     byId('rec-delete-dir').disabled = Boolean(run.active);

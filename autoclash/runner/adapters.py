@@ -342,7 +342,7 @@ def _account_outcome(outcomes):
     return 'failed', f'任务失败：{names}'
 
 
-def _prepare_queue(device, queue, emit, capture, account_directory=None):
+def _prepare_queue(device, queue, emit, capture, account_directory=None, *, preserve_order=False):
     on_error = _error_recorder(device, capture, task='account')
     detect_record = capture.screen_recorder(task='account') if capture else None
     with _workflow_logging(lambda state, message: emit(state, message)):
@@ -353,11 +353,18 @@ def _prepare_queue(device, queue, emit, capture, account_directory=None):
         except Exception as error:
             on_error(error)
             raise
-    ordered, start_in_place = _order_queue(queue, current_name)
+    if preserve_order:
+        ordered = list(queue)
+        start_in_place = bool(current_name and ordered and ordered[0]['name'] == current_name)
+    else:
+        ordered, start_in_place = _order_queue(queue, current_name)
     if start_in_place:
         emit('log', f'当前已登录 {current_name}，从该账号开始执行')
     elif current_name:
-        emit('log', f'当前已登录 {current_name}（未在本次队列中），从 {ordered[0]["name"]} 开始执行')
+        if preserve_order:
+            emit('log', f'当前已登录 {current_name}，按指定顺序从 {ordered[0]["name"]} 开始执行')
+        else:
+            emit('log', f'当前已登录 {current_name}（未在本次队列中），从 {ordered[0]["name"]} 开始执行')
 
     return ordered, current_name if start_in_place else None
 
@@ -440,8 +447,10 @@ def execute_cwl_medals(device, queue, emit, capture=None, *, account_directory=N
     return 'partial' if partial else 'done'
 
 
-def execute_clan_war(device, queue, emit, capture=None, *, account_directory=None):
-    ordered, active_name = _prepare_queue(device, queue, emit, capture, account_directory)
+def execute_clan_war(device, queue, emit, capture=None, *, account_directory=None, preserve_order=False):
+    ordered, active_name = _prepare_queue(
+        device, queue, emit, capture, account_directory, preserve_order=preserve_order,
+    )
     partial = False
     for account in ordered:
         ordinal = account['ordinal']
@@ -450,14 +459,21 @@ def execute_clan_war(device, queue, emit, capture=None, *, account_directory=Non
             normalize_army_units(account['deploy_units'], strict=False)
             if account.get('deploy_units') is not None else None
         )
+        army_styles = account.get('army_styles') or None
+        siege_priority = account.get('siege_priority') or None
+        restart = bool(account.get('restart_after_deploy'))
 
         def body(_home_frame, report, begin_task):
             record, _ = begin_task('clan_war')
             target_desc = '、'.join(f"{t['index']}号({t['direction']})" for t in targets)
-            report('running', f'开始部落战（目标：{target_desc}）')
+            start = account.get('auto_start_index')
+            mode = f'从 {start} 号自动补星，满星后' if start else ''
+            report('running', f'开始部落战（{mode}固定目标：{target_desc}）')
             result = attack_clan_war(
                 device, targets, _templates(),
-                deploy_units=deploy_units, record=record,
+                auto_start_index=start, deploy_units=deploy_units,
+                army_styles=army_styles, siege_priority=siege_priority,
+                restart_after_deploy=restart, record=record,
             )
             status = result.get('status')
             attacks = result.get('completed_attacks', 0)
@@ -471,6 +487,9 @@ def execute_clan_war(device, queue, emit, capture=None, *, account_directory=Non
                 attacked = result.get('attacked_targets') or []
                 attacked_desc = '、'.join(f"{t['index']}号({t['direction']})" for t in attacked)
                 msg = f'完成 {attacks} 次进攻（{attacked_desc}）' if attacked else '未执行进攻（目标均不可攻打）'
+                if status in ('NO_CLEANUP_TARGET', 'UNKNOWN_SCORE'):
+                    reason = '范围内未找到可补星目标' if status == 'NO_CLEANUP_TARGET' else '无法识别我方战况，停止进攻'
+                    msg = f'{msg}，{reason}' if attacked else reason
             report('done', msg, result)
             emit('done', msg, ordinal=ordinal)
 

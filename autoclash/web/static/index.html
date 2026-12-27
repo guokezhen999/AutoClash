@@ -92,10 +92,10 @@
                     </div>
                     <nav class="device-nav" aria-label="当前设备">
                         <a class="nav-link" href="#/config" data-page="config">运行配置</a>
+                        <a class="nav-link" href="#/special" data-page="special">特殊功能</a>
                         <a class="nav-link" href="#/run" data-page="run">当前运行
                             <span id="nav-live" class="nav-live" hidden><i></i><span id="nav-live-text"></span></span>
                         </a>
-                        <a class="nav-link" href="#/special" data-page="special">特殊功能</a>
                         <a class="nav-link" href="#/history" data-page="history">历史记录</a>
                     </nav>
                 </header>
@@ -166,12 +166,9 @@
 
                 <section id="view-special" class="page" aria-labelledby="special-title" hidden>
                     <header class="page-head">
-                        <div class="page-title">
-                            <div class="heading">
-                                <h1 id="special-title">特殊功能</h1>
-                                <select id="special-mode" class="special-mode-select" aria-label="选择特殊功能模式"></select>
-                            </div>
-                            <p class="page-sub" id="special-sub"></p>
+                        <div class="heading">
+                            <h1 id="special-title">特殊功能</h1>
+                            <select id="special-mode" class="special-mode-select" aria-label="选择特殊功能模式"></select>
                         </div>
                     </header>
                     <div id="special-content"></div>
@@ -180,12 +177,9 @@
                 <!-- 当前运行 -->
                 <section id="view-run" class="page" aria-labelledby="run-title" hidden>
                     <header class="page-head">
-                        <div class="page-title">
-                            <div class="heading">
-                                <h1 id="run-title">当前运行</h1>
-                                <span id="run-badge" class="badge" hidden></span>
-                            </div>
-                            <p class="page-sub" id="run-meta"></p>
+                        <div class="heading">
+                            <h1 id="run-title">当前运行</h1>
+                            <span id="run-badge" class="badge" hidden></span>
                         </div>
                         <div class="page-actions">
                             <button type="button" id="run-history-link" class="accent-outline" hidden>在历史记录中查看 →</button>
@@ -276,7 +270,6 @@
                                         <span id="rec-badge" class="badge"></span>
                                         <code id="rec-id"></code>
                                     </div>
-                                    <p id="rec-meta" class="muted"></p>
                                 </div>
                                 <div class="detail-bar">
                                     <div class="tabs" role="tablist" aria-label="记录详情">
@@ -322,33 +315,11 @@
         </main>
     </div>
 
-    <main id="view-statistics" class="main" aria-labelledby="stats-title" hidden>
-        <header class="page-head">
-            <div class="page-title">
-                <h1 id="stats-title">账号统计</h1>
-                <p class="page-sub">跨设备汇总 · 按 Supercell ID 合并，筛选仅影响明细</p>
-            </div>
-            <div class="page-actions">
-                <span class="muted" id="stats-updated"></span>
-                <button type="button" id="stats-refresh">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>
-                    刷新
-                </button>
-            </div>
-        </header>
+    <main id="view-statistics" class="main" aria-label="账号统计" hidden>
         <div class="page-stack">
             <div class="notice-bar error" id="stats-error" role="alert" hidden></div>
-            <section class="panel stats-overview" aria-label="全部账号汇总">
-                <div><span>累计执行</span><strong id="stats-executions">—</strong><small>每个账号每轮计一次</small></div>
-                <div><span>累计进攻</span><strong id="stats-total">—</strong><small id="stats-split">家乡与都城合计</small></div>
-                <div><span>突袭奖章余额合计</span><strong id="stats-medals">—</strong><small id="stats-medals-known">按最近一次商店读数</small></div>
-                <div><span>联赛奖章余额合计</span><strong id="stats-cwl">—</strong><small id="stats-cwl-known">按最近一次查询结果</small></div>
-                <div><span>本周都城进攻</span><strong id="stats-weekly">—</strong><small id="stats-week"></small></div>
-                <div class="stats-highlight"><span>本周已满 6 次</span><strong id="stats-full">—</strong><small id="stats-remaining"></small></div>
-            </section>
             <section class="panel" aria-label="账号明细">
                 <div class="stats-toolbar">
-                    <h2>账号明细</h2>
                     <div class="stats-filters" role="group" aria-label="按本周都城进度筛选">
                         <button type="button" data-filter="all" aria-pressed="true">全部账号</button>
                         <button type="button" data-filter="none" aria-pressed="false">未进攻</button>
@@ -356,6 +327,10 @@
                         <button type="button" data-filter="full" aria-pressed="false">已满 6 次</button>
                     </div>
                     <input type="text" id="stats-search" aria-label="搜索账号" placeholder="搜索 ID 或村庄名" autocomplete="off">
+                    <button type="button" id="stats-refresh">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>
+                        刷新
+                    </button>
                 </div>
                 <div class="table-wrap">
                     <table class="data-table stats-table">
@@ -364,7 +339,6 @@
                     </table>
                 </div>
                 <div class="placeholder" id="stats-empty">正在读取统计…</div>
-                <div class="table-foot" id="stats-count"></div>
             </section>
             <details class="panel reset-options"><summary>本周都城计数管理</summary>
             <section class="stats-reset">

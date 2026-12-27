@@ -30,22 +30,18 @@
         </nav>
         <span class="local"><i></i>仅本机访问</span>
     </header>
-    <main class="shop">
-        <header class="page-head">
-            <div class="page-title">
-                <h1>商城奖励</h1>
-                <p class="page-sub">通过 Chrome 独立领取「奖励之路」物品，与模拟器设备无关。</p>
-            </div>
+    <main class="shop" aria-label="商城奖励">
+        <header class="page-head tools-head">
+            <nav class="device-nav shop-nav" aria-label="商城功能">
+                <a class="nav-link" href="#accounts-list" aria-current="page">商城账号</a>
+                <a class="nav-link" href="#claims">领取记录</a>
+                <a class="nav-link" href="#authorization">浏览器授权</a>
+            </nav>
             <div class="page-actions" id="shop-actions">
                 <button id="scan" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>检测商城账号</button>
                 <button id="claim" class="primary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v11h16V10M2 6h20v4H2zM12 6v15M12 6C6 6 5 2 8 2c2 0 3 2 4 4Zm0 0c6 0 7-4 4-4-2 0-3 2-4 4Z"/></svg><span id="claim-label">领取所选奖励</span></button>
             </div>
         </header>
-        <nav class="device-nav shop-nav" aria-label="商城功能">
-            <a class="nav-link" href="#accounts-list" aria-current="page">商城账号</a>
-            <a class="nav-link" href="#claims">领取记录</a>
-            <a class="nav-link" href="#authorization">浏览器授权</a>
-        </nav>
         <section id="token-panel" class="panel token-panel" aria-labelledby="token-title" hidden>
             <div class="token-bar">
                 <h2 id="token-title">Playwright 扩展令牌</h2>

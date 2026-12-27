@@ -3,7 +3,7 @@ import {initAccountNames} from './account_names.js';
 import {firstIssue, runKindLabel, navigate, parseHash, setArmyCatalog, setClanGamesCatalog, setMagicItemCatalog} from './state.js';
 import {DEFAULT_SPECIAL_MODE, renderSpecialView, resolveSpecialMode} from './special_view.js';
 import {renderConfigView, syncConfigControls} from './config_view.js';
-import {initLaunchBar, launchParams, syncLaunchBar, syncLaunchLive} from './launch_bar.js';
+import {initLaunchBar, launchParams, setScreenshotMode, syncLaunchBar, syncLaunchLive} from './launch_bar.js';
 import {hideDrawer, initDrawer} from './drawer.js';
 import {renderAccountDrawer} from './account_view.js';
 import {
@@ -147,11 +147,6 @@ function sidebar() {
             : `${deviceStateLabel(device)} · ${device.count} 个账号`);
         subtitle.prepend(element('i'));
         btn.append(subtitle);
-        if (device.summary?.issues) {
-            btn.append(element('span', `${device.summary.issues} 个账号异常`, 'device-warning'));
-        } else if (!device.busy && ['failed', 'interrupted', 'partial'].includes(device.last_status)) {
-            btn.append(element('span', '上次运行异常', 'device-warning'));
-        }
         btn.onclick = () => {
             if (selected) return;
             if (route.drawer) openConfig();
@@ -242,7 +237,7 @@ function renderActiveView(force = false) {
     }
     if (!current) return;
     const accounts = current.data.accounts;
-    const {editLocked, locked} = viewMeta();
+    const {editLocked, locked, busyUi} = viewMeta();
     byId('view-config').hidden = activePage !== 'config';
     byId('view-special').hidden = activePage !== 'special';
     byId('view-run').hidden = activePage !== 'run';
@@ -325,9 +320,12 @@ function renderActiveView(force = false) {
             mode: specialMode,
             locked: specialLocked,
             busy: Boolean(current.device.busy),
+            busyUi,
             action: Boolean(current.action),
             live: liveSummary(),
             cwlIds: current.specialIds || new Set(),
+            onScreenshotMode: setScreenshotMode,
+            onSaveBatch: saveBatch,
             onSelectMode: nextMode => {
                 lastSpecialMode = nextMode;
                 go({page: 'special', specialMode: nextMode});
@@ -787,6 +785,7 @@ byId('scan').onclick = () => act('scan');
 
 window.addEventListener('hashchange', () => {
     byId('clan-games-dialog').close();
+    byId('home-army-dialog').close();
     const prevPage = route.page;
     route = parseHash();
     navigate(route, true);

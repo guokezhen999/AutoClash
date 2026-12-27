@@ -55,6 +55,7 @@ WAR_ENTRANCE_POS = (86, 565)
 WAR_RETURN_HOME_POS = (103, 813)
 WAR_SWITCH_ENEMY_POS = (110, 455)
 WAR_CARD_ATTACK_POS = (1016, 685)
+WAR_CARD_NO_REPLAY_ATTACK_POS = (903, 694)
 WAR_CARD_LEFT_POS = (414, 716)
 WAR_CARD_RIGHT_POS = (1185, 716)
 WAR_CARD_DISMISS_POS = (280, 420)
@@ -149,6 +150,53 @@ def remaining_war_attacks(frame):
     return read_int(crop, mode='auto', min_value=0, max_value=2)
 
 
+def war_scoreboard(frame):
+    """Read our (left) score and attack quota, independently of personal attacks."""
+    _validate_frame(frame)
+    for mode in ('raw', 'white'):
+        text = read_text(frame[156:191, 482:566], mode=mode, lang='eng')
+        match = re.fullmatch(r'(\d{1,3})[/／](\d{2,3})', text)
+        if not match:
+            continue
+        used, total = map(int, match.groups())
+        if total not in range(10, 101, 10) or used > total:
+            continue
+        maximum = total // 2 * 3
+        stars = read_int(frame[103:140, 637:700], min_value=0, max_value=min(maximum, used * 3))
+        if stars is not None:
+            return {'used_attacks': used, 'total_attacks': total, 'stars': stars,
+                    'max_stars': maximum, 'full': stars == maximum}
+    return None
+
+
+def _star_slots(frame, centers, radius):
+    """Count bright silver stars, rejecting partially lit or out-of-order slots."""
+    count = 0
+    for i, (x, y) in enumerate(centers):
+        patch = frame[y-radius:y+radius, x-radius:x+radius]
+        white = color_coverage(patch, (178,) * 3, (255,) * 3)
+        if white >= 0.28:
+            if i != count:
+                return None
+            count += 1
+        elif white > 0.12:
+            return None
+    return count
+
+
+def _card_best_stars(frame):
+    # The best attack panel is fixed even when the map label scrolls behind the HUD.
+    stars = _star_slots(frame, ((520, 739), (577, 739), (638, 739)), 23)
+    if stars == 3:
+        return 3
+    percent = read_text(frame[678:712, 627:706], lang='eng')
+    if percent == '100%':
+        return 3
+    if re.fullmatch(r'\d{1,2}%', percent):
+        return stars
+    return None
+
+
 def _has_orange_arrow(frame, roi):
     x1, y1, x2, y2 = roi
     patch = frame[y1:y2, x1:x2]
@@ -179,10 +227,43 @@ def _read_card_index(frame):
     return None
 
 
+def _map_base_position(gray, left, y):
+    """Anchor on the star outlines, or the building when no stars are displayed."""
+    # The number starts the label. Its OCR box may end anywhere in the name.
+    x0 = left - 35
+    strip = gray[y-65:y-13, x0:left+225]
+    outlines = cv2.inRange(strip, 0, 95)
+    outlines = cv2.morphologyEx(outlines, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    slots = []
+    for contour in cv2.findContours(outlines, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, top, w, h = cv2.boundingRect(contour)
+        if 27 <= w <= 34 and 26 <= h <= 35 and 380 <= cv2.contourArea(contour) <= 680:
+            slots.append((x0 + x + w // 2, y - 65 + top + h // 2))
+    # The two outer stars are 69 px apart. The middle star sits 8 px higher.
+    slots.sort()
+    for i, (lx, ly) in enumerate(slots):
+        for rx, ry in slots[i+1:]:
+            if 65 <= rx - lx <= 73 and abs(ry - ly) <= 4:
+                return (lx + rx) // 2, (ly + ry) // 2
+            if 31 <= rx - lx <= 38 and 5 <= abs(ry - ly) <= 11:
+                return (rx if ry < ly else lx), max(ly, ry)
+
+    # Unattacked bases have no star row. Locate the dark building beneath
+    # the number independently of how many fragments OCR produced.
+    building = gray[y+25:y+104, x0:left+225]
+    density = np.convolve((building < 75).sum(axis=0), np.ones(90), mode='valid')
+    x = x0 + int(density.argmax()) + 45
+    if slots or density.max() < 500:
+        return x, None
+    return x, y - 36
+
+
 def _visible_war_bases(frame):
-    """Find visible enemy base labels like '3. Nonon3' on the war map and return tap targets."""
-    roi = frame[270:850, 220:1380]
+    """Read base numbers with OCR and locate their icons independently."""
+    roi = frame[200:850, 220:1380]
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     bases = {}
+    stars = {}
     for line in read_lines(roi, lang='eng', min_height=None):
         match = _BASE_INDEX_RE.match(line.text)
         if not match:
@@ -190,11 +271,14 @@ def _visible_war_bases(frame):
         idx = int(match.group(1))
         if not (1 <= idx <= 50) or idx in bases:
             continue
-        # Base icon sits roughly 75px below the label text.
-        tap_x = min(1360, max(240, 220 + round(line.center[0])))
-        tap_y = min(820, 270 + round(line.bottom) + 72)
-        bases[idx] = (tap_x, tap_y)
-    return bases
+        y = 200 + line.center[1]
+        x, star_y = _map_base_position(gray, 220 + line.left, y)
+        bases[idx] = (min(1360, max(240, x)), min(820, y + 72))
+        obscured = y < 260 or (650 < x < 950 and y < 330)
+        stars[idx] = None if obscured or star_y is None else _star_slots(
+            frame, ((x - 35, star_y), (x, star_y - 8), (x + 35, star_y)), 15,
+        )
+    return bases, stars
 
 
 def _is_war_map(frame):
@@ -208,7 +292,7 @@ def _is_war_map(frame):
     )
 
 
-def _is_confirm_destroyed(frame):
+def _is_confirm_war_target(frame):
     return (
         color_coverage(frame[515:645, 825:1125], *_GREEN_BGR) > 0.55
         and color_coverage(frame[515:645, 470:775], *_ORANGE_BGR) > 0.55
@@ -242,12 +326,30 @@ def _is_war_result(frame):
     )
 
 
-def _is_base_card_open(frame):
-    scout_roi = frame[770:820, 926:1106]
+def _war_card_visible(frame):
+    """The card stays open after battle even if the scout button is disabled."""
     return (
-        color_coverage(scout_roi, *_GREEN_BGR) > 0.45
-        and has_text(scout_roi, '侦察', exact=False)
+        color_coverage(frame[503:545, 665:917], *_ORANGE_BGR) > 0.65
+        and color_coverage(frame[631:638, 495:1105], (200,) * 3, (255,) * 3) > 0.25
     )
+
+
+def _war_card_attack_pos(frame, card_visible):
+    """The scout and attack buttons shift left together when there is no replay."""
+    candidates = []
+    for pos in (WAR_CARD_ATTACK_POS, WAR_CARD_NO_REPLAY_ATTACK_POS):
+        x, _ = pos
+        scout = frame[770:820, x-90:x+90]
+        green = color_coverage(scout, *_GREEN_BGR)
+        if green > 0.45 and (card_visible or has_text(scout, '侦察', exact=False)):
+            candidates.append((green, pos))
+    if candidates:
+        return max(candidates)[1]
+    if card_visible:
+        for x, y in (WAR_CARD_ATTACK_POS, WAR_CARD_NO_REPLAY_ATTACK_POS):
+            if has_text(frame[y-30:y+30, x-65:x+65], '进攻', exact=False):
+                return x, y
+    return None
 
 
 def detect_clan_war(frame, *, scan_bases=False):
@@ -260,9 +362,9 @@ def detect_clan_war(frame, *, scan_bases=False):
             'cancel': WAR_CONFIRM_ATTACK_CANCEL_POS,
             'close': WAR_CONFIRM_ATTACK_CANCEL_POS,
         }
-    if _is_confirm_destroyed(frame):
+    if _is_confirm_war_target(frame):
         return {
-            'state': 'CONFIRM_DESTROYED',
+            'state': 'CONFIRM_WAR_TARGET',
             'confirm': WAR_CONFIRM_DESTROYED_OK_POS,
             'cancel': WAR_CONFIRM_DESTROYED_CANCEL_POS,
             'close': WAR_CONFIRM_DESTROYED_CANCEL_POS,
@@ -300,17 +402,28 @@ def detect_clan_war(frame, *, scan_bases=False):
             'return_home': WAR_RETURN_HOME_POS,
             'close': WAR_RETURN_HOME_POS,
         }
-        if _is_base_card_open(frame):
-            atk_btn = frame[650:720, 926:1106]
-            atk_hsv = cv2.cvtColor(atk_btn, cv2.COLOR_BGR2HSV)
-            # Active orange button has mean saturation ~165; disabled gray button has ~1.
-            attack_enabled = float(atk_hsv[:, :, 1].mean()) >= 70.0 and has_text(atk_btn, '进攻', exact=False)
+        card_visible = _war_card_visible(frame)
+        attack_pos = _war_card_attack_pos(frame, card_visible)
+        if card_visible or attack_pos is not None:
+            enabled = False
+            disabled = False
+            if attack_pos is not None:
+                x, y = attack_pos
+                button = frame[y-35:y+35, x-90:x+90]
+                enabled = color_coverage(button, *_ORANGE_BGR) > 0.55
+                if not enabled:
+                    saturation = cv2.cvtColor(button, cv2.COLOR_BGR2HSV)[:, :, 1].mean()
+                    if has_text(button, '进攻', exact=False):
+                        enabled = saturation >= 70
+                        disabled = saturation < 20
             return {
                 **common,
                 'state': 'WAR_BASE_CARD',
                 'target_index': _read_card_index(frame),
-                'attack_enabled': attack_enabled,
-                'attack': WAR_CARD_ATTACK_POS,
+                'best_stars': 0 if attack_pos == WAR_CARD_NO_REPLAY_ATTACK_POS else _card_best_stars(frame),
+                'attack_enabled': enabled,
+                'attack_disabled': disabled,
+                'attack': attack_pos,
                 'left_arrow': WAR_CARD_LEFT_POS if _has_orange_arrow(frame, (369, 659, 441, 768)) else None,
                 'right_arrow': WAR_CARD_RIGHT_POS if _has_orange_arrow(frame, (1158, 659, 1230, 768)) else None,
                 'dismiss': WAR_CARD_DISMISS_POS,
@@ -318,7 +431,7 @@ def detect_clan_war(frame, *, scan_bases=False):
             }
         result = {**common, 'state': 'WAR_MAP'}
         if scan_bases:
-            result['bases'] = _visible_war_bases(frame)
+            result['bases'], result['base_stars'] = _visible_war_bases(frame)
         return result
     if is_home(frame):
         return {'state': 'HOME'}

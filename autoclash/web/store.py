@@ -669,14 +669,26 @@ class Store:
         elif isinstance(start, ClanWarStart):
             kind = 'clan_war'
             targets = [entry.model_dump() for entry in start.targets]
-            queue = _select_queue(
-                set(start.account_ids),
-                lambda account, ordinal: dict(
+            by_id = {account['id']: account for account in data['accounts']}
+            if any(account_id not in by_id for account_id in start.account_ids):
+                raise Conflict('所选账号不在当前设备的账号列表中，请刷新页面')
+            ordered_accounts = (
+                [by_id[account_id] for account_id in start.account_ids]
+                if start.custom_order
+                else [acc for acc in data['accounts'] if acc['id'] in set(start.account_ids)]
+            )
+            queue = [
+                dict(
                     id=account['id'], name=account['name'], village=account['village'],
                     ordinal=ordinal, tasks=[kind], targets=targets,
+                    auto_start_index=start.auto_start_index,
+                    restart_after_deploy=start.restart_after_deploy,
                     deploy_units=account['home']['deploy_units'],
-                ),
-            )
+                    siege_priority=account['home']['siege_priority'],
+                    army_styles=account['home']['army_styles'],
+                )
+                for ordinal, account in enumerate(ordered_accounts, start=1)
+            ]
         elif isinstance(start, DonateStart):
             kind = 'donate'
             loop_count = start.loop_count
@@ -725,7 +737,9 @@ class Store:
                 start_message = f'查看 {len(queue)} 个账号的联赛奖章，仅执行一轮'
             elif kind == 'clan_war':
                 target_desc = '、'.join(f"{item['index']}号({item['direction']})" for item in targets)
-                start_message = f'部落战 · {len(queue)} 个账号（目标：{target_desc}）'
+                mode = f'从 {start.auto_start_index} 号自动补星，满星后' if start.auto_start_index else ''
+                restart_tag = '，进攻后重进' if start.restart_after_deploy else ''
+                start_message = f'部落战 · {len(queue)} 个账号（{mode}固定目标：{target_desc}{restart_tag}）'
             elif kind == 'donate':
                 tags = ['无限循环' if loop_count is None else f'共 {loop_count} 轮']
                 if start.resource_threshold is not None:
@@ -750,6 +764,7 @@ class Store:
                      if kind in ('cwl_medals', 'donate', 'clan_war') else None)
         return dict(run_id=run_id, kind=kind, serial=serial, queue=queue, account_directory=directory,
                     loop_count=loop_count,
+                    preserve_order=bool(isinstance(start, ClanWarStart) and start.custom_order),
                     resolution=list(resolution) if resolution else None,
                     capture_dir=capture_dir, errors_only=screenshot_mode == _ERRORS_ONLY,
                     capture_path=str(capture_path) if capture_path else None)
@@ -866,6 +881,9 @@ class Store:
             item['duration_minutes'] = snapshot.get('duration_minutes')
             item['resource_threshold'] = snapshot.get('resource_threshold')
             item['targets'] = snapshot.get('targets')
+            if run['kind'] == 'clan_war':
+                item['auto_start_index'] = snapshot.get('auto_start_index')
+                item['restart_after_deploy'] = bool(snapshot.get('restart_after_deploy'))
             item['resources'] = json.loads(item['resources']) if item['resources'] else None
             item['home_attacks'] = item['home_attacks'] or 0
             item['capital_attacks'] = item['capital_attacks'] or 0
@@ -874,6 +892,7 @@ class Store:
             run['resource_threshold'] = run['accounts'][0].get('resource_threshold')
         if run['kind'] == 'clan_war' and run['accounts']:
             run['targets'] = run['accounts'][0].get('targets')
+            run['auto_start_index'] = run['accounts'][0].get('auto_start_index')
         for row in self.db.execute('SELECT * FROM run_tasks WHERE run_id=? ORDER BY rowid', (run_id,)):
             task = dict(row)
             if task['result']:
