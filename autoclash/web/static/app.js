@@ -1,6 +1,6 @@
 import {ICONS, api, byId, devicePath, element} from './api.js';
-import {accountName, initAccountNames} from './account_names.js';
-import {firstIssue, formatResolution, runKindLabel, navigate, parseHash, setArmyCatalog, setClanGamesCatalog, setMagicItemCatalog} from './state.js';
+import {initAccountNames} from './account_names.js';
+import {firstIssue, runKindLabel, navigate, parseHash, setArmyCatalog, setClanGamesCatalog, setMagicItemCatalog} from './state.js';
 import {DEFAULT_SPECIAL_MODE, renderSpecialView, resolveSpecialMode} from './special_view.js';
 import {renderConfigView, syncConfigControls} from './config_view.js';
 import {initLaunchBar, launchParams, syncLaunchBar, syncLaunchLive} from './launch_bar.js';
@@ -75,13 +75,10 @@ function progressLabel(summary) {
 
 function syncDeviceHeader(live) {
     if (!current) return;
-    const {device, data} = current;
+    const {device} = current;
     const status = byId('device-status');
     const running = live?.status === 'running' ? live : device.busy ? device.summary : null;
     byId('device-name').textContent = device.model || 'Android 设备';
-    byId('device-serial').textContent = device.serial;
-    byId('device-meta').textContent = [`${data.accounts.length} 个账号`, formatResolution(device)]
-        .filter(Boolean).join(' · ');
     status.className = `badge ${deviceTone(device)}`;
     status.textContent = running ? progressLabel(running) : deviceStateLabel(device);
     const reconnect = byId('reconnect');
@@ -130,6 +127,7 @@ function initSidebarToggle() {
 
 function sidebar() {
     byId('count').textContent = devices.length;
+    byId('discovery').textContent = devices.length ? '' : discoveryError || '未发现 ADB 设备';
     const nav = byId('devices');
     nav.replaceChildren();
 
@@ -379,22 +377,11 @@ function controls() {
     const count = accounts.filter(account => account.selected).length;
     const problem = firstIssue(accounts);
 
-    byId('config-next').hidden = !device.busy;
     byId('scan').disabled = locked || pending > 0;
     byId('open-accounts-editor').disabled = Boolean(device.busy) || busyUi || pending > 0;
     byId('config-table').hidden = !accounts.length;
     byId('account-empty').hidden = Boolean(accounts.length);
     byId('account-empty').textContent = emptyMessage;
-
-    const saved = byId('saved');
-    saved.textContent = fault
-        ? '保存失败'
-        : pending
-            ? '正在保存…'
-            : hasAccounts
-                ? '✓ 已自动保存'
-                : '';
-    saved.className = fault ? 'error' : 'ok';
 
     const live = liveSummary();
     syncLaunchBar({device, locked, busyUi, hasAccounts, pending, count, problem, action, live});
@@ -413,24 +400,25 @@ function controls() {
         hint = '部分账号或玩家标签未能读取，请查看本次检测日志。';
     }
 
-    const activeProblem = route.page === 'config' && hasAccounts && !device.busy ? problem : null;
-    const message = [fault || error || info, hint, activeProblem?.message].filter(Boolean).join(' ');
+    const activeProblem = route.page === 'config' && !device.busy ? problem : null;
+    const busyHint = route.page === 'config' && device.busy ? '修改将在下次启动时生效' : '';
+    const messages = [fault || error, hint, activeProblem?.message, info, busyHint].filter(Boolean);
+    const message = messages.join('\n');
     const notice = byId('notice');
-    byId('notice-text').textContent = message;
+    const details = byId('notice-details');
+    const fullText = byId('notice-message');
+    if (fullText.textContent !== message) {
+        fullText.textContent = message;
+        byId('notice-text').textContent = messages.join(' · ');
+        notice.title = message;
+    }
+    if (!message && details.matches(':popover-open')) details.hidePopover();
     notice.hidden = !message;
-    notice.className = `notice-bar${(fault || error) ? ' error' : (!hint && !activeProblem && info ? ' ok' : '')}`;
+    notice.className = fault || error ? 'error' : hint || activeProblem ? 'warn' : 'info';
 
     const noticeAction = byId('notice-action');
-    const viewingProblem = route.page === 'config' && route.drawer === 'account'
-        && route.accountId === activeProblem?.account.id;
-    if (activeProblem && !viewingProblem) {
-        noticeAction.textContent = `设置 ${accountName(activeProblem.account)} →`;
-        noticeAction.hidden = false;
-        noticeAction.onclick = () => openAccount(activeProblem.account.id);
-    } else {
-        noticeAction.hidden = true;
-        noticeAction.onclick = null;
-    }
+    noticeAction.hidden = !activeProblem || (route.drawer === 'account' && route.accountId === activeProblem.account.id);
+    noticeAction.onclick = noticeAction.hidden ? null : () => openAccount(activeProblem.account.id);
 }
 
 function saveBatch(operations, redraw = true, options = {}) {
@@ -562,7 +550,6 @@ async function refresh() {
     } finally {
         byId('refresh').disabled = false;
         refreshing = false;
-        byId('discovery').textContent = discoveryError || (!devices.length ? '未发现 ADB 设备' : '');
         byId('empty-title').textContent = discoveryError ? '设备检测失败' : '尚未连接设备';
         byId('empty-message').textContent = discoveryError || '请连接模拟器、开启 USB 调试，或在左侧输入 ADB 端口（如 16384）连接。';
         sidebar();
@@ -583,7 +570,7 @@ async function connect(raw, fromForm = false) {
     revision++;
     byId('address').disabled = true;
     byId('connect-btn').disabled = true;
-    setConnectFeedback(`正在连接 ${address}…`);
+    if (fromForm) setConnectFeedback(`正在连接 ${address}…`);
     controls();
     try {
         const result = await api('/devices/connect', 'POST', {address});
@@ -593,20 +580,19 @@ async function connect(raw, fromForm = false) {
         const target = devices.find(item => item.serial === result.serial)
             || devices.find(item => item.state === 'device') || devices[0];
         const online = target && target.state === 'device';
-        setConnectFeedback(
+        if (fromForm) setConnectFeedback(
             online ? `已连接 ${target.serial}` : result.message || `已连接 ${result.serial}`,
             online ? 'ok' : '',
         );
         if (target) await select(target);
     } catch (error) {
         if (!fromForm && current?.device.serial === address) current.reconnectError = error.message;
-        setConnectFeedback(error.message, 'error');
+        if (fromForm) setConnectFeedback(error.message, 'error');
     } finally {
         revision++;
         connecting = false;
         byId('address').disabled = false;
         byId('connect-btn').disabled = false;
-        byId('discovery').textContent = discoveryError || (!devices.length ? '未发现 ADB 设备' : '');
         sidebar();
         controls();
     }
@@ -785,7 +771,6 @@ initDeviceDialog({
             byId('empty').hidden = false;
             setConnectFeedback(`已删除设备 ${serial}`, 'ok');
         }
-        byId('discovery').textContent = discoveryError || (!devices.length ? '未发现 ADB 设备' : '');
     },
 });
 

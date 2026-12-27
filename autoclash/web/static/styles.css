@@ -209,15 +209,45 @@ i {
 .device-identity {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 10px;
-    color: var(--muted);
-    font-size: 12px;
+    height: 32px;
+    gap: 10px;
 }
-.device-identity strong { color: var(--ink); font-size: 17px; overflow-wrap: anywhere }
-.device-identity code { color: var(--ink-soft) }
-.device-actions { display: flex; align-items: center; gap: 10px; margin-left: auto }
+#device-name, #device-status, #notice-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#device-name { flex: none; max-width: 32%; font-size: 17px }
+#device-status { flex: none; max-width: 25%; text-align: center }
+.device-actions { display: flex; align-items: center; flex: none; gap: 10px; margin-left: auto }
 #device-options { color: var(--accent) }
+#notice {
+    min-width: 0;
+    padding: 4px 8px;
+    border: 0;
+    anchor-name: --device-notice;
+}
+#notice.warn { color: var(--amber); background: var(--amber-soft) }
+#notice.error { color: var(--red); background: var(--red-soft) }
+#notice.info { color: var(--accent); background: var(--accent-soft) }
+#notice:hover { text-decoration: underline }
+#notice-details {
+    width: min(420px, 100vw - 24px);
+    max-height: 50dvh;
+    padding: 14px;
+}
+@supports (top: anchor(bottom)) {
+    #notice-details {
+        position-anchor: --device-notice;
+        inset: auto;
+        margin: 0;
+        top: calc(anchor(bottom) + 6px);
+        left: clamp(12px, anchor(left), 100vw - 432px);
+        position-try-fallbacks: flip-block;
+    }
+}
+#notice-message { white-space: pre-line; overflow-wrap: anywhere }
+#notice-details button { margin-top: 12px }
 .device-nav {
     display: flex;
     align-items: stretch;
@@ -227,13 +257,12 @@ i {
 }
 .device-nav .nav-link { padding: 0 2px; font-size: 13px; gap: 5px }
 .device-warning { color: var(--amber); font-size: 12px }
-.select-all-text { font-size: 11px; font-weight: 500; color: var(--accent) }
 
 /* Typography */
 h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.35px }
 h2 { font-size: 15.5px; font-weight: 650; color: var(--ink) }
 h3 { font-size: 14px; font-weight: 650; color: var(--ink) }
-small, .muted, code, .table-foot, .sidebar-foot, #saved {
+small, .muted, code, .table-foot {
     color: var(--muted);
     font-weight: 400;
     font-size: 13px;
@@ -491,12 +520,6 @@ label { cursor: pointer }
     border-color: transparent;
 }
 .discovery-msg { padding: 8px 6px }
-.sidebar-foot {
-    margin-top: auto;
-    padding: 14px 6px 2px;
-    font-size: 11.5px;
-    color: var(--muted);
-}
 
 /* Panels, Page Header, Badges, Notice */
 .panel {
@@ -567,10 +590,7 @@ label { cursor: pointer }
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
 }
-#view-config .page-title { flex-direction: row; align-items: center; gap: 12px; flex-wrap: wrap }
 #view-config h1, #view-run h1, #view-special h1, #view-history h1 { font-size: 16px }
-#saved.ok { color: var(--accent); font-size: 12px }
-#saved.error { color: var(--red) }
 
 .badge {
     padding: 2px 10px;
@@ -587,10 +607,6 @@ label { cursor: pointer }
 .badge.error { background: var(--red-soft); color: var(--red) }
 
 .notice-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
     background: var(--amber-soft);
     border: 1px solid var(--amber-border);
     color: var(--amber);
@@ -604,19 +620,6 @@ label { cursor: pointer }
     background: var(--red-soft);
     border-color: var(--red-border);
     color: var(--red);
-}
-.notice-bar.ok {
-    background: var(--accent-soft);
-    border-color: var(--accent-border);
-    color: var(--accent);
-}
-.notice-action {
-    padding: 4px 10px;
-    font-size: 12.5px;
-    border-color: currentColor;
-    background: rgba(255, 255, 255, 0.75);
-    color: inherit;
-    flex: none;
 }
 
 /* Shared Data Table */
@@ -651,12 +654,9 @@ label { cursor: pointer }
     box-shadow: 0 1px var(--line);
 }
 .config-table .col-account { min-width: 127px }
-.config-table .col-account label { display: inline-flex; gap: 6px }
 .config-table td { padding-block: 5px }
 .config-table td.col-task input, .config-table td.col-check input { vertical-align: middle }
-.config-table .account-name, .config-table .account-sub { display: inline; line-height: 1.45 }
-.config-table .account-sub { margin-left: 8px }
-.config-table .account-name { font-weight: 600 }
+.config-table .account-name { font-weight: 600; line-height: 1.45 }
 .config-table tr:focus-within { background: var(--surface-hover) }
 .config-table .col-check { width: 44px; text-align: center; padding-left: 14px; padding-right: 6px }
 .config-table .col-account { text-align: left }
@@ -688,13 +688,6 @@ label { cursor: pointer }
     overflow-wrap: anywhere;
     font-size: 12px;
     color: var(--muted);
-}
-.issue-inline {
-    display: block;
-    margin-top: 2px;
-    font-size: 11.5px;
-    color: var(--amber);
-    font-weight: 550;
 }
 
 .summary-chips {
@@ -841,6 +834,7 @@ label { cursor: pointer }
     font-weight: 600;
     color: var(--blue);
 }
+.launch-bar :is(#start,#stop) { margin-left: auto }
 .launch-hint {
     margin-left: auto;
     font-size: 12.5px;
@@ -927,8 +921,8 @@ label { cursor: pointer }
 .res-bar-fill.elixir { background: linear-gradient(90deg, #c235c2, #e05ce0) }
 .res-bar-fill.dark_elixir { background: linear-gradient(90deg, #3c2b47, #644b73) }
 
-[data-state=done], [data-state=running], [data-state=full], #saved.ok { color: var(--accent) }
-[data-state=failed], [data-state=unverified], [data-state=interrupted], #saved.error { color: var(--red) }
+[data-state=done], [data-state=running], [data-state=full] { color: var(--accent) }
+[data-state=failed], [data-state=unverified], [data-state=interrupted] { color: var(--red) }
 [data-state=limit], [data-state=partial], [data-state=skipped] { color: var(--amber) }
 
 /* Logs */
@@ -2055,16 +2049,20 @@ body:has(.config-details[open]) { overflow: hidden }
 }
 @media (max-width: 780px) {
     .device-header { position: static; margin: -16px -12px 12px; padding: 10px 12px 0 }
-    .device-identity { gap: 4px 8px }
+    .device-identity { gap: 6px }
     .device-nav { gap: 15px }
     .device-nav .nav-link { font-size: 13px; flex-shrink: 0 }
     .main-nav .nav-link { gap: 5px }
-    .device-identity strong { font-size: 15px }
+    #device-name { font-size: 15px; max-width: 27% }
+    #device-status { padding-inline: 6px }
+    #notice { padding-inline: 5px; gap: 4px }
     #device-options { padding-inline: 0 }
+    .device-actions { gap: 6px }
+    #reconnect { padding-inline: 6px }
     .launch-bar { gap: 6px; bottom: 0; padding: 8px }
-    .launch-params { max-width: 100%; flex-wrap: wrap }
     .launch-bar .launch-hint:empty { display: none }
-    .launch-bar :is(#start,#stop) { margin-left: auto }
+    .launch-hint { margin-left: 0; flex: 1 1 125px }
+    .launch-params { max-width: 100%; flex-wrap: wrap }
     .config-table .col-account { max-width: 200px }
     .topbar { padding: 0 12px; height: 54px; gap: 12px }
     .nav-link { padding: 0 10px; font-size: 13.5px }
@@ -2074,9 +2072,8 @@ body:has(.config-details[open]) { overflow: hidden }
     .sidebar-collapsed #sidebar-toggle svg { transform: rotate(-90deg) }
     .device-list { display: flex; overflow-x: auto; padding-bottom: 4px }
     .device-card { min-width: 190px; flex: none }
-    .sidebar-foot, .discovery-msg:empty { display: none }
+    .discovery-msg:empty { display: none }
     .main { padding: 16px 12px 28px }
-    .launch-hint { margin-left: 0; flex: 1 1 125px }
     .launch-params { width: 100% }
     .launch-params select { min-width: 0; flex: 1 1 100px }
     .launch-params .param { padding-inline: 6px; gap: 4px; font-size: 12px }
@@ -2101,9 +2098,7 @@ body:has(.config-details[open]) { overflow: hidden }
 @media (max-width: 680px) {
     .device-nav { gap: 12px }
     .device-nav .nav-live { display: none }
-    .device-identity code { order: 1 }
-    #device-meta { display: none }
-    .notice-bar { flex-wrap: wrap; gap: 6px; padding: 8px 10px; margin-bottom: 10px }
+    .notice-bar { padding: 8px 10px; margin-bottom: 10px }
     .config-table { min-width: 0 }
     .config-table :is(thead,tbody) { display: block }
     .config-table tr {
@@ -2126,12 +2121,9 @@ body:has(.config-details[open]) { overflow: hidden }
     .config-table td.col-actions { grid-column: 2 / -1; padding: 0 0 3px }
     .config-table .row-actions { justify-content: flex-start; gap: 12px }
     .config-table .row-edit-btn { padding: 2px 0; font-size: 12px }
-    .config-table .account-sub { display: block; margin: 0; font-size: 11px }
-    .config-table .col-account label { gap: 3px }
     #view-config .page-actions { gap: 5px }
     #view-config .page-actions button { padding: 6px; font-size: 12px }
     #view-config .page-actions svg { display: none }
-    #view-config .page-title { gap: 6px }
     .launch-bar { position: static }
     .topbar { height: auto; flex-wrap: wrap; gap: 4px; padding-top: 8px }
     .main-nav { order: 1; width: 100%; height: 40px; justify-content: space-between }

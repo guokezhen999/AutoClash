@@ -131,15 +131,5 @@ export function syncLaunchBar({device, locked, busyUi, hasAccounts, pending, cou
     byId('stop').hidden = !busy;
     byId('stop').disabled = action;
 
-    let hint = '';
-    if (!busy) {
-        if (!hasAccounts) hint = '请先检测账号';
-        else if (!count) hint = '未选择参与运行的账号';
-        else if (problem) hint = '有账号配置待完善';
-        else if (pending > 0) hint = '正在保存…';
-        else hint = `将运行 ${count} 个账号`;
-    }
-    const hintNode = byId('launch-hint');
-    hintNode.textContent = hint;
-    hintNode.classList.toggle('warn', Boolean(hasAccounts && (!count || problem)));
+    byId('start-label').textContent = count ? `启动任务 (${count})` : '启动任务';
 }

@@ -35,7 +35,6 @@
             <button type="button" class="seg-btn" data-mode="id" aria-pressed="true">Supercell ID</button>
             <button type="button" class="seg-btn" data-mode="village" aria-pressed="false" title="优先显示游戏内村庄名，未填写时显示 Supercell ID">村庄名</button>
         </div>
-        <span class="local"><i></i>仅本机访问</span>
     </header>
 
     <div class="layout" id="device-layout">
@@ -57,7 +56,6 @@
                 <p class="connect-feedback" id="connect-feedback" role="status" hidden></p>
                 <nav id="devices" class="device-list" aria-label="设备列表"></nav>
                 <p class="muted discovery-msg" id="discovery" role="status">正在检测设备…</p>
-                <p class="sidebar-foot">中文界面 · 横屏 16:9 · 游戏置于前台</p>
             </div>
         </aside>
 
@@ -77,8 +75,16 @@
                     <div class="device-identity">
                         <strong id="device-name"></strong>
                         <span id="device-status" class="badge"></span>
-                        <code id="device-serial"></code>
-                        <span id="device-meta"></span>
+                        <button type="button" id="notice" popovertarget="notice-details" hidden>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v1"/></svg>
+                            <span id="notice-text" role="status"></span>
+                        </button>
+                        <div id="notice-details" class="dialog" popover>
+                            <p id="notice-message"></p>
+                            <div class="inline-row">
+                                <button type="button" id="notice-action" popovertarget="notice-details" popovertargetaction="hide" hidden>设置账号 →</button>
+                            </div>
+                        </div>
                         <div class="device-actions">
                             <button type="button" id="reconnect" hidden>重新连接</button>
                             <button type="button" class="plain" id="device-options">设备设置</button>
@@ -93,22 +99,11 @@
                         <a class="nav-link" href="#/history" data-page="history">历史记录</a>
                     </nav>
                 </header>
-                <div id="notice" class="notice-bar" role="status" hidden>
-                    <span id="notice-text"></span>
-                    <button type="button" id="notice-action" class="notice-action" hidden></button>
-                </div>
 
                 <!-- 运行配置 -->
                 <section id="view-config" class="page" aria-labelledby="config-title">
                     <header class="page-head">
-                        <div class="page-title">
-                            <h1 id="config-title">账号任务</h1>
-                            <p class="page-sub">
-                                <span id="config-selected">已选 0 / 0</span>
-                                <span id="saved" role="status"></span>
-                                <span id="config-next" class="badge busy" hidden>修改将在下次启动时生效</span>
-                            </p>
-                        </div>
+                        <h1 id="config-title">账号任务</h1>
                         <div class="page-actions">
                             <button type="button" id="scan" title="扫描账号列表，再逐个切换账号并复制玩家标签到设备剪贴板">
                                 <svg viewBox="0 0 24 24"><circle cx="10" cy="9" r="4"/><path d="M3 20a7 7 0 0 1 12-4m3-3v8m-4-4h8"/></svg>
@@ -127,7 +122,7 @@
                                 <thead>
                                     <tr>
                                         <th class="col-check"><input type="checkbox" id="head-selected" aria-label="全部参与运行"></th>
-                                        <th class="col-account"><label for="head-selected">账号 <span class="select-all-text">全选</span></label></th>
+                                        <th class="col-account"><label for="head-selected">账号</label></th>
                                         <th class="col-task"><label class="head-toggle"><input type="checkbox" data-col="sell" aria-label="全部出售"><span>出售</span></label></th>
                                         <th class="col-task"><label class="head-toggle"><input type="checkbox" data-col="buy" aria-label="全部购买"><span>购买</span></label></th>
                                         <th class="col-task"><label class="head-toggle"><input type="checkbox" data-col="capital" aria-label="全部都城"><span>都城</span></label></th>
@@ -158,10 +153,9 @@
                             <i></i><span id="launch-busy-text">任务运行中</span>
                             <a href="#/run" class="text-link">查看当前运行 →</a>
                         </div>
-                        <span id="launch-hint" class="launch-hint"></span>
                         <button type="button" id="start" class="primary">
                             <svg viewBox="0 0 24 24"><path d="M6 4v16l14-8z"/></svg>
-                            <span>启动任务</span>
+                            <span id="start-label">启动任务</span>
                         </button>
                         <button type="button" id="stop" class="danger" hidden>
                             <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>

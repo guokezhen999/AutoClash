@@ -119,8 +119,6 @@ export function syncConfigControls(accounts, locked) {
     latestAccounts = accounts;
     if (latestContext) latestContext.locked = locked;
     const total = accounts.length;
-    const selected = accounts.filter(account => account.selected).length;
-    byId('config-selected').textContent = `已选 ${selected} / ${total} 个账号`;
 
     for (const key of COLUMN_KEYS) {
         const input = headInput(key);
@@ -159,11 +157,7 @@ export function renderConfigView(accounts, context) {
 
         const nameCell = row.insertCell();
         nameCell.className = 'col-account';
-        nameCell.append(
-            element('span', name, 'account-name'),
-            element('span', accountSubtitle(account), 'account-sub'),
-        );
-        if (problem) nameCell.append(element('span', `⚠ ${problem}`, 'issue-inline'));
+        nameCell.append(element('span', name, 'account-name'));
 
         for (const [key, title] of Object.entries(TASKS)) {
             const cell = row.insertCell();
