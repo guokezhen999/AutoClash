@@ -405,8 +405,7 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
         return frame
     deployed = set(order) - {n for n, _, _ in pending}
     any_deployed = bool(deployed)
-    selected_unit = pending[0][0]
-    device.tap(*pending[0][1].center, jitter=CARD_JITTER, rng=rng)
+    selected_unit = None
 
     area_tap = None
     for attempt in range(MAX_AREA_TAPS + 1):
@@ -424,6 +423,10 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
                 if record:
                     record({'state': 'MISSING_AREA', 'direction': direction, 'attempts': MAX_AREA_TAPS}, frame)
                 raise MissingDeploymentArea(f'点击地图 {MAX_AREA_TAPS} 次后仍未检测到部落战可部署区域')
+            if selected_unit is None:
+                selected_unit = pending[0][0]
+                device.tap(*pending[0][1].center, jitter=CARD_JITTER, rng=rng)
+                sleep_jitter(0.18, 0.05, rng=rng)
             area_tap = (rng.randint(562, 1038), rng.randint(262, 531))
             logger.info('点击部落战地图触发部署区域显示 %d/%d：%s', attempt + 1, MAX_AREA_TAPS, area_tap)
             device.tap(*area_tap)
@@ -460,58 +463,10 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
     if area_tap is not None:
         if stop_at_one and has_one_star(frame):
             return frame
-        before = list(pending)
-        pending, unmatched = _pending_units(frame)
-        if _has_progress(before, pending, unmatched):
+        if not any_deployed and destruction_percent(frame) is not None:
             any_deployed = True
 
     remaining_mask = mask.copy()
-    if pending:
-        probe_succeeded = False
-        for probe_index in range(1, MAX_REGION_PROBES + 1):
-            if not pending:
-                break
-            if probe_index > 1:
-                remaining_mask[region > 0] = 0
-                try:
-                    region = directional_deployment_region(remaining_mask, direction, rng=rng)
-                except MissingDeploymentArea:
-                    break
-            rows, columns = np.nonzero(region)
-            probe_name, probe_card, probe_count = pending[0]
-            before_pending = list(pending)
-            if probe_index > 1 or selected_unit != probe_name:
-                device.tap(*probe_card.center, jitter=CARD_JITTER, rng=rng)
-                sleep_jitter(0.36, 0.14, rng=rng)
-                selected_unit = probe_name
-            elif area_tap is None:
-                sleep_jitter(0.36, 0.14, rng=rng)
-            logger.info('探测部落战 %s 下兵区域 %d/%d：%s（候选像素 %d）',
-                        direction, probe_index, MAX_REGION_PROBES, probe_name, len(rows))
-            for tap_index in range(PROBE_TAPS):
-                choice = rng.randrange(len(rows))
-                device.tap(int(columns[choice]), int(rows[choice]))
-                if tap_index + 1 < PROBE_TAPS:
-                    sleep_jitter(0.22, 0.10, rng=rng)
-            sleep_jitter(0.45, 0.12, rng=rng)
-            frame = device.screenshot()
-            if record:
-                record({'state': 'AREA_PROBE', 'direction': direction, 'attempt': probe_index,
-                        'unit': probe_name}, frame)
-            _check_battle_interrupt(frame, deployed=any_deployed)
-            if detect_clan_war(frame)['state'] != 'BATTLE' or (stop_at_one and has_one_star(frame)):
-                return frame
-            pending, unmatched = _pending_units(frame)
-            if _has_progress(before_pending, pending, unmatched) or (
-                not probe_card.kind.single and probe_count == 1 and destruction_percent(frame) is not None
-            ):
-                probe_succeeded = True
-                any_deployed = True
-                break
-            logger.info('探测区域 %d/%d 未下出%s，尝试微调选区', probe_index, MAX_REGION_PROBES, probe_name)
-        if not probe_succeeded and not any_deployed:
-            raise MissingDeploymentArea(f'探测 {direction} 方向 {MAX_REGION_PROBES} 处区域后仍未成功下出任何兵种')
-
     rows, columns = np.nonzero(region)
     logger.info('选定部落战 %s 方向下兵区域（%d 像素），下兵顺序：%s',
                 direction, len(rows), ' -> '.join(order))
@@ -524,15 +479,17 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
             pending, unmatched = _pending_units(frame)
             if not _has_progress(previous_pending, pending, unmatched):
                 stagnant_rounds += 1
-                if not any_deployed:
-                    raise MissingDeploymentArea('整轮放置未下出任何兵种')
                 if stagnant_rounds >= 2:
+                    if not any_deployed:
+                        raise MissingDeploymentArea('多轮放置未下出任何兵种')
                     break
                 remaining_mask[region > 0] = 0
                 try:
                     region = directional_deployment_region(remaining_mask, direction, rng=rng)
                     rows, columns = np.nonzero(region)
                 except MissingDeploymentArea:
+                    if not any_deployed:
+                        raise MissingDeploymentArea('整轮放置未下出任何兵种')
                     break
             else:
                 any_deployed = True
@@ -550,6 +507,8 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
                 if stop_at_one and has_one_star(current):
                     logger.info('下兵过程中已获得 1 星，提前结束部署')
                     return current
+                if not any_deployed and destruction_percent(current) is not None:
+                    any_deployed = True
             if selected_unit != name:
                 device.tap(*card.center, jitter=CARD_JITTER, rng=rng)
                 sleep_jitter(0.36, 0.14, rng=rng)
@@ -564,6 +523,8 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
                         _check_battle_interrupt(current, deployed=any_deployed)
                         if detect_clan_war(current)['state'] != 'BATTLE' or (stop_at_one and has_one_star(current)):
                             return current
+                        if not any_deployed and destruction_percent(current) is not None:
+                            any_deployed = True
                         if card_faded(current, card):
                             break
         sleep_jitter(0.55, 0.15, rng=rng)
@@ -571,6 +532,8 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
         _check_battle_interrupt(frame, deployed=any_deployed)
         if detect_clan_war(frame)['state'] != 'BATTLE' or (stop_at_one and has_one_star(frame)):
             return frame
+        if not any_deployed and destruction_percent(frame) is not None:
+            any_deployed = True
         if record:
             record({'state': 'AFTER_ROUND', 'round': round_index, 'direction': direction}, frame)
 

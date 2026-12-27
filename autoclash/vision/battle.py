@@ -198,11 +198,12 @@ def card_count(frame, card):
     crop = frame[max(0, row - 58):max(0, row - 28), max(0, center - 9):center + 47]
     if not crop.size:
         return 1
-    text = read_text(crop, mode='auto', lang='eng')
-    if text:
-        digits = text.lstrip('xX×*')
-        if digits.isdecimal() and int(digits) > 0:
-            return int(digits)
+    for mode in ('raw', 'white'):
+        text = read_text(crop, mode=mode, lang='eng')
+        if text:
+            digits = text.lstrip('xX×*')
+            if digits.isdecimal() and int(digits) > 0:
+                return int(digits)
     mask = cv2.inRange(crop, (200, 200, 200), (255, 255, 255))
     _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
     components = sorted(

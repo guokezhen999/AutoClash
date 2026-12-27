@@ -551,11 +551,8 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
     if not pending:
         return False
     deployed = set(order) - {name for name, _, _ in pending}
-    pre_deployed = bool(deployed)
-    any_deployed = pre_deployed
-    initial_pending = list(pending)
-    selected_unit = pending[0][0]
-    device.tap(*pending[0][1].center, jitter=CARD_JITTER, rng=rng)
+    any_deployed = bool(deployed)
+    selected_unit = None
     area_tap = None
     for attempt in range(MAX_AREA_TAPS + 1):
         try:
@@ -575,6 +572,10 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
                 if record:
                     record('BATTLE', dict(state='MISSING_AREA', attempts=MAX_AREA_TAPS), frame)
                 raise MissingDeploymentArea(f'点击地图 {MAX_AREA_TAPS} 次后仍未检测到可部署区域')
+            if selected_unit is None:
+                selected_unit = pending[0][0]
+                device.tap(*pending[0][1].center, jitter=CARD_JITTER, rng=rng)
+                sleep_jitter(0.18, 0.05, rng=rng)
             area_tap = (rng.randint(562, 1038), rng.randint(262, 531))
             logger.info('点击地图触发部署区域显示 %d/%d：%s', attempt + 1, MAX_AREA_TAPS, area_tap)
             device.tap(*area_tap)
@@ -619,75 +620,12 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
         )
         if not in_battle_now:
             return False
-        pending, unmatched = _pending_units(frame)
-        if _has_progress(initial_pending, pending, unmatched):
+        if not any_deployed and inspect_opponent(frame)['state'] == 'IN_BATTLE':
             any_deployed = True
+        if record:
+            record('BATTLE', dict(state='AFTER_AREA_TAP', point=area_tap), area_frame)
 
     remaining_mask = mask.copy()
-    if pending:
-        probe_succeeded = False
-        for probe_index in range(1, MAX_REGION_PROBES + 1):
-            if not pending:
-                break
-            if probe_index > 1:
-                remaining_mask[region > 0] = 0
-                try:
-                    region = deployment_region(remaining_mask, rng=rng)
-                except MissingDeploymentArea:
-                    break
-            rows, columns = np.nonzero(region)
-            probe_name, probe_card, probe_count = pending[0]
-            before_state = inspect_opponent(frame)['state']
-            before_pending = list(pending)
-            if probe_index > 1 or selected_unit != probe_name:
-                device.tap(*probe_card.center, jitter=CARD_JITTER, rng=rng)
-                sleep_jitter(0.36, 0.14, rng=rng)
-                selected_unit = probe_name
-            elif area_tap is None:
-                sleep_jitter(0.36, 0.14, rng=rng)
-            logger.info('探测下兵区域 %d/%d：%s（候选像素 %d）',
-                        probe_index, MAX_REGION_PROBES, probe_name, len(rows))
-            for tap_index in range(PROBE_TAPS):
-                choice = rng.randrange(len(rows))
-                point = (int(columns[choice]), int(rows[choice]))
-                device.tap(*point)
-                if tap_index + 1 < PROBE_TAPS:
-                    sleep_jitter(0.22, 0.10, rng=rng)
-            sleep_jitter(0.45, 0.12, rng=rng)
-            frame = device.screenshot()
-            if record:
-                record('BATTLE', dict(state='AREA_PROBE', attempt=probe_index, unit=probe_name), frame)
-            in_battle_now, frame = _assert_still_in_battle(
-                device, frame, record, deployed=any_deployed, allow_preview=True,
-                event_rewards=event_rewards, rng=rng,
-            )
-            if not in_battle_now:
-                return False
-            after_state = inspect_opponent(frame)['state']
-            pending, unmatched = _pending_units(frame)
-            progressed = _has_progress(before_pending, pending, unmatched) or (
-                not probe_card.kind.single
-                and probe_count == 1
-                and before_state == 'OPPONENT_PREVIEW'
-                and after_state == 'IN_BATTLE'
-            )
-            if progressed:
-                probe_succeeded = True
-                any_deployed = True
-                if record and area_tap is not None:
-                    record('BATTLE', dict(state='AFTER_AREA_TAP', point=area_tap), area_frame)
-                break
-            logger.info('探测区域 %d/%d 未下出%s，尝试更换区域',
-                        probe_index, MAX_REGION_PROBES, probe_name)
-        if not probe_succeeded:
-            if record:
-                record('BATTLE', dict(state='INVALID_AREA', attempts=MAX_REGION_PROBES), frame)
-            if pre_deployed:
-                logger.info('探测区域未下出剩余单位，继续后续流程')
-                return _finish_deployment(device, frame, cards, templates, rng, record, area_frame, mask,
-                                          event_rewards=event_rewards, allowed_units=allowed)
-            raise MissingDeploymentArea(f'探测 {MAX_REGION_PROBES} 处区域后仍未成功下出任何兵种')
-
     rows, columns = np.nonzero(region)
     logger.info('选定随机下兵区域，共 %d 个可选像素，下兵顺序：%s', len(rows), ' -> '.join(order))
 
@@ -701,9 +639,9 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
                 _check_home(frame, deployed=any_deployed)
                 _check_disconnect(frame, deployed=any_deployed)
                 stagnant_rounds += 1
-                if not any_deployed:
-                    raise MissingDeploymentArea('整轮放置未下出任何兵种，判定可部署区域无效')
                 if stagnant_rounds >= 2:
+                    if not any_deployed:
+                        raise MissingDeploymentArea('多轮放置未下出任何兵种，判定可部署区域无效')
                     logger.info('连续 %d 轮未下出新单位，停止继续放置', stagnant_rounds)
                     break
                 remaining_mask[region > 0] = 0
@@ -712,6 +650,8 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
                     rows, columns = np.nonzero(region)
                     logger.info('上一轮无进展，切换新下兵区域（候选像素 %d）', len(rows))
                 except MissingDeploymentArea:
+                    if not any_deployed:
+                        raise MissingDeploymentArea('整轮放置未下出任何兵种，判定可部署区域无效')
                     logger.info('上一轮无进展且无可用备选区域，停止继续放置')
                     break
             else:
@@ -732,6 +672,8 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
                 )
                 if not in_battle_now:
                     return False
+                if not any_deployed and inspect_opponent(current)['state'] == 'IN_BATTLE':
+                    any_deployed = True
             if selected_unit != name:
                 device.tap(*card.center, jitter=CARD_JITTER, rng=rng)
                 sleep_jitter(0.36, 0.14, rng=rng)
@@ -752,6 +694,8 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
                         )
                         if not in_battle_now:
                             return False
+                        if not any_deployed and inspect_opponent(current)['state'] == 'IN_BATTLE':
+                            any_deployed = True
                         if card_faded(current, card):
                             logger.info('%s已耗尽，停止继续放置', name)
                             break
@@ -763,6 +707,8 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
         )
         if not in_battle_now:
             return False
+        if not any_deployed and inspect_opponent(frame)['state'] == 'IN_BATTLE':
+            any_deployed = True
         if record:
             record('BATTLE', dict(state='AFTER_ROUND', round=round_index,
                                   units=[name for name, _, _ in pending]), frame)
