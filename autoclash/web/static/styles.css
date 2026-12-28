@@ -198,6 +198,7 @@ i {
 
 /* Device context stays visible when switching between local tools. */
 .device-header {
+    container-type: inline-size;
     background: var(--surface);
     margin: -16px calc(-1 * clamp(14px, 2vw, 28px)) 14px;
     padding: 12px clamp(14px, 2vw, 28px) 0;
@@ -248,14 +249,31 @@ i {
 }
 #notice-message { white-space: pre-line; overflow-wrap: anywhere }
 #notice-details button { margin-top: 12px }
+.device-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 16px;
+    flex-wrap: wrap;
+}
 .device-nav {
     display: flex;
     align-items: stretch;
     overflow-x: auto;
     gap: 22px;
-    min-height: 41px;
+    min-height: 46px;
 }
 .device-nav .nav-link { padding: 0 2px; font-size: 13px; gap: 5px }
+#config-actions button { padding-block: 5px }
+#special-mode .seg-btn { font-size: 13px; padding-inline: 13px }
+@container (max-width: 725px) {
+    #config-actions { width: 100%; padding: 4px 0 10px }
+    #config-actions button { flex: 1; padding-inline: 6px }
+}
+@container (max-width: 605px) {
+    #special-mode { width: 100%; margin: 4px 0 10px }
+    #special-mode .seg-btn { flex: 1; padding-inline: 4px }
+}
 
 /* Typography */
 h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.35px }
@@ -572,7 +590,6 @@ label { cursor: pointer }
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
 }
-#view-config h1, #view-run h1, #view-special h1, #view-history h1 { font-size: 16px }
 
 .badge {
     padding: 2px 10px;
@@ -627,8 +644,8 @@ label { cursor: pointer }
 .data-table tbody tr:hover { background: #f8fbfd }
 
 /* Config Table */
-.config-table { min-width: 590px }
-#config-table { max-height: max(260px, calc(100dvh - 305px)) }
+.config-table { min-width: 520px }
+#config-table { max-height: max(260px, calc(100dvh - 266px)) }
 .stats-toolbar + .table-wrap { max-height: max(260px, calc(100dvh - 225px)) }
 #config-table thead, .stats-table thead, .shop thead {
     position: sticky;
@@ -699,11 +716,6 @@ label { cursor: pointer }
     background: var(--accent-soft);
     border-color: var(--accent-border);
 }
-.special-mode-select {
-    padding: 4px 10px;
-    font-size: 13.5px;
-    font-weight: 550;
-}
 #special-content {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -726,17 +738,34 @@ label { cursor: pointer }
 .special-accounts label:has(:checked) { border-color: var(--accent-border); background: var(--accent-soft) }
 .special-accounts label:has(:focus-visible) { outline: 2px solid var(--accent) }
 .special-accounts .account-name { min-width: 0 }
-.special-toolbar-right {
+.special-order-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.special-order-list li {
     display: flex;
     align-items: center;
-    gap: 14px;
-    flex-wrap: wrap;
+    position: relative;
+    gap: 7px;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    user-select: none;
+    -webkit-user-select: none;
 }
-.special-order-toggle { height: auto }
-.special-accounts label.is-ordered { gap: 7px; user-select: none; -webkit-user-select: none }
-.special-accounts label[data-position] { cursor: grab; touch-action: none }
-.special-accounts label[data-position]:hover { border-color: var(--accent) }
-.special-accounts label:not([data-position]) .ha-grip { display: none }
+.special-order-list li[data-position] { cursor: grab; touch-action: none }
+.special-order-list li[data-position]:hover { border-color: var(--accent) }
+.special-order-list .account-name, .special-account-ghost .account-name {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 .special-order-badge {
     display: inline-grid;
     place-items: center;
@@ -751,8 +780,8 @@ label { cursor: pointer }
     font-variant-numeric: tabular-nums;
     flex: none;
 }
-.special-accounts label.is-dragging { opacity: 0.27 }
-.special-accounts label[data-drop]::before {
+.special-order-list li.is-dragging { opacity: 0.27 }
+.special-order-list li[data-drop]::before {
     content: '';
     position: absolute;
     inset-block: 3px;
@@ -760,8 +789,8 @@ label { cursor: pointer }
     border-radius: 3px;
     background: var(--accent);
 }
-.special-accounts label[data-drop=before]::before { left: -5px }
-.special-accounts label[data-drop=after]::before { right: -5px }
+.special-order-list li[data-drop=before]::before { left: -5px }
+.special-order-list li[data-drop=after]::before { right: -5px }
 .special-account-ghost {
     position: fixed;
     z-index: 120;
@@ -777,22 +806,7 @@ label { cursor: pointer }
 }
 
 /* Special Mode Settings Card */
-.special-settings-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 10px 14px;
-    border-bottom: 1px solid var(--line);
-    background: var(--surface-subtle);
-}
-.special-settings-head h2 {
-    font-size: 14px;
-    font-weight: 650;
-    color: var(--ink);
-}
-.special-settings-body {
+.special-settings {
     padding: 12px 14px;
     display: grid;
     gap: 10px;
@@ -892,6 +906,7 @@ label { cursor: pointer }
 
 /* Sticky Launch Bar */
 .launch-bar {
+    container-type: inline-size;
     position: sticky;
     bottom: 8px;
     z-index: 10;
@@ -967,6 +982,15 @@ label { cursor: pointer }
     color: var(--blue);
 }
 .launch-bar > button { margin-left: auto }
+@container (max-width: 810px) {
+    #launch-busy-text { display: none }
+}
+@container (max-width: 610px) {
+    #launch-bar.is-busy .launch-params { width: 100% }
+}
+@container (max-width: 400px) {
+    .launch-busy-label { display: none }
+}
 .launch-hint:empty { display: none }
 .launch-hint { color: var(--amber); font-size: 12.5px; font-weight: 550 }
 
@@ -976,6 +1000,18 @@ label { cursor: pointer }
     display: flex;
     flex-direction: column;
     gap: 10px;
+}
+.run-overview {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+}
+.run-overview > button { margin-left: auto }
+#run-totals:empty { display: none }
+@media (max-width: 680px) {
+    #run-totals { order: 1; width: 100% }
+    .run-overview > button { padding: 5px 8px; font-size: 12px }
 }
 .progress-track {
     height: 7px;
@@ -1106,13 +1142,10 @@ time {
 }
 
 /* History Page */
-#view-history .page-head { flex-wrap: nowrap; gap: 8px }
-#view-history .page-head .heading { gap: 14px }
-#history-title { flex: none }
 .history-layout {
     display: grid;
     grid-template-columns: 236px minmax(0, 1fr);
-    height: clamp(400px, calc(100dvh - 218px), 960px);
+    height: clamp(400px, calc(100dvh - 180px), 960px);
 }
 .records-list-panel {
     display: flex;
@@ -1207,7 +1240,15 @@ time {
 #rec-overview-pane, #rec-images-pane, #rec-log-pane { overflow: auto; min-height: 0 }
 #rec-log-pane { flex: 1 }
 #rec-log-text { height: 100% }
-.history-menu { position: relative; flex: none }
+.history-menu { position: relative; flex: none; margin-left: auto }
+.device-toolbar:has(.history-menu:not([hidden])) { flex-wrap: nowrap }
+#records-summary-mobile { display: none }
+@container (max-width: 525px) {
+    #records-summary { display: none }
+    #records-summary-mobile:not(:empty) { display: block; padding: 6px 12px; white-space: nowrap }
+    .device-toolbar { column-gap: 4px }
+    .device-nav { gap: 12px }
+}
 .history-menu summary {
     display: flex;
     align-items: center;
@@ -2221,12 +2262,15 @@ body:has(.config-details[open]) { overflow: hidden }
     .config-table td.col-actions { grid-column: 2 / -1; padding: 0 0 3px }
     .config-table .row-actions { justify-content: flex-start; gap: 12px }
     .config-table .row-edit-btn { padding: 2px 0; font-size: 12px }
-    #view-config .page-actions { gap: 5px }
-    #view-config .page-actions button { padding: 6px; font-size: 12px }
-    #view-config .page-actions svg { display: none }
+    #config-actions { gap: 5px }
+    #config-actions button { padding: 6px 3px; font-size: 12px }
+    #config-actions svg { display: none }
     .launch-bar { position: static }
     .topbar { height: auto; flex-wrap: wrap; gap: 4px; padding-top: 8px }
     .main-nav { order: 1; width: 100%; height: 40px; justify-content: space-between }
+}
+@media (max-width: 355px) {
+    .device-nav { gap: 8px }
 }
 @media (max-width: 580px) {
     .drawer-body { padding: 0 14px 12px }
@@ -2242,7 +2286,6 @@ body:has(.config-details[open]) { overflow: hidden }
     .tabs { gap: 14px }
     #rec-image-actions button, #rec-log-actions button { padding: 5px; font-size: 12px }
     .capture-grid { padding: 12px }
-    #view-history .page-head .heading { gap: 10px }
     .config-details .dialog-body { padding: 14px; gap: 14px }
     .details-tasks li { flex-direction: column; gap: 1px; padding: 6px 0 }
     .details-values > div { padding: 0 10px }

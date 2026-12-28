@@ -242,8 +242,13 @@ function renderActiveView(force = false) {
     byId('view-special').hidden = activePage !== 'special';
     byId('view-run').hidden = activePage !== 'run';
     byId('view-history').hidden = activePage !== 'history';
+    byId('config-actions').hidden = activePage !== 'config';
+    byId('special-mode').hidden = activePage !== 'special';
+    byId('history-actions').hidden = activePage !== 'history';
+    if (activePage !== 'history') byId('history-actions').open = false;
 
-    const specialLocked = locked || !accounts.length || current.pending > 0;
+    const specialEditLocked = editLocked || Boolean(current.device.busy) || current.pending > 0;
+    const specialLaunchLocked = locked || !accounts.length || current.pending > 0;
     const specialMode = resolveSpecialMode(route.specialMode || lastSpecialMode).id;
     const drawerKind = activePage === 'config' ? route.drawer : null;
     if (!drawerKind || !accounts.length) hideDrawer();
@@ -255,7 +260,8 @@ function renderActiveView(force = false) {
         drawerKind || '',
         route.accountId ?? '',
         editLocked,
-        activePage === 'special' && specialLocked,
+        activePage === 'special' && specialEditLocked,
+        activePage === 'special' && specialLaunchLocked,
         activePage === 'special' && Boolean(current.device.busy),
         activePage === 'special' && current.action,
         accounts.length,
@@ -318,7 +324,8 @@ function renderActiveView(force = false) {
             accounts,
             device: current.device,
             mode: specialMode,
-            locked: specialLocked,
+            locked: specialEditLocked,
+            launchLocked: specialLaunchLocked,
             busy: Boolean(current.device.busy),
             busyUi,
             action: Boolean(current.action),
@@ -470,6 +477,7 @@ function observe(view) {
 
 async function select(device, info = '') {
     if (current?.pending) await current.writes;
+    const previous = current?.device.serial === device.serial ? current : null;
     byId('clan-games-dialog').close();
     byId('home-army-dialog').close();
     closeDeviceDialog();
@@ -496,6 +504,9 @@ async function select(device, info = '') {
     try {
         view.data = await api(`${view.path}/accounts`);
         if (current !== view) return;
+        if (previous?.specialIds && previous.data.scan_id === view.data.scan_id) {
+            view.specialIds = previous.specialIds;
+        }
         setMagicItemCatalog(view.data.magic_items);
         setClanGamesCatalog(view.data.clan_games_tasks);
         setArmyCatalog(view.data.army_units);
@@ -599,7 +610,7 @@ async function connect(raw, fromForm = false) {
 async function act(kind, payload) {
     const view = current;
     if (!view || view.action) return;
-    if (kind !== 'stop' && (view.device.busy || view.pending)) return;
+    if (kind !== 'stop' && (!isOnline(view.device) || view.device.busy || view.pending)) return;
     view.action = true;
     view.error = '';
     view.info = '';

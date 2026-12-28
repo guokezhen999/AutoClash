@@ -81,8 +81,6 @@ export function renderRunView(actionPending = false) {
     const historyLink = byId('run-history-link');
 
     if (!run) {
-        byId('run-title').textContent = '当前运行';
-        badge.hidden = true;
         stopBtn.hidden = true;
         historyLink.hidden = true;
         empty.hidden = false;
@@ -96,9 +94,6 @@ export function renderRunView(actionPending = false) {
 
     empty.hidden = true;
     body.hidden = false;
-    byId('run-title').textContent = isRunning ? '当前运行' : '上次运行';
-
-    badge.hidden = false;
     badge.textContent = RUN_STATES[run.status] || run.status;
     badge.className = `badge ${stateTone(run.status)}`.trim();
 
@@ -115,8 +110,8 @@ export function renderRunView(actionPending = false) {
     fill.classList.toggle('is-indeterminate', run.kind === 'scan' && isRunning);
 
     byId('run-progress-text').textContent = run.kind === 'scan'
-        ? (isRunning ? '正在检测账号…' : `检测账号 · ${RUN_STATES[run.status] || run.status}`)
-        : `${totals.finished} / ${totals.total} 账号 · ${RUN_STATES[run.status] || run.status}`;
+        ? '检测账号'
+        : `${totals.finished} / ${totals.total} 个账号`;
 
     renderTotalsChips(byId('run-totals'), totals, run);
 

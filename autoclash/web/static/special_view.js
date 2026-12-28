@@ -119,7 +119,9 @@ function buildEmptyPanel() {
     const panel = element('section', null, 'panel placeholder');
     const link = element('a', '运行配置', 'text-link');
     link.href = '#/config';
-    panel.append('请先在', link, '中检测或添加账号。');
+    const message = element('p');
+    message.append('请先在', link, '中检测或添加账号。');
+    panel.append(message);
     return panel;
 }
 
@@ -172,13 +174,11 @@ function buildAccountsPanel({ariaLabel, accounts, isChecked, locked, onToggle, o
     return {panel, syncCount};
 }
 
-function buildSettingsPanel(title, ...headControls) {
+function buildSettingsPanel(title, ...rows) {
     const panel = element('section', null, 'panel special-settings');
-    const head = element('div', null, 'special-settings-head');
-    head.append(element('h2', title), ...headControls);
-    const body = element('div', null, 'special-settings-body');
-    panel.append(head, body);
-    return {panel, body};
+    panel.setAttribute('aria-label', title);
+    panel.append(...rows);
+    return panel;
 }
 
 function buildSegmented(options, value, {ariaLabel, disabled, onChange}) {
@@ -211,7 +211,8 @@ function buildUnitInput(input, unit, sizeClass = '') {
     return box;
 }
 
-function buildLaunchBar({device, busy, busyUi, action, live, locked, startLabel, onScreenshotMode, onStart, onStop}) {
+function buildLaunchBar(ctx, {startLabel, onStart}) {
+    const {device, busy, busyUi, action, live, launchLocked, onScreenshotMode, onStop} = ctx;
     const bar = element('div', null, `launch-bar${busy ? ' is-busy' : ''}`);
     const paramsWrap = element('div', null, 'launch-params');
     const screenshotSelect = createScreenshotSelect({
@@ -242,7 +243,7 @@ function buildLaunchBar({device, busy, busyUi, action, live, locked, startLabel,
     const startBtn = element('button', null, 'primary');
     startBtn.type = 'button';
     startBtn.hidden = busy;
-    startBtn.disabled = locked || isTogglingScreenshots();
+    startBtn.disabled = true;
     startBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 4v16l14-8z"/></svg><span></span>';
     startBtn.querySelector('span').textContent = startLabel;
     startBtn.onclick = onStart;
@@ -255,11 +256,14 @@ function buildLaunchBar({device, busy, busyUi, action, live, locked, startLabel,
     stopBtn.onclick = onStop;
 
     bar.append(startBtn, stopBtn);
-    return {bar, hint, startBtn};
+    function syncStart(valid) {
+        startBtn.disabled = launchLocked || isTogglingScreenshots() || !valid;
+    }
+    return {bar, hint, syncStart};
 }
 
 function renderCwlMedals(content, ctx) {
-    const {accounts, device, cwlIds, locked, busy, busyUi, action, live, onScreenshotMode, onLaunch, onStop} = ctx;
+    const {accounts, cwlIds, locked, onLaunch} = ctx;
 
     if (!accounts.length) {
         content.replaceChildren(buildEmptyPanel());
@@ -283,25 +287,17 @@ function renderCwlMedals(content, ctx) {
         },
     });
 
-    const launch = buildLaunchBar({
-        device,
-        busy,
-        busyUi,
-        action,
-        live,
-        locked,
+    const launch = buildLaunchBar(ctx, {
         startLabel: '查看联赛奖章',
-        onScreenshotMode,
         onStart: () => onLaunch('cwl-medals', {
             account_ids: accounts.filter(a => cwlIds.has(a.id)).map(a => a.id),
         }),
-        onStop,
     });
 
     function sync() {
         const count = accounts.filter(account => cwlIds.has(account.id)).length;
         syncCount(count);
-        launch.startBtn.disabled = locked || isTogglingScreenshots() || !count;
+        launch.syncStart(count > 0);
     }
 
     content.replaceChildren(panel, launch.bar);
@@ -309,7 +305,7 @@ function renderCwlMedals(content, ctx) {
 }
 
 function renderDonate(content, ctx) {
-    const {accounts, device, locked, busy, busyUi, action, live, onScreenshotMode, onLaunch, onStop} = ctx;
+    const {accounts, device, locked, busy, onLaunch} = ctx;
 
     if (!accounts.length) {
         content.replaceChildren(buildEmptyPanel());
@@ -379,25 +375,16 @@ function renderDonate(content, ctx) {
         element('span', '进攻', 'special-field-label'),
     );
 
-    const settings = buildSettingsPanel('捐兵设置');
     const row = element('div', null, 'special-inline-row');
     row.append(durationField, thresholdField);
-    settings.body.append(row);
+    const settings = buildSettingsPanel('捐兵设置', row);
 
-    const launch = buildLaunchBar({
-        device,
-        busy,
-        busyUi,
-        action,
-        live,
-        locked,
+    const launch = buildLaunchBar(ctx, {
         startLabel: '启动捐兵模式',
-        onScreenshotMode,
         onStart: () => {
             const payload = buildPayload();
             if (payload) onLaunch('donate', payload);
         },
-        onStop,
     });
 
     function buildPayload() {
@@ -424,11 +411,11 @@ function renderDonate(content, ctx) {
         const threshold = parseThreshold(cfg.resourceThreshold);
 
         const error = !duration ? '单号时长需为正整数' : threshold.error;
-        launch.startBtn.disabled = locked || isTogglingScreenshots() || !count || Boolean(error);
+        launch.syncStart(count > 0 && !error);
         launch.hint.textContent = busy || !count ? '' : error || '';
     }
 
-    content.replaceChildren(panel, settings.panel, launch.bar);
+    content.replaceChildren(panel, settings, launch.bar);
     sync();
 }
 
@@ -438,7 +425,6 @@ function initAccountDrag(grid, onMove) {
     dragCleanup = controller;
     const {signal} = controller;
     let drag = null;
-    let suppressClick = false;
 
     function reset() {
         if (!drag) return;
@@ -450,8 +436,8 @@ function initAccountDrag(grid, onMove) {
     }
 
     grid.addEventListener('pointerdown', event => {
-        const card = event.target.closest('label[data-position]');
-        if (!card || event.button !== 0 || !event.isPrimary || event.target.matches('input')) return;
+        const card = event.target.closest('li[data-position]');
+        if (!card || event.button !== 0 || !event.isPrimary) return;
         drag = {card, id: event.pointerId, x: event.clientX, y: event.clientY};
     }, {signal});
 
@@ -476,7 +462,7 @@ function initAccountDrag(grid, onMove) {
         }
         drag.ghost.style.transform = `translate(${dx}px, ${dy}px) rotate(-1.5deg)`;
         drag.target?.removeAttribute('data-drop');
-        const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('label[data-position]');
+        const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('li[data-position]');
         drag.target = target && target !== card && grid.contains(target) ? target : null;
         if (drag.target) {
             drag.target.dataset.drop = Number(target.dataset.position) < Number(card.dataset.position) ? 'before' : 'after';
@@ -488,14 +474,8 @@ function initAccountDrag(grid, onMove) {
         const {card, target, ghost} = drag;
         reset();
         if (!ghost) return;
-        suppressClick = true;
-        setTimeout(() => { suppressClick = false; }, 0);
         if (target) onMove(Number(card.dataset.position), Number(target.dataset.position));
     }, {signal});
-
-    grid.addEventListener('click', event => {
-        if (suppressClick) event.preventDefault();
-    }, {capture: true, signal});
 
     window.addEventListener('pointercancel', reset, {signal});
     window.addEventListener('blur', reset, {signal});
@@ -503,7 +483,7 @@ function initAccountDrag(grid, onMove) {
 }
 
 function renderClanWar(content, ctx) {
-    const {accounts, device, locked, busy, busyUi, action, live, onScreenshotMode, onSaveBatch, onLaunch, onStop} = ctx;
+    const {accounts, device, locked, busy, onSaveBatch, onLaunch} = ctx;
 
     if (!accounts.length) {
         content.replaceChildren(buildEmptyPanel());
@@ -533,120 +513,89 @@ function renderClanWar(content, ctx) {
 
     function selectedAccounts() {
         if (!cfg.customOrder) return accounts.filter(account => cfg.selected[account.name]);
-        syncOrder();
         return cfg.order.map(name => byName.get(name)).filter(Boolean);
     }
 
-    const panel = element('section', null, 'panel');
-    panel.setAttribute('aria-label', '部落战账号');
+    const {panel, syncCount} = buildAccountsPanel({
+        ariaLabel: '部落战账号',
+        accounts,
+        isChecked: account => Boolean(cfg.selected[account.name]),
+        locked,
+        onToggle: (account, checked) => {
+            cfg.selected[account.name] = checked;
+            updateOrder();
+        },
+        onToggleAll: checked => {
+            for (const account of accounts) cfg.selected[account.name] = checked;
+            updateOrder();
+        },
+    });
 
-    const toolbar = element('div', null, 'stats-toolbar');
-    const allLabel = element('label');
-    const allCheck = element('input');
-    allCheck.type = 'checkbox';
-    allLabel.append(allCheck, '全选账号');
-
-    const orderToggle = element('label', null, 'special-inline-field special-toggle-field special-order-toggle');
+    const orderToggle = element('label', null, 'special-inline-field special-toggle-field');
     const orderInput = checkbox('执行顺序', cfg.customOrder, checked => {
         cfg.customOrder = checked;
-        syncOrder();
-        persist();
-        renderAccountCards();
-        sync();
+        updateOrder();
     });
     orderInput.disabled = locked;
     const orderSwitch = element('span', null, 'ha-switch');
     orderSwitch.append(orderInput);
     orderToggle.append(element('span', '执行顺序', 'special-field-label'), orderSwitch);
 
-    const countLabel = element('span', '', 'muted');
-    const toolbarRight = element('div', null, 'special-toolbar-right');
-    toolbarRight.append(orderToggle, countLabel);
-    toolbar.append(allLabel, toolbarRight);
+    const orderHint = element('span', '', 'muted');
+    const orderRow = element('div', null, 'special-inline-row');
+    orderRow.append(orderToggle, orderHint);
+    const grid = element('ol', null, 'special-order-list');
+    const orderPanel = buildSettingsPanel('执行顺序', orderRow, grid);
 
-    const grid = element('div', null, 'special-accounts');
-    panel.append(toolbar, grid);
+    function updateOrder() {
+        syncOrder();
+        persist();
+        renderOrder();
+        sync();
+    }
 
     function moveOrderedAccount(from, to) {
         if (locked || !cfg.customOrder || from === to || to < 0 || to >= cfg.order.length) return;
         const [name] = cfg.order.splice(from, 1);
         cfg.order.splice(to, 0, name);
-        persist();
-        renderAccountCards();
-        sync();
-        grid.children[to]?.querySelector('input')?.focus({preventScroll: true});
+        updateOrder();
+        grid.children[to]?.focus({preventScroll: true});
     }
 
-    function renderAccountCards() {
-        syncOrder();
-        const ordered = cfg.customOrder
-            ? [
-                ...cfg.order.map(name => byName.get(name)).filter(Boolean),
-                ...accounts.filter(account => !cfg.selected[account.name]),
-            ]
-            : accounts;
-        const canDrag = cfg.customOrder && !locked && cfg.order.length > 1;
-        const cards = ordered.map((account, index) => {
-            const checked = Boolean(cfg.selected[account.name]);
-            const item = element('label');
-            const name = accountName(account);
-            const check = checkbox(name, checked, nextChecked => {
-                cfg.selected[account.name] = nextChecked;
-                syncOrder();
-                persist();
-                if (cfg.customOrder) renderAccountCards();
-                sync();
-            });
-            check.disabled = locked;
+    function renderOrder() {
+        grid.hidden = !cfg.customOrder || !cfg.order.length;
+        orderHint.textContent = !cfg.customOrder ? '使用默认顺序'
+            : !cfg.order.length ? '请先在上方选择账号'
+            : locked ? '当前不可调整'
+            : cfg.order.length === 1 ? '选中多个账号后可调整顺序'
+            : '拖动账号或使用方向键调整顺序';
+        grid.replaceChildren();
+        if (grid.hidden) return;
 
-            if (cfg.customOrder && checked) {
-                item.classList.add('is-ordered');
-                if (canDrag) {
-                    item.dataset.position = String(index);
-                    item.title = '拖动调整执行顺序，或聚焦后用方向键移动';
-                    check.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown');
-                    check.onkeydown = event => {
-                        const delta = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1}[event.key];
-                        if (!delta) return;
-                        event.preventDefault();
-                        moveOrderedAccount(index, index + delta);
-                    };
-                }
-                item.append(
-                    element('span', null, 'ha-grip'),
-                    element('span', String(index + 1), 'special-order-badge'),
-                    check,
-                    element('span', name, 'account-name'),
-                );
-            } else {
-                item.append(check, element('span', name, 'account-name'));
+        const canDrag = !locked && cfg.order.length > 1;
+        cfg.order.forEach((name, index) => {
+            const item = element('li');
+            if (canDrag) {
+                item.tabIndex = 0;
+                item.dataset.position = String(index);
+                item.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown');
+                item.onkeydown = event => {
+                    const delta = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1}[event.key];
+                    if (!delta) return;
+                    event.preventDefault();
+                    moveOrderedAccount(index, index + delta);
+                };
+                item.append(element('span', null, 'ha-grip'));
             }
-            return item;
+            const label = element('span', accountName(byName.get(name)), 'account-name');
+            label.title = label.textContent;
+            item.append(element('span', String(index + 1), 'special-order-badge'), label);
+            grid.append(item);
         });
-        grid.replaceChildren(...cards);
     }
 
     initAccountDrag(grid, moveOrderedAccount);
-
-    allCheck.onchange = () => {
-        const checked = allCheck.checked;
-        accounts.forEach(account => {
-            cfg.selected[account.name] = checked;
-        });
-        syncOrder();
-        persist();
-        renderAccountCards();
-        sync();
-    };
-
-    function syncCount(count) {
-        allCheck.checked = count > 0 && count === accounts.length;
-        allCheck.indeterminate = count > 0 && count < accounts.length;
-        allCheck.disabled = locked || !accounts.length;
-        countLabel.textContent = `已选 ${count} / ${accounts.length} 个账号`;
-    }
-
-    renderAccountCards();
+    renderOrder();
 
     const modeSeg = buildSegmented(
         [['fixed', '固定目标'], ['auto', '自动补星']],
@@ -719,7 +668,7 @@ function renderClanWar(content, ctx) {
     const target1Field = buildTargetField('第 1 次', 'target1Index', 'target1Direction');
     const target2Field = buildTargetField('第 2 次', 'target2Index', 'target2Direction');
     const targetsRow = element('div', null, 'special-inline-row');
-    targetsRow.append(startField, target1Field, target2Field);
+    targetsRow.append(modeSeg.group, startField, target1Field, target2Field);
 
     const armyField = element('div', null, 'special-inline-field');
     const armyBtn = element('button', '配置', 'special-config-btn');
@@ -761,8 +710,7 @@ function renderClanWar(content, ctx) {
     const optionsRow = element('div', null, 'special-inline-row');
     optionsRow.append(armyField, restartField);
 
-    const settings = buildSettingsPanel('部落战设置', modeSeg.group);
-    settings.body.append(targetsRow, optionsRow);
+    const settings = buildSettingsPanel('部落战设置', targetsRow, optionsRow);
 
     function selectedArmyIssue(targets) {
         for (const account of targets) {
@@ -802,20 +750,12 @@ function renderClanWar(content, ctx) {
         };
     }
 
-    const launch = buildLaunchBar({
-        device,
-        busy,
-        busyUi,
-        action,
-        live,
-        locked,
+    const launch = buildLaunchBar(ctx, {
         startLabel: '开始部落战',
-        onScreenshotMode,
         onStart: () => {
             const payload = buildPayload();
             if (payload) onLaunch('clan-war', payload);
         },
-        onStop,
     });
 
     function sync() {
@@ -829,11 +769,11 @@ function renderClanWar(content, ctx) {
 
         syncCount(count);
         const parsed = parseTargets();
-        launch.startBtn.disabled = locked || isTogglingScreenshots() || !count || !parsed.ok;
+        launch.syncStart(count > 0 && parsed.ok);
         launch.hint.textContent = busy || !count ? '' : parsed.error || '';
     }
 
-    content.replaceChildren(panel, settings.panel, launch.bar);
+    content.replaceChildren(panel, orderPanel, settings, launch.bar);
     sync();
 }
 
@@ -865,18 +805,23 @@ export function renderSpecialView(ctx) {
     dragCleanup?.abort();
     dragCleanup = null;
     const mode = resolveSpecialMode(ctx.mode);
-    const select = byId('special-mode');
+    const modes = byId('special-mode');
     const content = byId('special-content');
 
-    if (select.options.length !== SPECIAL_MODES.length) {
-        select.replaceChildren(...SPECIAL_MODES.map(item => {
-            const option = element('option', item.comingSoon ? `${item.label}（即将支持）` : item.label);
-            option.value = item.id;
-            return option;
-        }));
+    if (!modes.childElementCount) {
+        for (const item of SPECIAL_MODES) {
+            const button = element('button', item.label, 'seg-btn');
+            button.type = 'button';
+            button.value = item.id;
+            modes.append(button);
+        }
     }
-    select.value = mode.id;
-    select.onchange = () => ctx.onSelectMode?.(select.value);
+    for (const button of modes.children) {
+        button.setAttribute('aria-pressed', String(button.value === mode.id));
+        button.onclick = () => {
+            if (button.value !== mode.id) ctx.onSelectMode?.(button.value);
+        };
+    }
 
     mode.render(content, ctx);
 }

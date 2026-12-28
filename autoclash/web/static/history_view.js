@@ -64,6 +64,11 @@ function showLightbox(index) {
     byId('lightbox').hidden = false;
 }
 
+function setRecordsSummary(text) {
+    byId('records-summary').textContent = text;
+    byId('records-summary-mobile').textContent = text;
+}
+
 function renderList() {
     const list = byId('records-list');
     list.replaceChildren();
@@ -71,7 +76,7 @@ function renderList() {
     const captureRuns = latestRuns.filter(hasImages);
     const totalImages = captureRuns.reduce((sum, item) => sum + item.image_count, 0);
     const totalSize = latestRuns.reduce((sum, item) => sum + (item.size_bytes || 0), 0);
-    byId('records-summary').textContent = totalImages ? `${totalImages} 张截图 · ${formatBytes(totalSize)}` : '';
+    setRecordsSummary(totalImages ? `${totalImages} 张截图 · ${formatBytes(totalSize)}` : '');
     byId('records-clear-all').disabled = Boolean(latestDevice?.busy) || !latestRuns.some(run => run.capture_exists);
     byId('records-count').textContent = latestRuns.length;
     byId('records-capture-count').textContent = captureRuns.length;
@@ -410,7 +415,7 @@ export async function reloadHistory(requestedRunId = null) {
         empty.textContent = `加载记录失败：${error.message}`;
         empty.hidden = false;
         body.hidden = true;
-        byId('records-summary').textContent = '';
+        setRecordsSummary('');
         byId('records-clear-all').disabled = true;
     }
 }
@@ -439,20 +444,14 @@ function initHistoryView() {
     byId('records-filter-all').onclick = () => setFilter('all');
     byId('records-filter-captures').onclick = () => setFilter('captures');
 
-    const menus = byId('view-history').querySelectorAll('.history-menu');
+    const menu = byId('history-actions');
     document.addEventListener('click', event => {
-        for (const menu of menus) {
-            if (menu.open && !menu.querySelector('summary').contains(event.target)) menu.open = false;
-        }
+        if (menu.open && !menu.querySelector('summary').contains(event.target)) menu.open = false;
     });
     document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape') return;
-        for (const menu of menus) {
-            if (menu.open) {
-                menu.open = false;
-                menu.querySelector('summary').focus();
-            }
-        }
+        if (event.key !== 'Escape' || !menu.open) return;
+        menu.open = false;
+        menu.querySelector('summary').focus();
     });
 
     byId('rec-tab-overview').onclick = () => {

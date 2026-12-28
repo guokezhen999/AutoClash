@@ -90,21 +90,16 @@
                             <button type="button" class="plain" id="device-options">设备设置</button>
                         </div>
                     </div>
-                    <nav class="device-nav" aria-label="当前设备">
-                        <a class="nav-link" href="#/config" data-page="config">运行配置</a>
-                        <a class="nav-link" href="#/special" data-page="special">特殊功能</a>
-                        <a class="nav-link" href="#/run" data-page="run">当前运行
-                            <span id="nav-live" class="nav-live" hidden><i></i><span id="nav-live-text"></span></span>
-                        </a>
-                        <a class="nav-link" href="#/history" data-page="history">历史记录</a>
-                    </nav>
-                </header>
-
-                <!-- 运行配置 -->
-                <section id="view-config" class="page" aria-labelledby="config-title">
-                    <header class="page-head">
-                        <h1 id="config-title">账号任务</h1>
-                        <div class="page-actions">
+                    <div class="device-toolbar">
+                        <nav class="device-nav" aria-label="当前设备">
+                            <a class="nav-link" href="#/config" data-page="config">运行配置</a>
+                            <a class="nav-link" href="#/special" data-page="special">特殊功能</a>
+                            <a class="nav-link" href="#/run" data-page="run">当前运行
+                                <span id="nav-live" class="nav-live" hidden><i></i><span id="nav-live-text"></span></span>
+                            </a>
+                            <a class="nav-link" href="#/history" data-page="history">历史记录</a>
+                        </nav>
+                        <div id="config-actions" class="page-actions">
                             <button type="button" id="scan" title="扫描账号列表，再逐个切换账号并复制玩家标签到设备剪贴板">
                                 <svg viewBox="0 0 24 24"><circle cx="10" cy="9" r="4"/><path d="M3 20a7 7 0 0 1 12-4m3-3v8m-4-4h8"/></svg>
                                 <span>检测账号</span>
@@ -113,8 +108,23 @@
                             <button type="button" id="open-import-config">导入配置</button>
                             <button type="button" id="open-batch" class="accent-outline">批量编辑</button>
                         </div>
-                    </header>
+                        <div id="special-mode" class="segmented" role="group" aria-label="选择特殊功能模式" hidden></div>
+                        <details id="history-actions" class="history-menu" hidden>
+                            <summary aria-label="历史记录操作" title="历史记录操作">
+                                <span id="records-summary" class="muted"></span>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+                            </summary>
+                            <div>
+                                <span id="records-summary-mobile" class="muted"></span>
+                                <button type="button" id="records-refresh">刷新记录</button>
+                                <button type="button" id="records-clear-all" class="danger-ghost" disabled>清空此设备全部截图</button>
+                            </div>
+                        </details>
+                    </div>
+                </header>
 
+                <!-- 运行配置 -->
+                <section id="view-config" class="page" aria-label="运行配置">
                     <div class="panel">
                         <div id="account-empty" class="placeholder"></div>
                         <div id="config-table" class="table-wrap" hidden>
@@ -164,32 +174,12 @@
                     </div>
                 </section>
 
-                <section id="view-special" class="page" aria-labelledby="special-title" hidden>
-                    <header class="page-head">
-                        <div class="heading">
-                            <h1 id="special-title">特殊功能</h1>
-                            <select id="special-mode" class="special-mode-select" aria-label="选择特殊功能模式"></select>
-                        </div>
-                    </header>
+                <section id="view-special" class="page" aria-label="特殊功能" hidden>
                     <div id="special-content"></div>
                 </section>
 
                 <!-- 当前运行 -->
-                <section id="view-run" class="page" aria-labelledby="run-title" hidden>
-                    <header class="page-head">
-                        <div class="heading">
-                            <h1 id="run-title">当前运行</h1>
-                            <span id="run-badge" class="badge" hidden></span>
-                        </div>
-                        <div class="page-actions">
-                            <button type="button" id="run-history-link" class="accent-outline" hidden>在历史记录中查看 →</button>
-                            <button type="button" id="run-stop" class="danger" hidden>
-                                <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
-                                <span>立即停止</span>
-                            </button>
-                        </div>
-                    </header>
-
+                <section id="view-run" class="page" aria-label="当前运行" hidden>
                     <section id="run-empty" class="panel placeholder" hidden>
                         <p>当前设备还没有运行记录。</p>
                         <button type="button" id="run-go-config" class="primary">去运行配置</button>
@@ -197,11 +187,19 @@
 
                     <div id="run-body" class="page-stack" hidden>
                         <section class="panel run-summary">
-                            <div class="progress-track"><div class="progress-fill" id="run-progress-fill"></div></div>
-                            <div class="summary-line">
-                                <strong id="run-progress-text"></strong>
+                            <div class="run-overview">
+                                <div class="heading">
+                                    <strong id="run-progress-text"></strong>
+                                    <span id="run-badge" class="badge"></span>
+                                </div>
                                 <span id="run-totals" class="summary-chips"></span>
+                                <button type="button" id="run-history-link" class="accent-outline" hidden>查看历史记录 →</button>
+                                <button type="button" id="run-stop" class="danger" hidden>
+                                    <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+                                    <span>立即停止</span>
+                                </button>
                             </div>
+                            <div class="progress-track"><div class="progress-fill" id="run-progress-fill"></div></div>
                         </section>
 
                         <section class="panel">
@@ -233,23 +231,7 @@
                 </section>
 
                 <!-- 历史记录 -->
-                <section id="view-history" class="page" aria-labelledby="history-title" hidden>
-                    <header class="page-head">
-                        <div class="heading">
-                            <h1 id="history-title">历史记录</h1>
-                            <span id="records-summary" class="muted"></span>
-                        </div>
-                        <details class="history-menu">
-                            <summary aria-label="历史记录操作" title="历史记录操作">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
-                            </summary>
-                            <div>
-                                <button type="button" id="records-refresh">刷新记录</button>
-                                <button type="button" id="records-clear-all" class="danger-ghost" disabled>清空此设备全部截图</button>
-                            </div>
-                        </details>
-                    </header>
-
+                <section id="view-history" class="page" aria-label="历史记录" hidden>
                     <div id="records-empty" class="panel placeholder" hidden></div>
 
                     <div id="records-body" class="panel history-layout" hidden>
