@@ -1,0 +1,4 @@
+interface:
+  display_name: "部落冲突 APK 图标提取"
+  short_description: "从本地 APK 解码英雄、兵种、装备和联赛图标并核对查询页缺图"
+  default_prompt: "用 $extract-coc-icons 从 res/apk 的部落冲突 APK 提取查询页图标，生成预览并核对缺图。"

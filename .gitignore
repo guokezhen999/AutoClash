@@ -49,5 +49,11 @@ config.ini          # If it contains sensitive API keys/credentials
 !/res/template/upgrade_wall/*.png
 !/res/template/clan_games/**/*.png
 
+# APK inputs and local extraction artifacts. Keep the decoded icon set in Git.
+/res/apk/**/*.apk
+/res/apk/.extract-*/
+/res/apk/*.zip
+!/res/apk/icons/**/*.png
+
 # Private Supercell ID screenshots
 /cache/pipeline/store_reward/*.zip

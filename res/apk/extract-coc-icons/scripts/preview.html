@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoClash · 查询页图标</title>
+<style>
+*{box-sizing:border-box}
+body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;margin:0;background:#101722;color:#edf3fb}
+main{max-width:1350px;margin:auto;padding:34px 4% 80px}
+
+header{display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{margin:0;font-size:30px;letter-spacing:.04em}
+small,p{color:#adbed3}
+p{font-size:14px;margin:7px 0}
+input,button,select{font:inherit;border:1px solid #374659;background:#1c283a;color:inherit;border-radius:9px;padding:8px 12px}
+input{width:min(100%,265px)}
+button,select{cursor:pointer}
+button[aria-pressed=true]{color:#102730;background:#83ded6}
+nav{display:flex;gap:10px;flex-wrap:wrap;padding:20px 0;border-bottom:1px solid #354357;align-items:center}
+nav span{margin-left:auto;color:#93d7da}
+h2{margin:26px 0 13px;font-size:20px}
+h2 small{margin-left:10px;font-size:14px;font-weight:400}
+section div{display:grid;grid-template-columns:repeat(auto-fill,minmax(134px,1fr));gap:10px}
+a{display:block;text-decoration:none;color:inherit}
+section a{position:relative;text-align:center;padding:14px 5px 10px;background:#1c2738;border-radius:12px;border:1px solid transparent}
+section a:hover{border-color:#82dbd2;background:#26384c}
+img{display:block;margin:0 auto 10px;width:90px;height:90px;object-fit:contain}
+b{font-size:14px}
+section a small{display:block;font-size:11px;overflow-wrap:anywhere}
+i{position:absolute;top:8px;right:8px;background:#f3bb67;width:7px;height:7px;border-radius:50%}
+footer{margin-top:32px}
+footer a{color:#93d7da}
+ [hidden]{display:none!important}
+
+</style>
+<main>
+<header>
+<div><h1>查询页图标</h1><p>AutoClash　/　素材版本 $version　/　透明 PNG</p></div>
+<input type="search" placeholder="搜索中文名或英文名" aria-label="搜索图标">
+</header>
+<p>点击图标可查看原图。橙点标出生成清单时查询页 army 目录缺少的 $missing 个文件。玩家联赛数字按配置绘制。</p>
+<nav>
+<select aria-label="图标分类"><option value="">全部分类</option>$options</select>
+<button aria-pressed="false">只看缺少的图标</button><span>$total 项</span>
+</nav>
+$sections
+<footer>
+<a href="manifest.json">查看文件名、资源引用和装备归属清单 ↗</a>
+<p>来源为 $apk。动态效果以静态图展示。玩家传奇杯 II 和 III 在此版本中共用底图。</p>
+</footer>
+</main>
+<script>
+const q=document.querySelector('input'),sel=document.querySelector('select'),btn=document.querySelector('button');
+function update(){
+ let total=0;
+ for(const section of document.querySelectorAll('section')){
+ let n=0;
+ for(const a of section.querySelectorAll('a')){
+ a.hidden=!!((sel.value&&section.dataset.group!==sel.value)||(btn.ariaPressed==='true'&&a.dataset.missing==='0')||!a.textContent.toLowerCase().includes(q.value.toLowerCase().trim()));
+ if(!a.hidden)n++;
+ }
+ section.hidden=!n;section.querySelector('h2 small').textContent=n;total+=n;
+ }
+ document.querySelector('nav span').textContent=total+' 项';
+}
+btn.onclick=()=>{btn.ariaPressed=btn.ariaPressed==='true'?'false':'true';update()};sel.onchange=q.oninput=update;
+</script>
+</html>
