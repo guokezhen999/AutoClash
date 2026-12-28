@@ -14,7 +14,7 @@ from autoclash.vision.account import (
     match_account_by_village,
 )
 from autoclash.workflows._common import CLOSE_JITTER, poll_state, region_moved, wait_state
-from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
+from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
 from autoclash.workflows.launcher import recover_home, wait_home
 
 
@@ -130,7 +130,8 @@ def _run(device, target=None, record=None, *, on_error=None):
         return {'state': 'DONE', 'accounts': list(accounts.values())}
     except ReconnectedToHome:
         reconnected = True
-        logger.info('账号列表操作中途掉线重连已回到家乡，跳过当前步骤')
+        if target is None:
+            logger.info('账号列表操作中途掉线重连已回到家乡，跳过当前步骤')
         return {'state': 'RECONNECTED', 'accounts': list(accounts.values())}
     except Exception as error:
         failed = True
@@ -276,20 +277,21 @@ def switch_account(device, name, record=None, *, wait_for_home=False, zoom_out=T
     name = name.strip()
     if not name:
         raise ValueError('请指定 Supercell ID 名称')
-    for attempt in range(1, SWITCH_ATTEMPTS + 1):
+    attempt = 1
+    reconnects = 0
+    while attempt <= SWITCH_ATTEMPTS:
         submitted = False
         try:
             result = _run(device, name, record, on_error=on_error if attempt == SWITCH_ATTEMPTS else None)
-            if result['state'] == 'RECONNECTED':
-                return result
-            submitted = result['state'] == 'SUBMITTED'
-            if submitted:
-                if wait_for_home:
-                    result['frame'] = wait_home(device, timeout=SWITCH_HOME_TIMEOUT, record=record, zoom_out=zoom_out)
-                return result
-            if attempt == SWITCH_ATTEMPTS:
-                return result
-            reason = result['state']
+            if result['state'] != 'RECONNECTED':
+                submitted = result['state'] == 'SUBMITTED'
+                if submitted:
+                    if wait_for_home:
+                        result['frame'] = wait_home(device, timeout=SWITCH_HOME_TIMEOUT, record=record, zoom_out=zoom_out)
+                    return result
+                if attempt == SWITCH_ATTEMPTS:
+                    return result
+                reason = result['state']
         except ValueError as error:
             if attempt == SWITCH_ATTEMPTS:
                 raise
@@ -297,4 +299,13 @@ def switch_account(device, name, record=None, *, wait_for_home=False, zoom_out=T
             if submitted and not recover_home(device, None, record=record):
                 raise
             reason = str(error)
-        logger.info('切号失败（%s），重新查找账号 %s（第 %d/%d 次）', reason, name, attempt + 1, SWITCH_ATTEMPTS)
+        else:
+            if result['state'] == 'RECONNECTED':
+                reconnects += 1
+                if reconnects > MAX_RECONNECTS:
+                    raise ValueError('切号连续触发掉线重连次数已达上限')
+                logger.info('切号中途掉线重连已回到家乡，重新执行切号 %s（第 %d/%d 次重连）',
+                            name, reconnects, MAX_RECONNECTS)
+                continue
+        attempt += 1
+        logger.info('切号失败（%s），重新查找账号 %s（第 %d/%d 次）', reason, name, attempt, SWITCH_ATTEMPTS)

@@ -181,6 +181,7 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
         raise ValueError('最大换人次数不能为负数')
     skip_count = 0
     abort_count = 0
+    reconnects = 0
     interrupt_counters = {}
     steps = (
         ('HOME', 'HOME', (103, 781), ATTACK_JITTER, 12),
@@ -234,8 +235,13 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             restart = True
                             break
                     except ReconnectedToHome:
-                        logger.info('搜索对手中途掉线重连已回到家乡，跳过当前步骤')
-                        return dict(status='RECONNECTED', phase=phase)
+                        reconnects += 1
+                        if reconnects > MAX_RECONNECTS:
+                            raise ValueError('搜索对手连续触发掉线重连次数已达上限')
+                        logger.info('搜索对手中途掉线重连已回到家乡，重新开始搜索流程（第 %d/%d 次重连）',
+                                    reconnects, MAX_RECONNECTS)
+                        restart = True
+                        break
                 elif state == 'UNKNOWN' and phase == 'PREVIEW':
                     interrupt_record = (lambda s, img: record(phase, s, img)) if record else None
                     try:
@@ -246,8 +252,13 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             restart = True
                             break
                     except ReconnectedToHome:
-                        logger.info('搜索对手中途掉线重连已回到家乡，跳过当前步骤')
-                        return dict(status='RECONNECTED', phase=phase)
+                        reconnects += 1
+                        if reconnects > MAX_RECONNECTS:
+                            raise ValueError('搜索对手连续触发掉线重连次数已达上限')
+                        logger.info('搜索对手中途掉线重连已回到家乡，重新开始搜索流程（第 %d/%d 次重连）',
+                                    reconnects, MAX_RECONNECTS)
+                        restart = True
+                        break
                 if time.monotonic() >= deadline:
                     return dict(status='TIMEOUT', phase=phase)
                 if state == 'SEARCHING':
@@ -269,8 +280,13 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                     restart = True
                                     break
                             except ReconnectedToHome:
-                                logger.info('搜索对手中途掉线重连已回到家乡，跳过当前步骤')
-                                return dict(status='RECONNECTED', phase=phase)
+                                reconnects += 1
+                                if reconnects > MAX_RECONNECTS:
+                                    raise ValueError('搜索对手连续触发掉线重连次数已达上限')
+                                logger.info('搜索对手中途掉线重连已回到家乡，重新开始搜索流程（第 %d/%d 次重连）',
+                                            reconnects, MAX_RECONNECTS)
+                                restart = True
+                                break
                             sleep_jitter(0.45, 0.12)
                             continue
                         if unchanged and time.monotonic() - last_skip_at < NEXT_RETRY_DELAY:
@@ -339,7 +355,8 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                 break
                             except BattleDisconnected as error:
                                 interrupt_counters['reconnect'] = interrupt_counters.get('reconnect', 0) + 1
-                                if interrupt_counters['reconnect'] > MAX_RECONNECTS:
+                                reconnects += 1
+                                if interrupt_counters['reconnect'] > MAX_RECONNECTS or reconnects > MAX_RECONNECTS:
                                     return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot,
                                                 reason='连续触发掉线重连次数已达上限')
                                 battle_record = (lambda s, img: record('BATTLE', s, img)) if record else None
@@ -354,8 +371,10 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                     except ValueError as failure:
                                         return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(failure))
                                     return dict(status='DEPLOYED', phase='BATTLE', loot=loot)
-                                logger.info('下兵前掉线重连已回到家乡，跳过当前步骤')
-                                return dict(status='RECONNECTED', phase='BATTLE', loot=loot)
+                                logger.info('下兵前掉线重连已回到家乡，重新开始搜索流程（第 %d/%d 次重连）',
+                                            reconnects, MAX_RECONNECTS)
+                                restart = True
+                                break
                             except ValueError as error:
                                 return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(error))
                             return dict(status='DEPLOYED', phase='BATTLE', loot=loot)

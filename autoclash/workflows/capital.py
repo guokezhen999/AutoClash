@@ -19,7 +19,7 @@ from autoclash.workflows._common import (
     views_stable,
     zoom_out_home,
 )
-from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
+from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
 from autoclash.workflows.reconnect import reconnect
 
 
@@ -404,8 +404,9 @@ def raid_once(device, *, rng=None, record=None, on_attack=None,
     targets = []
     donated_total = 0
     last_chance_used = False
-    try:
-        while True:
+    reconnects = 0
+    while True:
+        try:
             if state == 'RAID_RESULT':
                 logger.info('都城结算，点击地图返回突袭界面')
                 if record:
@@ -459,13 +460,14 @@ def raid_once(device, *, rng=None, record=None, on_attack=None,
             if chances == 0:
                 _return_home(device)
                 break
-            targets.append(_choose_district(device, frame, record=record))
+            percent = _choose_district(device, frame, record=record)
             device.tap(944, 797, jitter=BUTTON_JITTER)
             confirm_frame = _wait(device, 'CONFIRM')
             if record:
                 record({'state': 'CONFIRM'}, confirm_frame)
             device.tap(1319, 519, jitter=BUTTON_JITTER)
             frame = _deploy(device, rng, record=record)
+            targets.append(percent)
             last_chance_used = chances == 1
             if on_attack:
                 on_attack(len(targets))
@@ -474,7 +476,13 @@ def raid_once(device, *, rng=None, record=None, on_attack=None,
                 device.restart_game()
                 frame = _wait(device, START_STATES, zoom_on_home=True)
             state = capital_state(frame)
-    except ReconnectedToHome:
-        logger.info('都城进攻中途掉线重连已回到家乡，跳过当前步骤')
-        return {'status': 'RECONNECTED', 'target_percents': targets, 'donated_coins': donated_total}
+        except ReconnectedToHome:
+            reconnects += 1
+            if reconnects > MAX_RECONNECTS:
+                raise ValueError('都城进攻连续触发掉线重连次数已达上限')
+            logger.info('都城进攻中途掉线重连已回到家乡，重新执行流程（第 %d/%d 次重连）',
+                        reconnects, MAX_RECONNECTS)
+            frame = _wait(device, START_STATES, zoom_on_home=True)
+            state = capital_state(frame)
+            continue
     return {'status': 'HOME', 'target_percents': targets, 'donated_coins': donated_total}

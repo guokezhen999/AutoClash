@@ -6,7 +6,7 @@ from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.magic_item_catalog import SELL_ITEMS, normalize_sell_items
 from autoclash.vision.sell_magic_item import ITEMS, detect_sell_magic_item, item_count
 from autoclash.workflows._common import CLOSE_JITTER, region_moved, tap_with_delay, wait_state
-from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
+from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
 
 
 logger = logging.getLogger(__name__)
@@ -120,39 +120,51 @@ def sell_magic_item(device, record=None, *, items=None, on_error=None):
         return {'state': 'DONE', 'submitted': {}}
     submitted = {}
     skipped = []
-    try:
-        view = _open_inventory(device, record, items=target_items)
-        for name in target_items:
-            label = SELL_ITEMS[name].label
-            for attempt in range(1, DETAIL_ATTEMPTS + 1):
-                view = _find(device, view, name, items=target_items)
-                item = view[1]['items'][name]
-                if item['gray']:
-                    logger.info('%s 灰色，跳过', label)
-                    submitted[name] = 0
-                    break
-                _tap(device, item['target'])
-                frame, detail = _wait(device, ('DETAIL',), record=record, items=target_items)
-                if detail['item'] == name and detail['target']:
-                    submitted[name] = _sell_stack(device, view, name, detail, record)
+    reconnects = 0
+    while True:
+        try:
+            view = _open_inventory(device, record, items=target_items)
+            for name in target_items:
+                if name in submitted:
+                    continue
+                label = SELL_ITEMS[name].label
+                for attempt in range(1, DETAIL_ATTEMPTS + 1):
+                    view = _find(device, view, name, items=target_items)
+                    item = view[1]['items'][name]
+                    if item['gray']:
+                        logger.info('%s 灰色，跳过', label)
+                        submitted[name] = 0
+                        break
+                    _tap(device, item['target'])
+                    frame, detail = _wait(device, ('DETAIL',), record=record, items=target_items)
+                    if detail['item'] == name and detail['target']:
+                        submitted[name] = _sell_stack(device, view, name, detail, record)
+                        view = _wait(device, ('INVENTORY',), record=record, items=target_items)
+                        break
+                    actual = ITEMS.get(detail['item'], '无法识别')
+                    logger.warning('%s 详情为%s，关闭详情（%d/%d）', label, actual, attempt, DETAIL_ATTEMPTS)
+                    if not detail.get('close'):
+                        raise ValueError('未识别到详情关闭按钮，停止操作')
+                    if attempt == DETAIL_ATTEMPTS and on_error:
+                        on_error(f'{label} 详情连续不符', frame)
+                    _tap(device, detail['close'], jitter=CLOSE_JITTER)
                     view = _wait(device, ('INVENTORY',), record=record, items=target_items)
-                    break
-                actual = ITEMS.get(detail['item'], '无法识别')
-                logger.warning('%s 详情为%s，关闭详情（%d/%d）', label, actual, attempt, DETAIL_ATTEMPTS)
-                if not detail.get('close'):
-                    raise ValueError('未识别到详情关闭按钮，停止操作')
-                if attempt == DETAIL_ATTEMPTS and on_error:
-                    on_error(f'{label} 详情连续不符', frame)
-                _tap(device, detail['close'], jitter=CLOSE_JITTER)
-                view = _wait(device, ('INVENTORY',), record=record, items=target_items)
-            else:
-                logger.warning('%s 详情连续不符，跳过', label)
-                skipped.append(name)
-                submitted[name] = 0
-        _close_inventory(device, view, record)
-    except ReconnectedToHome:
-        logger.info('出售魔法物品中途掉线重连已回到家乡，跳过当前步骤')
-        return {'state': 'RECONNECTED', 'submitted': submitted, 'skipped': skipped}
+                else:
+                    logger.warning('%s 详情连续不符，跳过', label)
+                    skipped.append(name)
+                    submitted[name] = 0
+            _close_inventory(device, view, record)
+            break
+        except ReconnectedToHome:
+            if all(name in submitted for name in target_items):
+                logger.info('关闭背包中途掉线重连已回到家乡，出售流程已完成')
+                break
+            reconnects += 1
+            if reconnects > MAX_RECONNECTS:
+                raise ValueError('出售魔法物品连续触发掉线重连次数已达上限')
+            logger.info('出售魔法物品中途掉线重连已回到家乡，重新执行流程（第 %d/%d 次重连）',
+                        reconnects, MAX_RECONNECTS)
+            continue
     if skipped:
         return {'state': 'PARTIAL', 'submitted': submitted, 'skipped': skipped}
     return {'state': 'DONE', 'submitted': submitted}

@@ -15,7 +15,7 @@ from autoclash.workflows._common import (
     wait_state,
     zoom_out_home,
 )
-from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt
+from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
 
 
 logger = logging.getLogger(__name__)
@@ -143,34 +143,46 @@ def buy_magic_item(device, record=None, *, items=None, on_error=None):
         return {'state': 'DONE', 'submitted': {}}
     submitted = {}
     skipped = []
-    try:
-        view = _open_shop(device, record, items=target_items)
-        for name in target_items:
-            view, card = _find(device, view, name, target_items, record)
-            view, count = _buy(device, view, name, card, target_items, record)
-            if count is None:
-                label = BUY_ITEMS[name].label
-                logger.warning('未能确认%s，跳过', label)
-                if on_error:
-                    on_error(f'未能确认{label}', view[0])
-                skipped.append(name)
-            submitted[name] = count or 0
-        _tap(device, view[1]['close'], jitter=CLOSE_JITTER)
-        _wait(device, ('HOME',), record, items=target_items)
-    except ReconnectedToHome:
-        logger.info('购买魔法物品中途掉线重连已回到家乡，跳过当前步骤')
-        return {'state': 'RECONNECTED', 'submitted': submitted, 'skipped': skipped}
-    except (ValueError, RuntimeError, OSError, cv2.error) as error:
-        if on_error:
-            on_error(error)
-        _, screen = _wait(device, ('SHOP', 'CONFIRM', 'HOME'), record, items=target_items)
-        if screen['state'] == 'CONFIRM':
-            _tap(device, screen['close'], jitter=CLOSE_JITTER)
-            _, screen = _wait(device, ('SHOP',), record, items=target_items)
-        if screen['state'] == 'SHOP':
-            _tap(device, screen['close'], jitter=CLOSE_JITTER)
+    reconnects = 0
+    while True:
+        try:
+            view = _open_shop(device, record, items=target_items)
+            for name in target_items:
+                if name in submitted:
+                    continue
+                view, card = _find(device, view, name, target_items, record)
+                view, count = _buy(device, view, name, card, target_items, record)
+                if count is None:
+                    label = BUY_ITEMS[name].label
+                    logger.warning('未能确认%s，跳过', label)
+                    if on_error:
+                        on_error(f'未能确认{label}', view[0])
+                    skipped.append(name)
+                submitted[name] = count or 0
+            _tap(device, view[1]['close'], jitter=CLOSE_JITTER)
             _wait(device, ('HOME',), record, items=target_items)
-        raise
+            break
+        except ReconnectedToHome:
+            if all(name in submitted for name in target_items):
+                logger.info('关闭商人商店中途掉线重连已回到家乡，购买流程已完成')
+                break
+            reconnects += 1
+            if reconnects > MAX_RECONNECTS:
+                raise ValueError('购买魔法物品连续触发掉线重连次数已达上限')
+            logger.info('购买魔法物品中途掉线重连已回到家乡，重新执行流程（第 %d/%d 次重连）',
+                        reconnects, MAX_RECONNECTS)
+            continue
+        except (ValueError, RuntimeError, OSError, cv2.error) as error:
+            if on_error:
+                on_error(error)
+            _, screen = _wait(device, ('SHOP', 'CONFIRM', 'HOME'), record, items=target_items)
+            if screen['state'] == 'CONFIRM':
+                _tap(device, screen['close'], jitter=CLOSE_JITTER)
+                _, screen = _wait(device, ('SHOP',), record, items=target_items)
+            if screen['state'] == 'SHOP':
+                _tap(device, screen['close'], jitter=CLOSE_JITTER)
+                _wait(device, ('HOME',), record, items=target_items)
+            raise
     if skipped:
         return {'state': 'PARTIAL', 'submitted': submitted, 'skipped': skipped}
     return {'state': 'DONE', 'submitted': submitted}

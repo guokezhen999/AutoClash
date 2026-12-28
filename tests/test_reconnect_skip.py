@@ -204,37 +204,47 @@ class ReconnectSkipTests(unittest.TestCase):
         self.assertEqual(res, 'TIMEOUT')
         self.assertEqual(device.restarts, 1)
 
-    def test_sell_magic_item_skips_immediately_on_reconnect(self):
+    def test_sell_magic_item_retries_on_reconnect(self):
         device = _DummyDevice()
         screens = [
             {'state': 'INVENTORY', 'close': (1513, 111), 'items': {
                 'wall_ring': {'target': (500, 400), 'gray': False, 'count_visible': True},
             }},
             {'state': 'UNKNOWN'},
+            {'state': 'INVENTORY', 'close': (1513, 111), 'items': {
+                'wall_ring': {'target': (500, 400), 'gray': True, 'count_visible': True},
+            }},
+            {'state': 'HOME'},
         ]
         it = iter(screens)
         with patch.object(sell_wf, 'detect_sell_magic_item', side_effect=lambda *a, **kw: next(it, {'state': 'UNKNOWN'})), \
-                patch.object(sell_wf, 'handle_interrupt', side_effect=ReconnectedToHome('home')), \
+                patch.object(sell_wf, 'handle_interrupt', side_effect=[ReconnectedToHome('home')]), \
                 patch.object(sell_wf, 'sleep_jitter'):
             res = sell_wf.sell_magic_item(device, items=['wall_ring'])
-        self.assertEqual(res['state'], 'RECONNECTED')
+        self.assertEqual(res['state'], 'DONE')
+        self.assertEqual(res['submitted'], {'wall_ring': 0})
 
-    def test_buy_magic_item_and_verified_skip_on_reconnect(self):
+    def test_buy_magic_item_and_verified_retry_on_reconnect(self):
         device = _DummyDevice()
         screens = [
             {'state': 'SHOP', 'close': (1384, 96), 'items': {
                 'wall_ring': {'target': (600, 400), 'gray': False, 'count_visible': True},
             }},
             {'state': 'UNKNOWN'},
+            {'state': 'SHOP', 'close': (1384, 96), 'items': {
+                'wall_ring': {'target': (600, 400), 'gray': True, 'count_visible': True},
+            }},
+            {'state': 'HOME'},
         ]
         it = iter(screens)
         with patch.object(buy_wf, 'detect_buy_magic_item', side_effect=lambda *a, **kw: next(it, {'state': 'UNKNOWN'})), \
                 patch.object(buy_wf, 'remaining', return_value=1), \
                 patch.object(buy_wf, 'medal_balance', return_value=500), \
-                patch.object(buy_wf, 'handle_interrupt', side_effect=ReconnectedToHome('home')), \
+                patch.object(buy_wf, 'handle_interrupt', side_effect=[ReconnectedToHome('home')]), \
                 patch.object(buy_wf, 'sleep_jitter'):
             res = buy_wf.buy_verified(device, items=['wall_ring'])
-        self.assertEqual(res['state'], 'RECONNECTED')
+        self.assertEqual(res['state'], 'DONE')
+        self.assertEqual(res['submitted'], {'wall_ring': 0})
 
     def test_clan_games_skips_immediately_on_reconnect(self):
         device = _DummyDevice()
@@ -252,17 +262,19 @@ class ReconnectSkipTests(unittest.TestCase):
             res = cg_wf.run_clan_games(device, {'enabled': True, 'mode': 'accept', 'tasks': ['destroy_mortar']})
         self.assertEqual(res['status'], 'RECONNECTED')
 
-    def test_capital_skips_immediately_on_reconnect_without_hanging(self):
+    def test_capital_retries_on_reconnect(self):
         device = _DummyDevice()
-        states = ['RAID_MAP', 'RAID_MAP', 'RAID_MAP', 'UNKNOWN']
+        states = ['RAID_MAP', 'RAID_MAP', 'RAID_MAP', 'UNKNOWN', 'HOME', 'HOME', 'HOME']
         it = iter(states)
-        with patch.object(capital_wf, 'capital_state', side_effect=lambda *a, **kw: next(it, 'UNKNOWN')), \
+        with patch.object(capital_wf, 'capital_state', side_effect=lambda *a, **kw: next(it, 'HOME')), \
                 patch.object(capital_wf, 'raid_chances', return_value=3), \
                 patch.object(capital_wf, 'districts', return_value=[(50, (700, 400))]), \
-                patch.object(capital_wf, 'handle_interrupt', side_effect=ReconnectedToHome('home')), \
+                patch.object(capital_wf, 'balloon', return_value=(0, (300, 300))), \
+                patch.object(capital_wf, 'zoom_out_home'), \
+                patch.object(capital_wf, 'handle_interrupt', side_effect=[ReconnectedToHome('home')]), \
                 patch.object(capital_wf, 'sleep_jitter'):
             res = capital_wf.raid_once(device, donate_threshold=None)
-        self.assertEqual(res['status'], 'RECONNECTED')
+        self.assertEqual(res['status'], 'NO_CHANCES')
 
     def test_upgrade_walls_skips_immediately_on_reconnect(self):
         device = _DummyDevice()
@@ -298,32 +310,44 @@ class ReconnectSkipTests(unittest.TestCase):
                 cwl_wf.check_cwl_medals(device)
         mock_recover.assert_not_called()
 
-    def test_search_opponent_skips_current_battle_on_reconnect(self):
+    def test_search_opponent_restarts_search_on_reconnect(self):
         device = _DummyDevice()
         obs = [
             {'state': 'HOME'},
             {'state': 'UNKNOWN'},
+            {'state': 'HOME'},
+            {'state': 'SEARCH_MENU'},
+            {'state': 'ARMY_CONFIRM'},
+            {'state': 'OPPONENT_PREVIEW', 'multiplier': 1, 'loot': {'gold': 200000}},
         ]
         it = iter(obs)
         with patch.object(search_wf, 'inspect_opponent', side_effect=lambda *a, **kw: next(it, {'state': 'UNKNOWN'})), \
-                patch.object(search_wf, 'handle_interrupt', side_effect=ReconnectedToHome('home')), \
+                patch.object(search_wf, 'handle_interrupt', side_effect=[ReconnectedToHome('home')]), \
+                patch.object(search_wf, 'deploy_once') as mock_deploy, \
                 patch.object(search_wf, 'sleep_jitter'):
             res = search_wf.search_opponent(device, {'gold': 100000}, {})
-        self.assertEqual(res['status'], 'RECONNECTED')
+        self.assertEqual(res['status'], 'DEPLOYED')
+        mock_deploy.assert_called_once()
 
-    def test_account_read_page_skips_immediately_on_reconnect(self):
+    def test_switch_account_retries_on_reconnect(self):
         device = _DummyDevice()
         screens = [
             {'state': 'ACCOUNTS'},
             {'state': 'UNKNOWN'},
+            {'state': 'ACCOUNTS'},
         ]
         it = iter(screens)
+        pages = iter([
+            {'accounts': [], 'end': False, 'unreadable': False},
+            {'accounts': [{'name': 'Acc1', 'target': (1300, 300)}], 'end': True, 'unreadable': False},
+        ])
         with patch.object(account_wf, 'detect_account_screen', side_effect=lambda *a, **kw: next(it, {'state': 'UNKNOWN'})), \
-                patch.object(account_wf, 'account_list', return_value={'accounts': [], 'end': False, 'unreadable': False}), \
-                patch.object(account_wf, 'handle_interrupt', side_effect=ReconnectedToHome('home')), \
+                patch.object(account_wf, 'account_list', side_effect=lambda *a, **kw: next(pages)), \
+                patch.object(account_wf, 'handle_interrupt', side_effect=[ReconnectedToHome('home')]), \
                 patch.object(account_wf, 'sleep_jitter'):
             res = account_wf.switch_account(device, 'Acc1')
-        self.assertEqual(res['state'], 'RECONNECTED')
+        self.assertEqual(res['state'], 'SUBMITTED')
+        self.assertEqual(res['name'], 'Acc1')
 
     def test_adapters_skips_reconnected_task_and_runs_next_home_task(self):
         device = _DummyDevice()
