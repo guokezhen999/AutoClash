@@ -1,10 +1,7 @@
 .local { margin-left: auto }
-.cs-main { max-width: 1460px; margin: 0 auto; padding: 16px clamp(14px, 2vw, 28px) 32px }
-.cs-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px }
-.cs-nav .nav-link { padding: 8px 14px; font-size: 13.5px }
-.cs-nav small { font-size: 11.5px; background: var(--surface-hover); color: var(--muted); padding: 0 7px; border-radius: 999px; font-weight: 600 }
+.cs-main { max-width: 1460px }
+.cs-main:has(:is(#tab-players, #tab-clans):not([hidden])) { max-width: none }
 .cs-custom-tabs { display: contents }
-.cs-new-group-btn { font-size: 12.5px; padding: 4px 10px; color: var(--accent); margin: 0 4px }
 .cs-danger-text { color: var(--red) !important }
 
 .cs-banner {
@@ -17,8 +14,11 @@
 
 /* Lookup */
 .cs-lookup-panel { padding: 18px 20px; margin-bottom: 16px }
-.cs-lookup-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
-.cs-lookup-bar input { flex: 1 1 260px; min-width: 180px }
+.cs-lookup-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px }
+.cs-lookup-bar input { min-width: 0; font-size: 14px }
+.cs-lookup-bar .seg-btn { flex: 1; padding: 6px 12px; font-size: 13px }
+#lookup-submit { padding-inline: 16px }
+#lookup-submit svg { fill: none }
 .cs-lookup-examples { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; font-size: 12.5px }
 .mini-link { padding: 2px 8px; font-size: 12.5px; color: var(--accent) }
 .cs-verify-inline { margin-left: auto }
@@ -31,10 +31,8 @@
     display: flex; align-items: center; justify-content: space-between;
     flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line);
 }
-.cs-toolbar-left { display: flex; align-items: baseline; gap: 10px }
-.cs-toolbar-left h2 { font-size: 15px; font-weight: 650 }
-.cs-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
-.cs-toolbar-actions input { width: 220px; font-size: 13px }
+.cs-toolbar-left, .cs-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+.cs-toolbar-left input { width: 220px; max-width: 100% }
 .cs-table-wrap { max-height: max(320px, calc(100dvh - 320px)); overflow: auto }
 .cs-table { width: 100%; border-collapse: collapse; font-size: 13px }
 .cs-table th, .cs-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: center }
@@ -131,9 +129,10 @@
 
 /* Trends */
 .cs-trends-controls { padding: 16px 18px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 14px }
+.cs-trends-row .cs-field { max-width: 100% }
 .cs-trends-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px }
 .cs-trends-btns { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap }
-.cs-trends-players-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px }
+.cs-trends-players-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px }
 .cs-chip-list { display: flex; flex-wrap: wrap; gap: 6px }
 .cs-chip {
     display: inline-flex; align-items: center; gap: 6px;
@@ -143,7 +142,7 @@
 .cs-chip input { margin: 0 }
 .cs-chip.is-checked { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-hover) }
 .cs-trends-metrics-preview { font-size: 12.5px }
-.cs-charts-grid { display: grid; grid-template-columns: 1fr; gap: 16px }
+.cs-charts-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px }
 .cs-chart-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 14px 18px; position: relative }
 .cs-chart-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 10px }
 .cs-chart-head h3 { font-size: 15px; margin: 0 }
@@ -165,7 +164,7 @@
 .cs-config-meta { margin: 8px 0 14px; font-size: 13px }
 .cs-config-form { display: flex; flex-direction: column; gap: 14px }
 .cs-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px }
-.cs-field { display: flex; flex-direction: column; align-items: stretch; gap: 5px; font-size: 13px }
+.cs-field { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 5px; font-size: 13px }
 .cs-field span { color: var(--ink-soft); font-weight: 500 }
 .cs-field-full { grid-column: 1 / -1 }
 .cs-form-tip { grid-column: 1 / -1; font-size: 12px }
@@ -191,3 +190,22 @@
 .cs-col-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px }
 .cs-col-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer }
 .cs-col-item img { width: 20px; height: 20px; object-fit: contain }
+
+@media (max-width: 780px) {
+    .cs-lookup-panel, .cs-config-panel, .cs-trends-controls, .cs-toolbar { padding: 12px }
+    .cs-lookup-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px }
+    .cs-lookup-bar .segmented { grid-column: 1 / -1 }
+    #lookup-submit { padding-inline: 10px }
+    .cs-lookup-examples { gap: 4px }
+    .cs-verify-inline[open] { width: 100% }
+    .cs-toolbar-actions button { flex: auto }
+    .cs-table-foot { padding: 10px 12px; gap: 6px }
+    .cs-config-form .segmented { flex-wrap: wrap }
+    .cs-config-form .seg-btn { flex: auto }
+    .cs-main .page-actions { justify-content: space-between; flex: auto; min-width: 0 }
+    #cs-auth-pill { white-space: normal; overflow-wrap: anywhere }
+}
+@media (max-width: 680px) {
+    .main-nav { gap: 0 }
+    .main-nav .nav-link { font-size: 13px; padding-inline: 4px }
+}

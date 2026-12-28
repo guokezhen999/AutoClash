@@ -30,76 +30,99 @@
         </nav>
         <span class="local"><i></i>仅本机访问</span>
     </header>
-    <main class="shop" aria-label="商城奖励">
-        <header class="page-head tools-head">
-            <nav class="device-nav shop-nav" aria-label="商城功能">
-                <a class="nav-link" href="#accounts-list" aria-current="page">商城账号</a>
-                <a class="nav-link" href="#claims">领取记录</a>
-                <a class="nav-link" href="#authorization">浏览器授权</a>
+    <div class="layout tool-layout">
+        <aside class="sidebar">
+            <div class="sidebar-head">
+                <h2>商城奖励</h2>
+                <button type="button" id="sidebar-toggle" class="icon-btn" aria-controls="sidebar-content" aria-expanded="true" aria-label="收起商城奖励导航" title="收起商城奖励导航">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+                </button>
+            </div>
+            <nav id="sidebar-content" class="tool-nav shop-nav" aria-label="商城奖励导航">
+                <a href="#accounts-list" title="商城账号" aria-current="page">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><circle cx="8.5" cy="10" r="2"/><path d="M5 16a3.5 3.5 0 0 1 7 0M15 10h3m-3 4h3"/></svg>
+                    <span>商城账号</span>
+                </a>
+                <a href="#claims" title="领取记录">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6M12 7v5l3 2"/></svg>
+                    <span>领取记录</span>
+                </a>
+                <hr>
+                <a href="#authorization" title="浏览器授权">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="3" width="19" height="17" rx="2"/><path d="M3 8h18m-15-2.5h.1m3 0h.1M8.5 14l2.3 2.3 4.8-5"/></svg>
+                    <span>浏览器授权</span>
+                </a>
             </nav>
-            <div class="page-actions" id="shop-actions">
-                <button id="scan" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>检测商城账号</button>
-                <button id="claim" class="primary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v11h16V10M2 6h20v4H2zM12 6v15M12 6C6 6 5 2 8 2c2 0 3 2 4 4Zm0 0c6 0 7-4 4-4-2 0-3 2-4 4Z"/></svg><span id="claim-label">领取所选奖励</span></button>
-            </div>
-        </header>
-        <section id="token-panel" class="panel token-panel" aria-labelledby="token-title" hidden>
-            <div class="token-bar">
-                <h2 id="token-title">Playwright 扩展令牌</h2>
-                <span id="token-badge" class="badge"></span>
-                <span id="token-meta" class="sub"></span>
-                <div class="token-actions">
-                    <button id="token-change" type="button" hidden>更换令牌</button>
-                    <button id="token-clear" type="button" class="danger-link" hidden>解除绑定</button>
+        </aside>
+
+        <main class="main shop" aria-label="商城奖励">
+            <header class="page-head" id="shop-actions">
+                <h1 id="accounts-title">商城账号 <small id="count">0</small></h1>
+                <div class="page-actions">
+                    <button id="scan" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>检测商城账号</button>
+                    <button id="claim" class="primary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v11h16V10M2 6h20v4H2zM12 6v15M12 6C6 6 5 2 8 2c2 0 3 2 4 4Zm0 0c6 0 7-4 4-4-2 0-3 2-4 4Z"/></svg><span id="claim-label">领取所选奖励</span></button>
                 </div>
-            </div>
-            <form id="token-form" class="token-form" hidden>
-                <input id="token-input" type="password" placeholder="粘贴 Playwright 扩展令牌，或 PLAYWRIGHT_MCP_EXTENSION_TOKEN=..." aria-label="Playwright 扩展令牌" autocomplete="off" spellcheck="false">
-                <button id="token-save" type="submit" class="primary">保存绑定</button>
-                <button id="token-cancel" type="button" hidden>取消</button>
-                <p class="token-tip">在 Chrome 点击 Playwright Extension 图标复制令牌并粘贴保存，绑定后检测与领取无需每次点击 Allow。令牌仅保存在本机。</p>
-            </form>
-        </section>
-        <div id="auth" class="auth" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></svg>
-            <span>Chrome 弹出授权窗口时，<strong>不要勾选任何标签页或标签组</strong>，看到 “Nothing selected” 后直接点 <strong>Allow</strong>。</span>
-        </div>
-        <p id="error" role="alert" hidden></p>
-        <div id="progress" role="status" hidden><i></i><span></span></div>
-        <section id="shop-accounts" class="panel" aria-labelledby="accounts-title">
-            <header class="section-head">
-                <h2 id="accounts-title">商城账号 <small id="count">0</small></h2>
-                <span id="scan-time" class="sub"></span>
-                <input id="search" type="text" placeholder="搜索昵称或邮箱" aria-label="搜索昵称或邮箱" autocomplete="off">
             </header>
-            <div class="table-wrap">
-                <table>
-                    <thead><tr><th class="pick"><input type="checkbox" id="all" aria-label="全选筛选结果" disabled></th>
-                        <th>Supercell ID</th><th>最近状态</th><th>本次已兑换</th><th>最近执行时间</th></tr></thead>
-                    <tbody id="accounts"></tbody>
-                </table>
-            </div>
-            <div id="account-empty" class="empty-area">
-                <svg viewBox="0 0 64 54" aria-hidden="true"><rect x="6" y="4" width="52" height="41" rx="6"/><path d="M6 15h52M13 10h1m5 0h1m5 0h1M16 38a9 9 0 0 1 17 0m6-13h11m-11 7h7"/><circle cx="24.5" cy="25" r="4.6"/></svg>
-                <strong id="empty-title">还没有商城账号</strong>
-                <p id="empty-tip">点击「检测商城账号」，读取 Chrome 已保存的 Supercell ID。</p>
-            </div>
-            <footer class="section-foot"><span id="selected">已选 0 个账号</span><button id="clear" disabled>清空选择</button></footer>
-        </section>
-        <section id="shop-history" class="panel" aria-labelledby="history-title" hidden>
-            <header class="section-head"><h2 id="history-title">领取记录 <small id="total">0</small></h2>
+            <header class="page-head" id="history-head" hidden>
+                <h1 id="history-title">领取记录 <small id="total">0</small></h1>
                 <select id="filter" aria-label="按账号筛选领取记录"><option value="">全部账号</option></select>
             </header>
-            <div class="table-wrap">
-                <table>
-                    <thead><tr><th>时间</th><th>Supercell ID</th><th>领取结果</th><th>已兑换物品</th></tr></thead>
-                    <tbody id="history"></tbody>
-                </table>
+            <header class="page-head" id="auth-title" hidden><h1>浏览器授权</h1></header>
+            <section id="token-panel" class="panel token-panel" aria-labelledby="token-title" hidden>
+                <div class="token-bar">
+                    <h2 id="token-title">Playwright 扩展令牌</h2>
+                    <span id="token-badge" class="badge"></span>
+                    <span id="token-meta" class="sub"></span>
+                    <div class="token-actions">
+                        <button id="token-change" type="button" hidden>更换令牌</button>
+                        <button id="token-clear" type="button" class="danger-link" hidden>解除绑定</button>
+                    </div>
+                </div>
+                <form id="token-form" class="token-form" hidden>
+                    <input id="token-input" type="password" placeholder="粘贴 Playwright 扩展令牌，或 PLAYWRIGHT_MCP_EXTENSION_TOKEN=..." aria-label="Playwright 扩展令牌" autocomplete="off" spellcheck="false">
+                    <button id="token-save" type="submit" class="primary">保存绑定</button>
+                    <button id="token-cancel" type="button" hidden>取消</button>
+                    <p class="token-tip">在 Chrome 点击 Playwright Extension 图标复制令牌并粘贴保存，绑定后检测与领取无需每次点击 Allow。令牌仅保存在本机。</p>
+                </form>
+            </section>
+            <div id="auth" class="auth" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.2"/></svg>
+                <span>Chrome 弹出授权窗口时，<strong>不要勾选任何标签页或标签组</strong>，看到 “Nothing selected” 后直接点 <strong>Allow</strong>。</span>
             </div>
-            <p id="history-empty" class="empty-area">暂无领取记录</p>
-            <footer id="pages" class="section-foot" hidden>
-                <button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button>
-            </footer>
-        </section>
-    </main>
+            <p id="error" role="alert" hidden></p>
+            <div id="progress" role="status" hidden><i></i><span></span></div>
+            <section id="shop-accounts" class="panel" aria-labelledby="accounts-title">
+                <header class="section-head">
+                    <input id="search" type="text" placeholder="搜索昵称或邮箱" aria-label="搜索昵称或邮箱" autocomplete="off">
+                    <span id="scan-time" class="sub"></span>
+                </header>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th class="pick"><input type="checkbox" id="all" aria-label="全选筛选结果" disabled></th>
+                            <th>Supercell ID</th><th>最近状态</th><th>本次已兑换</th><th>最近执行时间</th></tr></thead>
+                        <tbody id="accounts"></tbody>
+                    </table>
+                </div>
+                <div id="account-empty" class="empty-area">
+                    <svg viewBox="0 0 64 54" aria-hidden="true"><rect x="6" y="4" width="52" height="41" rx="6"/><path d="M6 15h52M13 10h1m5 0h1m5 0h1M16 38a9 9 0 0 1 17 0m6-13h11m-11 7h7"/><circle cx="24.5" cy="25" r="4.6"/></svg>
+                    <strong id="empty-title">还没有商城账号</strong>
+                    <p id="empty-tip">点击「检测商城账号」，读取 Chrome 已保存的 Supercell ID。</p>
+                </div>
+                <footer class="section-foot"><span id="selected">已选 0 个账号</span><button id="clear" disabled>清空选择</button></footer>
+            </section>
+            <section id="shop-history" class="panel" aria-labelledby="history-title" hidden>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>时间</th><th>Supercell ID</th><th>领取结果</th><th>已兑换物品</th></tr></thead>
+                        <tbody id="history"></tbody>
+                    </table>
+                </div>
+                <p id="history-empty" class="empty-area">暂无领取记录</p>
+                <footer id="pages" class="section-foot" hidden>
+                    <button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button>
+                </footer>
+            </section>
+        </main>
+    </div>
 </body>
 </html>

@@ -1,4 +1,5 @@
 import {api, byId, checkbox, element, formatDateTime} from './api.js';
+import {initSidebarToggle} from './sidebar.js';
 
 const labels = {
     queued: ['排队中', ''], running: ['领取中', 'busy'], claimed: ['已领取', 'online'],
@@ -51,7 +52,8 @@ function showShopPage() {
     const historyOpen = section === '#claims';
     const settingsOpen = section === '#authorization';
     byId('shop-accounts').hidden = byId('shop-actions').hidden = historyOpen || settingsOpen;
-    byId('shop-history').hidden = !historyOpen;
+    byId('shop-history').hidden = byId('history-head').hidden = !historyOpen;
+    byId('auth-title').hidden = !settingsOpen;
     byId('auth').hidden = !state.manual || historyOpen;
     for (const link of document.querySelectorAll('.shop-nav a')) {
         if (link.hash === (historyOpen || settingsOpen ? section : '#accounts-list')) {
@@ -268,6 +270,7 @@ byId('token-form').onsubmit = e => {
 };
 byId('token-clear').onclick = () => updateToken('DELETE');
 
+initSidebarToggle('autoclash:shop:sidebarCollapsed', '商城奖励导航');
 window.addEventListener('hashchange', showShopPage);
 showShopPage();
 byId('search').oninput = renderAccounts;

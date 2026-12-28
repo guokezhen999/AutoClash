@@ -1,4 +1,5 @@
 import {api, byId, checkbox, element, formatDateTime} from './api.js';
+import {initSidebarToggle} from './sidebar.js';
 import {exportTrendsCsv, renderTrendCard} from './search_charts.js';
 
 const STATIC_TABS = new Set(['lookup', 'clans', 'trends', 'config']);
@@ -200,10 +201,12 @@ function renderGroupsNav() {
             const cnt = byId('cnt-' + g.key);
             if (cnt) cnt.textContent = g.count ?? 0;
         } else {
-            const link = element('a', null, 'nav-link');
+            const link = byId('group-link-template').content.firstElementChild.cloneNode(true);
             link.href = `#${g.key}`;
             link.dataset.tab = g.key;
-            link.append(document.createTextNode(g.name + ' '), element('small', String(g.count ?? 0)));
+            link.title = g.name;
+            link.querySelector('span').textContent = g.name;
+            link.querySelector('small').textContent = g.count ?? 0;
             if (activeTab === g.key) link.setAttribute('aria-current', 'page');
             container.append(link);
         }
@@ -282,8 +285,10 @@ function setTabFromHash() {
     activeTab = tab;
 
     for (const link of document.querySelectorAll('.cs-nav a')) {
-        if (link.dataset.tab === tab) link.setAttribute('aria-current', 'page');
-        else link.removeAttribute('aria-current');
+        if (link.dataset.tab === tab) {
+            link.setAttribute('aria-current', 'page');
+            byId('cs-title').textContent = link.title;
+        } else link.removeAttribute('aria-current');
     }
 
     const groupActive = isGroupTab(tab);
@@ -316,7 +321,7 @@ async function handleLookup(evt) {
     if (!tag) return;
     const btn = byId('lookup-submit');
     btn.disabled = true;
-    btn.textContent = '查询中…';
+    btn.querySelector('span').textContent = '查询中…';
     const box = byId('lookup-result');
     box.hidden = true;
     try {
@@ -333,7 +338,7 @@ async function handleLookup(evt) {
         showBannerError(err.message);
     } finally {
         btn.disabled = false;
-        btn.textContent = '立即查询';
+        btn.querySelector('span').textContent = '立即查询';
     }
 }
 
@@ -677,9 +682,10 @@ async function loadPlayers(group) {
 }
 
 function renderPlayersTable(group) {
+    if (group !== activeTab) return;
     ensureGroupState(group);
     const groupObj = getGroupObj(group);
-    byId('players-title').textContent = groupTitle(group);
+    byId('cs-title').textContent = groupTitle(group);
     const isCustom = Boolean(groupObj && !groupObj.is_system);
     byId('btn-rename-group').hidden = !isCustom;
     byId('btn-delete-group').hidden = !isCustom;
@@ -1710,15 +1716,12 @@ function bindEvents() {
             for (const b of document.querySelectorAll('[data-lookup-kind]')) {
                 b.setAttribute('aria-pressed', String(b.dataset.lookupKind === lookupKind));
             }
-            byId('lookup-tag').placeholder = lookupKind === 'player' ? '输入玩家标签，例如 #QRYU2892P' : '输入部落标签，例如 #Q2JV2JRL';
+            byId('lookup-tag').placeholder = lookupKind === 'player' ? '玩家标签，如 #QRYU2892P' : '部落标签，如 #Q2JV2JRL';
         });
     }
     byId('lookup-form').addEventListener('submit', handleLookup);
     byId('lookup-sample-player').addEventListener('click', () => {
-        lookupKind = 'player';
-        for (const b of document.querySelectorAll('[data-lookup-kind]')) {
-            b.setAttribute('aria-pressed', String(b.dataset.lookupKind === 'player'));
-        }
+        document.querySelector('[data-lookup-kind="player"]').click();
         byId('lookup-tag').value = '#QRYU2892P';
         byId('lookup-form').requestSubmit();
     });
@@ -1867,6 +1870,7 @@ function bindEvents() {
 }
 
 async function init() {
+    initSidebarToggle('autoclash:search:sidebarCollapsed', '数据查询导航');
     bindEvents();
     renderGroupsNav();
     try {

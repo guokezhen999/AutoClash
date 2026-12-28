@@ -172,7 +172,8 @@ i {
     padding: 0 4px 10px 6px;
 }
 .sidebar-head h2 { margin-right: auto }
-#sidebar-content { display: flex; flex-direction: column; flex: 1; min-width: 0 }
+#device-layout #sidebar-content { display: flex; flex-direction: column; flex: 1; min-width: 0 }
+#device-layout.sidebar-collapsed #sidebar-content { display: none }
 .sidebar-collapsed #refresh { display: none }
 .sidebar-collapsed .sidebar-head { padding-bottom: 0 }
 .sidebar-collapsed #sidebar-toggle svg { transform: rotate(180deg) }
@@ -194,6 +195,80 @@ i {
     max-width: 1320px;
     margin: 0 auto;
     min-width: 0;
+}
+
+/* Store and search share the workbench sidebar, with shortcuts in the narrow view. */
+.tool-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.tool-nav hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+    margin: 8px 6px;
+}
+.tool-nav :is(a, button) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    min-width: 0;
+    min-height: 40px;
+    padding: 8px 11px;
+    color: var(--ink-soft);
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 550;
+}
+.tool-nav svg {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+}
+.tool-nav :is(a, button):focus-visible { outline-offset: -2px }
+.tool-nav span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tool-nav small {
+    margin-left: auto;
+    padding: 0 7px;
+    border-radius: 6px;
+    background: var(--surface-hover);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+.tool-nav button { color: var(--accent) }
+.tool-nav a:hover { background: var(--surface-subtle) }
+.tool-nav a[aria-current=page] {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    box-shadow: inset 3px 0 var(--accent);
+}
+.tool-nav [aria-current=page] small { color: var(--accent-hover); background: var(--surface) }
+@media (min-width: 781px) {
+    .tool-layout .sidebar-head { flex: none }
+    .tool-nav { overflow-y: auto }
+    .sidebar-collapsed .tool-nav { padding: 10px 4px 0 }
+    .sidebar-collapsed .tool-nav :is(a, button) { justify-content: center; padding-inline: 0 }
+    .sidebar-collapsed .tool-nav :is(span, small) { display: none }
+}
+@media (max-width: 780px) {
+    .tool-nav {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+        max-height: 40dvh;
+        overflow-y: auto;
+    }
+    .tool-nav hr, .sidebar-collapsed .tool-nav { display: none }
+    .tool-nav :is(a, button) { font-size: 13px; gap: 6px; padding-inline: 8px }
 }
 
 /* Device context stays visible when switching between local tools. */
@@ -574,11 +649,8 @@ label { cursor: pointer }
     flex-wrap: wrap;
     margin-bottom: 12px;
 }
-.tools-head {
-    border-bottom: 1px solid var(--line-strong);
-    margin-bottom: 14px;
-}
-.tools-head .page-actions { padding-bottom: 6px }
+.page-head h1 { overflow-wrap: anywhere }
+.page-head .primary svg { fill: none }
 .page-actions {
     display: flex;
     align-items: center;

@@ -31,220 +31,255 @@
         <span class="local"><i></i>仅本机访问</span>
     </header>
 
-    <main class="cs-main" aria-label="数据查询">
-        <header class="page-head tools-head">
-            <nav class="device-nav cs-nav" id="cs-nav" aria-label="数据查询导航">
-                <a class="nav-link" href="#lookup" data-tab="lookup" aria-current="page">在线查询</a>
-                <a class="nav-link" href="#my_player" data-tab="my_player">我的玩家 <small id="cnt-my_player">0</small></a>
-                <a class="nav-link" href="#clans" data-tab="clans">关注部落 <small id="cnt-clans">0</small></a>
-                <a class="nav-link" href="#focus_player" data-tab="focus_player">关注玩家 <small id="cnt-focus_player">0</small></a>
-                <span id="cs-custom-group-tabs" class="cs-custom-tabs"></span>
-                <button type="button" id="btn-create-group" class="plain cs-new-group-btn">+ 新建分组</button>
-                <a class="nav-link" href="#trends" data-tab="trends">历史趋势</a>
-                <a class="nav-link" href="#config" data-tab="config">API 配置</a>
+    <div class="layout tool-layout">
+        <aside class="sidebar">
+            <div class="sidebar-head">
+                <h2>数据查询</h2>
+                <button type="button" id="sidebar-toggle" class="icon-btn" aria-controls="sidebar-content" aria-expanded="true" aria-label="收起数据查询导航" title="收起数据查询导航">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+                </button>
+            </div>
+            <nav id="sidebar-content" class="tool-nav cs-nav" aria-label="数据查询导航">
+                <a href="#lookup" title="在线查询" data-tab="lookup" aria-current="page">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+                    <span>在线查询</span>
+                </a>
+                <hr>
+                <a href="#my_player" title="我的玩家" data-tab="my_player">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 21v-1a6 6 0 0 1 6-6h3a6 6 0 0 1 6 6v1"/></svg>
+                    <span>我的玩家</span><small id="cnt-my_player">0</small>
+                </a>
+                <a href="#clans" title="关注部落" data-tab="clans">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6zM12 7v10M8 10h8"/></svg>
+                    <span>关注部落</span><small id="cnt-clans">0</small>
+                </a>
+                <a href="#focus_player" title="关注玩家" data-tab="focus_player">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6.5 7 1-5 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5-5 7-1Z"/></svg>
+                    <span>关注玩家</span><small id="cnt-focus_player">0</small>
+                </a>
+                <template id="group-link-template">
+                    <a><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7ZM3 10h18"/></svg><span></span><small></small></a>
+                </template>
+                <div id="cs-custom-group-tabs" class="cs-custom-tabs"></div>
+                <button type="button" id="btn-create-group" title="新建分组">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg><span>新建分组</span>
+                </button>
+                <hr>
+                <a href="#trends" title="历史趋势" data-tab="trends">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v17h18M6 14l5-5 4 3 6-7M16 5h5v5"/></svg>
+                    <span>历史趋势</span>
+                </a>
+                <a href="#config" title="API 配置" data-tab="config">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>
+                    <span>API 配置</span>
+                </a>
             </nav>
-            <div class="page-actions">
-                <span id="cs-auth-pill" class="badge">检查配置…</span>
-                <button type="button" id="cs-sync-all" class="primary" disabled>全部更新快照</button>
-            </div>
-        </header>
+        </aside>
 
-        <div id="cs-banner-error" class="cs-banner error" role="alert" hidden></div>
-        <div id="cs-banner-job" class="cs-banner info" role="status" hidden><i></i><span id="cs-job-text"></span></div>
+        <main class="main cs-main" aria-label="数据查询">
+            <header class="page-head">
+                <h1 id="cs-title">在线查询</h1>
+                <div class="page-actions">
+                    <span id="cs-auth-pill" class="badge">检查配置…</span>
+                    <button type="button" id="cs-sync-all" class="primary" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15-5l3 3M21 4v5h-5M21 13a9 9 0 0 1-15 5l-3-3M3 20v-5h5"/></svg>全部更新快照</button>
+                </div>
+            </header>
 
-        <!-- 1. 在线查询 -->
-        <section id="tab-lookup" class="cs-tab">
-            <div class="panel cs-lookup-panel">
-                <form id="lookup-form" class="cs-lookup-bar">
-                    <div class="segmented" role="group" aria-label="查询类型">
-                        <button type="button" class="seg-btn" data-lookup-kind="player" aria-pressed="true">查玩家</button>
-                        <button type="button" class="seg-btn" data-lookup-kind="clan" aria-pressed="false">查部落</button>
-                    </div>
-                    <input id="lookup-tag" type="text" placeholder="输入标签，例如 #QRYU2892P" autocomplete="off" spellcheck="false">
-                    <button type="submit" id="lookup-submit" class="primary">立即查询</button>
-                </form>
-                <div class="cs-lookup-examples">
-                    <span class="muted">快捷测试：</span>
-                    <button type="button" class="plain mini-link" id="lookup-sample-player">#QRYU2892P</button>
-                    <details class="cs-verify-inline">
-                        <summary>验证玩家 API 令牌</summary>
-                        <form id="verify-token-form" class="cs-inline-form">
-                            <input id="verify-tag" type="text" placeholder="玩家标签 #..." autocomplete="off">
-                            <input id="verify-token" type="text" placeholder="游戏内设置中的 API 令牌" autocomplete="off">
-                            <button type="submit">验证</button>
-                            <span id="verify-result" class="muted"></span>
-                        </form>
-                    </details>
-                </div>
-            </div>
-            <div id="lookup-result" class="cs-lookup-result" hidden></div>
-        </section>
+            <div id="cs-banner-error" class="cs-banner error" role="alert" hidden></div>
+            <div id="cs-banner-job" class="cs-banner info" role="status" hidden><i></i><span id="cs-job-text"></span></div>
 
-        <!-- 2. 玩家列表（我的玩家 / 关注玩家 / 自定义分组 共用视图） -->
-        <section id="tab-players" class="cs-tab" hidden>
-            <div class="panel">
-                <div class="cs-toolbar">
-                    <div class="cs-toolbar-left">
-                        <h2 id="players-title">我的玩家</h2>
-                        <span id="players-count-meta" class="muted"></span>
-                        <button type="button" id="btn-rename-group" class="plain mini-link" hidden>重命名</button>
-                        <button type="button" id="btn-delete-group" class="plain mini-link cs-danger-text" hidden>删除分组</button>
+            <!-- 1. 在线查询 -->
+            <section id="tab-lookup" class="cs-tab">
+                <div class="panel cs-lookup-panel">
+                    <form id="lookup-form" class="cs-lookup-bar">
+                        <div class="segmented" role="group" aria-label="查询类型">
+                            <button type="button" class="seg-btn" data-lookup-kind="player" aria-pressed="true">查玩家</button>
+                            <button type="button" class="seg-btn" data-lookup-kind="clan" aria-pressed="false">查部落</button>
+                        </div>
+                        <input id="lookup-tag" type="text" aria-label="玩家或部落标签" placeholder="玩家标签，如 #QRYU2892P" autocomplete="off" spellcheck="false">
+                        <button type="submit" id="lookup-submit" class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><span>立即查询</span></button>
+                    </form>
+                    <div class="cs-lookup-examples">
+                        <span class="muted">快捷测试：</span>
+                        <button type="button" class="plain mini-link" id="lookup-sample-player">#QRYU2892P</button>
+                        <details class="cs-verify-inline">
+                            <summary>验证玩家 API 令牌</summary>
+                            <form id="verify-token-form" class="cs-inline-form">
+                                <input id="verify-tag" type="text" placeholder="玩家标签 #..." autocomplete="off">
+                                <input id="verify-token" type="text" placeholder="游戏内设置中的 API 令牌" autocomplete="off">
+                                <button type="submit">验证</button>
+                                <span id="verify-result" class="muted"></span>
+                            </form>
+                        </details>
                     </div>
-                    <div class="cs-toolbar-actions">
-                        <input id="players-search" type="text" placeholder="搜索名称 / 标签 / 部落 / 邮箱" autocomplete="off">
-                        <button type="button" id="btn-add-player" class="primary">添加玩家</button>
-                        <button type="button" id="btn-import-players">批量导入</button>
-                        <button type="button" id="btn-update-players">更新数据</button>
-                        <button type="button" id="btn-select-columns">筛选列</button>
-                        <button type="button" id="btn-player-wars">当前部落战</button>
-                        <button type="button" id="btn-player-trends">生成趋势图</button>
-                    </div>
                 </div>
-                <div class="table-wrap cs-table-wrap">
-                    <table class="data-table cs-table" id="players-table">
-                        <thead id="players-thead"></thead>
-                        <tbody id="players-tbody"></tbody>
-                    </table>
-                </div>
-                <div id="players-empty" class="placeholder" hidden>暂无玩家，点击「添加玩家」开始追踪。</div>
-                <div class="cs-table-foot">
-                    <span id="players-selected-meta" class="muted">已勾选 0 个玩家（用于生成趋势图）</span>
-                    <button type="button" id="players-clear-pick" class="plain" disabled>清空勾选</button>
-                </div>
-            </div>
-        </section>
+                <div id="lookup-result" class="cs-lookup-result" hidden></div>
+            </section>
 
-        <!-- 3. 关注部落 -->
-        <section id="tab-clans" class="cs-tab" hidden>
-            <div class="panel">
-                <div class="cs-toolbar">
-                    <div class="cs-toolbar-left">
-                        <h2>关注部落</h2>
-                        <span id="clans-count-meta" class="muted"></span>
+            <!-- 2. 玩家列表（我的玩家 / 关注玩家 / 自定义分组 共用视图） -->
+            <section id="tab-players" class="cs-tab" hidden>
+                <div class="panel">
+                    <div class="cs-toolbar">
+                        <div class="cs-toolbar-left">
+                            <input id="players-search" type="text" placeholder="搜索名称 / 标签 / 部落 / 邮箱" autocomplete="off">
+                            <span id="players-count-meta" class="muted"></span>
+                            <button type="button" id="btn-rename-group" class="plain mini-link" hidden>重命名</button>
+                            <button type="button" id="btn-delete-group" class="plain mini-link cs-danger-text" hidden>删除分组</button>
+                        </div>
+                        <div class="cs-toolbar-actions">
+                            <button type="button" id="btn-add-player" class="primary">添加玩家</button>
+                            <button type="button" id="btn-import-players">批量导入</button>
+                            <button type="button" id="btn-update-players">更新数据</button>
+                            <button type="button" id="btn-select-columns">筛选列</button>
+                            <button type="button" id="btn-player-wars">当前部落战</button>
+                            <button type="button" id="btn-player-trends">生成趋势图</button>
+                        </div>
                     </div>
-                    <div class="cs-toolbar-actions">
-                        <input id="clans-search" type="text" placeholder="搜索部落名或标签" autocomplete="off">
-                        <button type="button" id="btn-add-clan" class="primary">添加部落</button>
-                        <button type="button" id="btn-update-clans">更新部落与成员</button>
-                        <button type="button" id="btn-clan-wars">查看所选对战</button>
+                    <div class="table-wrap cs-table-wrap">
+                        <table class="data-table cs-table" id="players-table">
+                            <thead id="players-thead"></thead>
+                            <tbody id="players-tbody"></tbody>
+                        </table>
+                    </div>
+                    <div id="players-empty" class="placeholder" hidden>暂无玩家，点击「添加玩家」开始追踪。</div>
+                    <div class="cs-table-foot">
+                        <span id="players-selected-meta" class="muted">已勾选 0 个玩家（用于生成趋势图）</span>
+                        <button type="button" id="players-clear-pick" class="plain" disabled>清空勾选</button>
                     </div>
                 </div>
-                <div class="table-wrap cs-table-wrap">
-                    <table class="data-table cs-table" id="clans-table">
-                        <thead id="clans-thead"></thead>
-                        <tbody id="clans-tbody"></tbody>
-                    </table>
-                </div>
-                <div id="clans-empty" class="placeholder" hidden>暂无关注部落，点击「添加部落」或在在线查询中一键关注。</div>
-                <div class="cs-table-foot">
-                    <span id="clans-selected-meta" class="muted">勾选部落可同时查询当前对战（支持普通战与联赛 CWL）</span>
-                </div>
-            </div>
-        </section>
+            </section>
 
-        <!-- 4. 历史趋势 -->
-        <section id="tab-trends" class="cs-tab" hidden>
-            <div class="panel cs-trends-controls">
-                <div class="cs-trends-row">
-                    <label class="cs-field">
-                        <span>玩家分组</span>
-                        <select id="trend-group"></select>
-                    </label>
-                    <label class="cs-field">
-                        <span>开始日期</span>
-                        <input id="trend-start" type="date">
-                    </label>
-                    <label class="cs-field">
-                        <span>结束日期</span>
-                        <input id="trend-end" type="date">
-                    </label>
-                    <div class="cs-trends-btns">
-                        <button type="button" id="trend-pick-metrics">选择指标 (<span id="trend-metric-count">3</span>)</button>
-                        <button type="button" id="trend-run" class="primary">生成趋势图</button>
-                        <button type="button" id="trend-export-csv" disabled>导出 CSV</button>
+            <!-- 3. 关注部落 -->
+            <section id="tab-clans" class="cs-tab" hidden>
+                <div class="panel">
+                    <div class="cs-toolbar">
+                        <div class="cs-toolbar-left">
+                            <input id="clans-search" type="text" placeholder="搜索部落名或标签" autocomplete="off">
+                            <span id="clans-count-meta" class="muted"></span>
+                        </div>
+                        <div class="cs-toolbar-actions">
+                            <button type="button" id="btn-add-clan" class="primary">添加部落</button>
+                            <button type="button" id="btn-update-clans">更新部落与成员</button>
+                            <button type="button" id="btn-clan-wars">查看所选对战</button>
+                        </div>
+                    </div>
+                    <div class="table-wrap cs-table-wrap">
+                        <table class="data-table cs-table" id="clans-table">
+                            <thead id="clans-thead"></thead>
+                            <tbody id="clans-tbody"></tbody>
+                        </table>
+                    </div>
+                    <div id="clans-empty" class="placeholder" hidden>暂无关注部落，点击「添加部落」或在在线查询中一键关注。</div>
+                    <div class="cs-table-foot">
+                        <span id="clans-selected-meta" class="muted">勾选部落可同时查询当前对战（支持普通战与联赛 CWL）</span>
                     </div>
                 </div>
-                <div class="cs-trends-players-box">
-                    <div class="cs-trends-players-head">
-                        <strong>选择玩家</strong>
-                        <span id="trend-player-count" class="muted"></span>
-                        <button type="button" id="trend-sel-all" class="plain">全选</button>
-                        <button type="button" id="trend-sel-none" class="plain">清空</button>
-                    </div>
-                    <div id="trend-player-chips" class="cs-chip-list"></div>
-                </div>
-                <div class="cs-trends-metrics-preview">
-                    <strong>已选指标：</strong>
-                    <span id="trend-metrics-summary" class="muted"></span>
-                </div>
-            </div>
-            <div id="trends-empty" class="panel placeholder">选择玩家与指标后点击「生成趋势图」。每日更新数据会自动记录当日快照。</div>
-            <div id="trends-charts" class="cs-charts-grid"></div>
-        </section>
+            </section>
 
-        <!-- 5. API 配置 -->
-        <section id="tab-config" class="cs-tab" hidden>
-            <div class="panel cs-config-panel">
-                <div class="cs-config-head">
-                    <div>
-                        <h2>《部落冲突》官方 API 凭证</h2>
-                        <p class="muted">直接通过 Python 原生 HTTP 请求访问官方 API（无需 coc.py），凭证以 0600 权限仅保存在本机。</p>
-                    </div>
-                    <span id="cfg-status-badge" class="badge">未配置</span>
-                </div>
-                <p id="cfg-status-meta" class="muted cs-config-meta"></p>
-
-                <form id="cfg-form" class="cs-config-form">
-                    <div class="segmented" role="group" aria-label="认证方式">
-                        <button type="button" class="seg-btn" data-auth-mode="developer" aria-pressed="true">开发者账号（推荐）</button>
-                        <button type="button" class="seg-btn" data-auth-mode="token" aria-pressed="false">静态 API Token</button>
-                    </div>
-
-                    <div id="cfg-dev-fields" class="cs-form-grid">
+            <!-- 4. 历史趋势 -->
+            <section id="tab-trends" class="cs-tab" hidden>
+                <div class="panel cs-trends-controls">
+                    <div class="cs-trends-row">
                         <label class="cs-field">
-                            <span>开发者邮箱</span>
-                            <input id="cfg-email" type="email" placeholder="developer.clashofclans.com 注册邮箱" autocomplete="off">
+                            <span>玩家分组</span>
+                            <select id="trend-group"></select>
                         </label>
                         <label class="cs-field">
-                            <span>开发者密码</span>
-                            <input id="cfg-password" type="password" placeholder="开发者账号密码" autocomplete="off">
+                            <span>开始日期</span>
+                            <input id="trend-start" type="date">
                         </label>
-                        <p class="muted cs-form-tip">系统会自动登录开发者后台，根据当前出口 IP 复用或创建名为 AutoClash 的 API Key，IP 变动时自动刷新。</p>
-                    </div>
-
-                    <div id="cfg-token-fields" class="cs-form-grid" hidden>
-                        <label class="cs-field cs-field-full">
-                            <span>官方 API Token</span>
-                            <input id="cfg-token" type="password" placeholder="粘贴从 developer.clashofclans.com 生成的 Bearer Token" autocomplete="off" spellcheck="false">
+                        <label class="cs-field">
+                            <span>结束日期</span>
+                            <input id="trend-end" type="date">
                         </label>
-                        <p class="muted cs-form-tip">适合固定公网 IP 或固定代理出口，无需保存账号密码。</p>
+                        <div class="cs-trends-btns">
+                            <button type="button" id="trend-pick-metrics">选择指标 (<span id="trend-metric-count">3</span>)</button>
+                            <button type="button" id="trend-run" class="primary">生成趋势图</button>
+                            <button type="button" id="trend-export-csv" disabled>导出 CSV</button>
+                        </div>
                     </div>
-
-                    <div class="cs-form-actions">
-                        <button type="submit" class="primary" id="cfg-save">保存凭证</button>
-                        <button type="button" id="cfg-clear" class="danger-ghost" hidden>解除绑定</button>
+                    <div class="cs-trends-players-box">
+                        <div class="cs-trends-players-head">
+                            <strong>选择玩家</strong>
+                            <span id="trend-player-count" class="muted"></span>
+                            <button type="button" id="trend-sel-all" class="plain">全选</button>
+                            <button type="button" id="trend-sel-none" class="plain">清空</button>
+                        </div>
+                        <div id="trend-player-chips" class="cs-chip-list"></div>
                     </div>
-                </form>
-            </div>
-
-            <div class="panel cs-config-panel">
-                <h2>连通性测试与每日快照</h2>
-                <form id="cfg-test-form" class="cs-inline-form">
-                    <input id="cfg-test-tag" type="text" value="#QRYU2892P" placeholder="测试用玩家标签">
-                    <button type="submit" id="cfg-test-btn">测试查询</button>
-                    <span id="cfg-test-result" class="muted"></span>
-                </form>
-                <div class="cs-setting-row">
-                    <label class="cs-switch-label">
-                        <input type="checkbox" id="cfg-auto-sync" checked>
-                        <span>每天首次打开「数据查询」时自动全量更新并记录每日快照</span>
-                    </label>
-                    <span id="cfg-last-sync" class="muted"></span>
+                    <div class="cs-trends-metrics-preview">
+                        <strong>已选指标：</strong>
+                        <span id="trend-metrics-summary" class="muted"></span>
+                    </div>
                 </div>
-                <div class="cs-db-stats" id="cfg-db-stats"></div>
-            </div>
-        </section>
-    </main>
+                <div id="trends-empty" class="panel placeholder">选择玩家与指标后点击「生成趋势图」。每日更新数据会自动记录当日快照。</div>
+                <div id="trends-charts" class="cs-charts-grid"></div>
+            </section>
+
+            <!-- 5. API 配置 -->
+            <section id="tab-config" class="cs-tab" hidden>
+                <div class="panel cs-config-panel">
+                    <div class="cs-config-head">
+                        <div>
+                            <h2>《部落冲突》官方 API 凭证</h2>
+                            <p class="muted">直接通过 Python 原生 HTTP 请求访问官方 API（无需 coc.py），凭证以 0600 权限仅保存在本机。</p>
+                        </div>
+                        <span id="cfg-status-badge" class="badge">未配置</span>
+                    </div>
+                    <p id="cfg-status-meta" class="muted cs-config-meta"></p>
+
+                    <form id="cfg-form" class="cs-config-form">
+                        <div class="segmented" role="group" aria-label="认证方式">
+                            <button type="button" class="seg-btn" data-auth-mode="developer" aria-pressed="true">开发者账号（推荐）</button>
+                            <button type="button" class="seg-btn" data-auth-mode="token" aria-pressed="false">静态 API Token</button>
+                        </div>
+
+                        <div id="cfg-dev-fields" class="cs-form-grid">
+                            <label class="cs-field">
+                                <span>开发者邮箱</span>
+                                <input id="cfg-email" type="email" placeholder="developer.clashofclans.com 注册邮箱" autocomplete="off">
+                            </label>
+                            <label class="cs-field">
+                                <span>开发者密码</span>
+                                <input id="cfg-password" type="password" placeholder="开发者账号密码" autocomplete="off">
+                            </label>
+                            <p class="muted cs-form-tip">系统会自动登录开发者后台，根据当前出口 IP 复用或创建名为 AutoClash 的 API Key，IP 变动时自动刷新。</p>
+                        </div>
+
+                        <div id="cfg-token-fields" class="cs-form-grid" hidden>
+                            <label class="cs-field cs-field-full">
+                                <span>官方 API Token</span>
+                                <input id="cfg-token" type="password" placeholder="粘贴从 developer.clashofclans.com 生成的 Bearer Token" autocomplete="off" spellcheck="false">
+                            </label>
+                            <p class="muted cs-form-tip">适合固定公网 IP 或固定代理出口，无需保存账号密码。</p>
+                        </div>
+
+                        <div class="cs-form-actions">
+                            <button type="submit" class="primary" id="cfg-save">保存凭证</button>
+                            <button type="button" id="cfg-clear" class="danger-ghost" hidden>解除绑定</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="panel cs-config-panel">
+                    <h2>连通性测试与每日快照</h2>
+                    <form id="cfg-test-form" class="cs-inline-form">
+                        <input id="cfg-test-tag" type="text" value="#QRYU2892P" placeholder="测试用玩家标签">
+                        <button type="submit" id="cfg-test-btn">测试查询</button>
+                        <span id="cfg-test-result" class="muted"></span>
+                    </form>
+                    <div class="cs-setting-row">
+                        <label class="cs-switch-label">
+                            <input type="checkbox" id="cfg-auto-sync" checked>
+                            <span>每天首次打开「数据查询」时自动全量更新并记录每日快照</span>
+                        </label>
+                        <span id="cfg-last-sync" class="muted"></span>
+                    </div>
+                    <div class="cs-db-stats" id="cfg-db-stats"></div>
+                </div>
+            </section>
+        </main>
+    </div>
 
     <!-- 玩家详情弹窗 -->
     <dialog id="player-detail-dialog" class="dialog cs-dialog-xl" aria-labelledby="pd-title">

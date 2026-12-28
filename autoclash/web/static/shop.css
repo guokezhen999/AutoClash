@@ -1,5 +1,4 @@
 .local { margin-left: auto }
-.shop { max-width: 1320px; margin: 0 auto; padding: 16px clamp(14px, 2vw, 28px) 24px }
 .shop .table-wrap { max-height: max(260px, calc(100dvh - 330px)) }
 .shop #token-input { min-width: 0 }
 .shop .token-panel { margin-bottom: 16px }
@@ -33,10 +32,10 @@
 #progress.warning { background: var(--amber-soft); color: var(--amber) }
 #error { background: var(--red-soft); color: var(--red) }
 .section-head, .section-foot { display: flex; align-items: center; flex-wrap: wrap; padding: 10px 14px; gap: 10px }
-.section-head h2 { display: flex; align-items: center; gap: 8px }
-.section-head small { margin: 0; font-size: 12px; background: var(--surface-hover); padding: 1px 8px; border-radius: 12px }
-.section-head input, .section-head select { margin-left: auto; font-size: 13px; max-width: 100% }
-.section-head select { max-width: min(350px, 100%) }
+.shop h1 { display: flex; align-items: center; gap: 8px }
+.shop h1 small { font-size: 12px; font-weight: 600; background: #e6edf4; padding: 1px 8px; border-radius: 6px }
+.section-head input { width: 220px; max-width: 100% }
+#filter { max-width: min(350px, 100%) }
 .section-foot { border-top: 1px solid var(--line); padding-block: 11px; font-size: 13px; color: var(--muted) }
 .section-foot button { font-size: 12px; padding: 4px 10px }
 #clear { border: none; color: var(--accent) }
@@ -63,7 +62,6 @@
 .empty-area svg { width: 55px; height: 48px; color: var(--accent); margin: 0 auto 8px }
 .empty-area strong { display: block; font-size: 15px; color: var(--ink-soft); margin-bottom: 4px }
 @media (max-width: 780px) {
-    .shop { padding: 18px 12px 30px }
     .shop .section-head, .shop .section-foot { padding: 12px }
     .token-bar, .token-form { padding: 12px }
     .token-actions { margin-left: 0; width: 100% }

@@ -1,4 +1,5 @@
 import {ICONS, api, byId, devicePath, element} from './api.js';
+import {initSidebarToggle} from './sidebar.js';
 import {initAccountNames} from './account_names.js';
 import {firstIssue, runKindLabel, navigate, parseHash, setArmyCatalog, setClanGamesCatalog, setMagicItemCatalog} from './state.js';
 import {DEFAULT_SPECIAL_MODE, renderSpecialView, resolveSpecialMode} from './special_view.js';
@@ -101,28 +102,6 @@ function syncNavLive(live) {
         }
     }
     syncLaunchLive(live);
-}
-
-function initSidebarToggle() {
-    const key = 'autoclash:sidebarCollapsed';
-    const button = byId('sidebar-toggle');
-    const content = byId('sidebar-content');
-    const setCollapsed = collapsed => {
-        byId('device-layout').classList.toggle('sidebar-collapsed', collapsed);
-        content.hidden = collapsed;
-        button.setAttribute('aria-expanded', String(!collapsed));
-        button.title = collapsed ? '展开 ADB 设备栏' : '收起 ADB 设备栏';
-        button.setAttribute('aria-label', button.title);
-    };
-    try {
-        setCollapsed(localStorage.getItem(key) === 'true');
-    } catch {}
-    button.onclick = () => {
-        setCollapsed(!content.hidden);
-        try {
-            localStorage.setItem(key, String(content.hidden));
-        } catch {}
-    };
 }
 
 function sidebar() {
@@ -657,7 +636,7 @@ async function act(kind, payload) {
 }
 
 // Initialize modules
-initSidebarToggle();
+initSidebarToggle('autoclash:sidebarCollapsed', 'ADB 设备栏');
 initAccountNames(() => {
     if (['config', 'special'].includes(route.page)) renderActiveView(true);
     if (route.page === 'statistics') renderStatisticsRows();
