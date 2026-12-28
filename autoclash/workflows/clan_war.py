@@ -390,7 +390,11 @@ def _deploy_war_army(device, frame, direction, templates, rng, record, *, deploy
         if detect_clan_war(frame)['state'] != 'BATTLE':
             return frame
 
-    troops = [n for n, c in cards.items() if c.kind == UnitType.TROOP and (allowed is None or n in allowed)]
+    troops = [
+        n for n, c in cards.items()
+        if c.kind in (UnitType.TROOP, UnitType.LIMITED_TROOP)
+        and (allowed is None or n in allowed)
+    ]
     heroes = [n for n, c in cards.items() if c.kind == UnitType.HERO and (allowed is None or n in allowed)]
     machines = [n for n, c in cards.items() if c.kind == UnitType.SIEGE and (allowed is None or n in allowed)][:1]
     rng.shuffle(heroes)

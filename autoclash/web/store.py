@@ -10,6 +10,7 @@ from autoclash.runner.queue import TASKS, build_queue, normalize_advanced_search
 from autoclash.vision.army_catalog import (
     army_catalog_payload,
     default_army_units,
+    limited_troop_units,
     normalize_army_units,
 )
 from autoclash.vision.clan_games_catalog import (
@@ -166,8 +167,26 @@ def _dump_clan_games(cfg):
     return json.dumps(normalized, ensure_ascii=False)
 
 
+def _merge_default_limited(units, excluded):
+    limited = limited_troop_units()
+    if not limited:
+        return list(units)
+    excluded_set = set(excluded)
+    extra = [unit_id for unit_id in limited if unit_id not in excluded_set]
+    if not extra:
+        return list(units)
+    return list(normalize_army_units([*units, *extra], strict=False))
+
+
 def _parse_deploy_units(raw):
-    return list(normalize_army_units(_parse_json(raw), strict=False))
+    parsed = _parse_json(raw)
+    if parsed is None:
+        return list(default_army_units())
+    if isinstance(parsed, dict):
+        units = normalize_army_units(parsed.get('units'), strict=False)
+        return _merge_default_limited(units, parsed.get('excluded_limited') or ())
+    units = normalize_army_units(parsed, strict=False)
+    return _merge_default_limited(units, ())
 
 
 def _dump_deploy_units(units):
@@ -175,7 +194,36 @@ def _dump_deploy_units(units):
     defaults = list(default_army_units())
     if defaults and normalized == defaults:
         return None
-    return json.dumps(normalized, ensure_ascii=False)
+    excluded = [unit_id for unit_id in limited_troop_units() if unit_id not in normalized]
+    return json.dumps({'units': normalized, 'excluded_limited': excluded}, ensure_ascii=False)
+
+
+def _parse_army_styles(raw):
+    parsed = _parse_json(raw) or []
+    limited = limited_troop_units()
+    result = []
+    for style in parsed:
+        if not isinstance(style, dict):
+            continue
+        item = {key: value for key, value in style.items() if key != '_excluded_limited'}
+        if limited and isinstance(item.get('deploy_units'), list):
+            excluded = set(style.get('_excluded_limited') or ())
+            missing = [unit_id for unit_id in limited if unit_id not in excluded and unit_id not in item['deploy_units']]
+            if missing:
+                item['deploy_units'] = [*item['deploy_units'], *missing]
+        result.append(item)
+    return result
+
+
+def _dump_army_styles(styles):
+    limited = limited_troop_units()
+    dumped = []
+    for style in styles or ():
+        item = dict(style)
+        deploy = set(item.get('deploy_units') or ())
+        item['_excluded_limited'] = [unit_id for unit_id in limited if unit_id not in deploy]
+        dumped.append(item)
+    return json.dumps(dumped, ensure_ascii=False)
 
 
 def _account(row):
@@ -193,7 +241,7 @@ def _account(row):
                 clan_games=_parse_clan_games(row['clan_games']),
                 deploy_units=_parse_deploy_units(row['deploy_units']),
                 siege_priority=_parse_json(row['siege_priority']) or [],
-                army_styles=_parse_json(row['army_styles']) or [],
+                army_styles=_parse_army_styles(row['army_styles']),
                 event_rewards=bool(row['event_rewards']),
                 wall_threshold=row['wall_threshold'], wall_spend_percent=row['wall_spend_percent'],
                 donate_reinforcements=bool(row['donate_reinforcements']),
@@ -459,9 +507,11 @@ class Store:
             fields['home_enabled' if key == 'enabled' else key] = value
         adv_patch = fields.pop('advanced_search', None)
         cg_patch = fields.pop('clan_games', None)
-        for key in ('sell_items', 'buy_items', 'siege_priority', 'army_styles'):
+        for key in ('sell_items', 'buy_items', 'siege_priority'):
             if key in fields:
                 fields[key] = json.dumps(fields[key], ensure_ascii=False)
+        if 'army_styles' in fields:
+            fields['army_styles'] = _dump_army_styles(fields['army_styles'])
         if 'deploy_units' in fields:
             fields['deploy_units'] = _dump_deploy_units(fields['deploy_units'])
         with self.db:

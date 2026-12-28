@@ -150,6 +150,7 @@ class ArmyCatalogTests(unittest.TestCase):
         categories = {spec.category: spec.category_label for spec in catalog.values()}
         self.assertEqual(categories, {
             'troop': '兵种',
+            'limited_troop': '限时兵种',
             'spell': '法术',
             'hero': '英雄',
             'siege': '攻城机器',
@@ -163,6 +164,8 @@ class ArmyCatalogTests(unittest.TestCase):
 
         defaults = set(default_army_units())
         self.assertIn('飞龙', defaults)
+        self.assertIn('英雄猎手', defaults)
+        self.assertIn('饼干皮卡', defaults)
         self.assertIn('弓箭女皇', defaults)
         self.assertIn('飞艇', defaults)
         self.assertIn('空中战车', defaults)
@@ -372,6 +375,7 @@ class HomeArmyStoreAndApiTests(unittest.TestCase):
         categories = {item['category']: item['category_label'] for item in units}
         self.assertEqual(categories, {
             'troop': '兵种',
+            'limited_troop': '限时兵种',
             'spell': '法术',
             'hero': '英雄',
             'siege': '攻城机器',

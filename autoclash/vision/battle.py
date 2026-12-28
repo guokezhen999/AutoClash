@@ -22,6 +22,7 @@ _HUD_BOXES = (
 
 
 class UnitType(Enum):
+    LIMITED_TROOP = '限时兵种'
     TROOP = '兵种'
     SIEGE = '攻城机器'
     HERO = '英雄'
@@ -60,7 +61,7 @@ def load_templates(directory=ARMY_DIR):
                 raise ValueError(f'需要有效的卡槽头像模板：{path}')
             templates[path.stem] = Template(kind, image)
     if not templates:
-        raise ValueError(f'{directory} 下未找到分类模板，请检查兵种、攻城机器、英雄、法术子目录')
+        raise ValueError(f'{directory} 下未找到分类模板，请检查兵种、限时兵种、攻城机器、英雄、法术子目录')
     return templates
 
 

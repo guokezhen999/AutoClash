@@ -49,8 +49,9 @@ export const ARMY_CATEGORY_ORDER = [
     ['spell', '法术'],
     ['hero', '英雄'],
     ['siege', '攻城机器'],
+    ['limited_troop', '限时兵种'],
 ];
-const DEPLOY_ENTRY_CATEGORIES = new Set(['troop', 'hero', 'siege']);
+const DEPLOY_ENTRY_CATEGORIES = new Set(['troop', 'limited_troop', 'hero', 'siege']);
 
 let magicItemCatalog = {sell: [], buy: []};
 let clanGamesCatalog = [];

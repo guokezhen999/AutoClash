@@ -12,8 +12,9 @@ ARMY_CATEGORIES: tuple[tuple[str, str], ...] = (
     ('spell', '法术'),
     ('hero', '英雄'),
     ('siege', '攻城机器'),
+    ('limited_troop', '限时兵种'),
 )
-DEPLOY_ENTRY_CATEGORIES = frozenset({'troop', 'hero', 'siege'})
+DEPLOY_ENTRY_CATEGORIES = frozenset({'troop', 'limited_troop', 'hero', 'siege'})
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,7 @@ def _catalog_signature(root: Path) -> tuple:
 
 
 def load_army_catalog(root: Path | None = None) -> dict[str, ArmyUnitSpec]:
-    """Discover deployable Home Village units from res/template/army/{兵种,法术,英雄,攻城机器}."""
+    """Discover deployable Home Village units from res/template/army/{兵种,限时兵种,法术,英雄,攻城机器}."""
     base = Path(root).resolve() if root is not None else ARMY_DIR.resolve()
     sig = _catalog_signature(base)
     cached = _CACHE.get(base)
@@ -83,6 +84,11 @@ def load_army_catalog(root: Path | None = None) -> dict[str, ArmyUnitSpec]:
 def default_army_units(root: Path | None = None) -> tuple[str, ...]:
     catalog = load_army_catalog(root)
     return tuple(spec.id for spec in catalog.values() if spec.default)
+
+
+def limited_troop_units(root: Path | None = None) -> tuple[str, ...]:
+    catalog = load_army_catalog(root)
+    return tuple(spec.id for spec in catalog.values() if spec.category == 'limited_troop')
 
 
 def get_army_unit_icon_path(unit_id: str, root: Path | None = None) -> Path | None:

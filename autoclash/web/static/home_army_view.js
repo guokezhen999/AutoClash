@@ -338,7 +338,8 @@ function initHomeArmyView() {
     new ResizeObserver(revealActivePlan).observe(byId('ha-style-list'));
     byId('ha-add').onclick = () => {
         const {styles} = currentState;
-        styles.push({name: '', mode: 'all', match_troops: [], deploy_units: []});
+        const limited = getArmyCatalog().filter(unit => unit.category === 'limited_troop').map(unit => unit.id);
+        styles.push({name: '', mode: 'all', match_troops: [], deploy_units: limited});
         renderPlan(styles.length - 1);
         byId('ha-name').focus();
     };
@@ -376,12 +377,21 @@ function initHomeArmyView() {
             const result = await api('/home-army/catalog');
             if (session !== currentState || !dialog.open) return;
             if (Array.isArray(result?.units)) {
+                const prevIds = new Set(getArmyCatalog().map(item => item.id));
                 const fallback = session.fallback;
                 const defaults = defaultArmyUnits();
                 const wasDefault = fallback.deploy_units.length === defaults.length
                     && defaults.every((id, i) => fallback.deploy_units[i] === id);
                 setArmyCatalog(result.units);
-                fallback.deploy_units = wasDefault ? defaultArmyUnits() : normalizeArmyUnits(fallback.deploy_units);
+                const newLimited = result.units
+                    .filter(item => item.category === 'limited_troop' && !prevIds.has(item.id))
+                    .map(item => item.id);
+                fallback.deploy_units = wasDefault
+                    ? defaultArmyUnits()
+                    : normalizeArmyUnits([...fallback.deploy_units, ...newLimited]);
+                for (const style of session.styles) {
+                    style.deploy_units = normalizeArmyUnits([...style.deploy_units, ...newLimited]);
+                }
                 renderPlan(session.index);
             }
         } catch (error) {

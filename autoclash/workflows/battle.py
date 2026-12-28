@@ -533,7 +533,11 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
         return [name for name, card in cards.items()
                 if card.kind == kind and (allowed is None or name in allowed)]
 
-    troops = selected(UnitType.TROOP)
+    troops = [
+        name for name, card in cards.items()
+        if card.kind in (UnitType.TROOP, UnitType.LIMITED_TROOP)
+        and (allowed is None or name in allowed)
+    ]
     heroes = selected(UnitType.HERO)
     machines = selected(UnitType.SIEGE)[:1]
     rng.shuffle(heroes)
