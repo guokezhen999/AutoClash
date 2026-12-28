@@ -201,6 +201,12 @@ class SearchService:
         result = self.store.add_players_bulk(group_type, tags)
         return {**result, 'parsed': len(tags)}
 
+    def import_workbench_players(self, group_type: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+        if not items:
+            raise ValueError('请至少选择一个有效的工作台账号。')
+        result = self.store.add_players_bulk_items(group_type, items)
+        return {**result, 'selected': len(items)}
+
     # ---------- Clan CRUD ----------
     async def add_clan(self, tag: str, *, fetch_now: bool = True) -> dict[str, Any]:
         clan = self.store.add_clan(tag)

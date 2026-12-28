@@ -273,6 +273,7 @@ PLAYER_INFO_FIELDS: list[dict[str, Any]] = [
     {'key': 'clan_tag', 'label': '部落标签', 'type': 'str', 'default': False, 'chartable': False},
     {'key': 'role', 'label': '职位', 'type': 'str', 'default': False, 'chartable': False},
     {'key': 'war_stars', 'label': '战星', 'type': 'int', 'default': True, 'chartable': True},
+    {'key': 'league_name', 'label': '联赛等级', 'type': 'str', 'default': True, 'chartable': False},
     {'key': 'trophies', 'label': '奖杯', 'type': 'int', 'default': True, 'chartable': True},
     {'key': 'best_trophies', 'label': '最高奖杯', 'type': 'int', 'default': False, 'chartable': True},
     {'key': 'legend_trophies', 'label': '传奇奖杯', 'type': 'int', 'default': False, 'chartable': True},
@@ -513,14 +514,7 @@ def normalize_player_payload(raw: dict[str, Any]) -> dict[str, Any]:
 
     clan = raw.get('clan') or {}
     clan_badge = (clan.get('badgeUrls') or {}).get('medium') or (clan.get('badgeUrls') or {}).get('small')
-    league_tier = raw.get('leagueTier') or {}
-    league = raw.get('league') or {}
-    league_name = league_tier.get('name') or league.get('name') or ''
-    league_icon = (
-        (league_tier.get('iconUrls') or {}).get('small')
-        or (league.get('iconUrls') or {}).get('small')
-        or (league.get('iconUrls') or {}).get('tiny')
-    )
+    league_name, league_icon = _extract_league(raw)
     legend_stats = raw.get('legendStatistics') or {}
     capital_gold = int(raw.get('clanCapitalContributions') or capital_from_ach or 0)
 
@@ -572,6 +566,35 @@ def normalize_player_payload(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _extract_league(raw: dict[str, Any]) -> tuple[str, str | None]:
+    league_tier = raw.get('leagueTier') or {}
+    league = raw.get('league') or {}
+    league_name = league_tier.get('name') or league.get('name') or ''
+    league_icon = (
+        (league_tier.get('iconUrls') or {}).get('small')
+        or (league.get('iconUrls') or {}).get('small')
+        or (league.get('iconUrls') or {}).get('tiny')
+    )
+    return league_name, league_icon
+
+
+def _normalize_member_summary(m: dict[str, Any]) -> dict[str, Any]:
+    league_name, league_icon = _extract_league(m)
+    return {
+        'tag': m.get('tag'),
+        'name': m.get('name'),
+        'role': m.get('role'),
+        'town_hall': int(m.get('townHallLevel') or 0),
+        'exp_level': int(m.get('expLevel') or 0),
+        'league_name': league_name,
+        'league_icon_url': league_icon,
+        'trophies': int(m.get('trophies') or 0),
+        'donations': int(m.get('donations') or 0),
+        'received': int(m.get('donationsReceived') or 0),
+        'clan_rank': int(m.get('clanRank') or 0),
+    }
+
+
 def normalize_clan_payload(raw: dict[str, Any]) -> dict[str, Any]:
     """Normalize raw CoC Official API v1 /clans/{tag} response."""
     badge = (raw.get('badgeUrls') or {}).get('medium') or (raw.get('badgeUrls') or {}).get('small')
@@ -617,17 +640,7 @@ def normalize_clan_payload(raw: dict[str, Any]) -> dict[str, Any]:
                 for lb in (raw.get('labels') or []) if isinstance(lb, dict)
             ],
             'member_summary': [
-                {
-                    'tag': m.get('tag'),
-                    'name': m.get('name'),
-                    'role': m.get('role'),
-                    'town_hall': int(m.get('townHallLevel') or 0),
-                    'exp_level': int(m.get('expLevel') or 0),
-                    'trophies': int(m.get('trophies') or 0),
-                    'donations': int(m.get('donations') or 0),
-                    'received': int(m.get('donationsReceived') or 0),
-                    'clan_rank': int(m.get('clanRank') or 0),
-                }
+                _normalize_member_summary(m)
                 for m in (raw.get('memberList') or []) if isinstance(m, dict)
             ],
         },

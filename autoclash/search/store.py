@@ -446,6 +446,36 @@ class SearchStore:
                     skipped += 1
         return {'added': added, 'skipped': skipped}
 
+    def add_players_bulk_items(self, group_type: str, items: list[dict[str, Any]]) -> dict[str, int]:
+        self._validate_group(group_type)
+        now = _now_iso()
+        added = 0
+        skipped = 0
+        seen: set[str] = set()
+        with self.db:
+            for item in items:
+                raw_tag = str(item.get('tag') or '')
+                try:
+                    clean = normalize_tag(raw_tag)
+                except ValueError:
+                    skipped += 1
+                    continue
+                if clean in seen:
+                    skipped += 1
+                    continue
+                seen.add(clean)
+                clean_note = str(item.get('note') or '').strip() or None
+                cur = self.db.execute(
+                    '''INSERT OR IGNORE INTO players(tag, group_type, note, created_at)
+                       VALUES (?, ?, ?, ?)''',
+                    (clean, group_type, clean_note, now),
+                )
+                if cur.rowcount:
+                    added += 1
+                else:
+                    skipped += 1
+        return {'added': added, 'skipped': skipped}
+
     def edit_player(
         self,
         group_type: str,

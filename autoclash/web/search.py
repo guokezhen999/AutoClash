@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from autoclash.search.catalog import normalize_tag
 from autoclash.search.client import ClashApiError, ClashAuthError, ClashNotFoundError
 from autoclash.search.service import SearchService
 
@@ -58,6 +59,15 @@ class BulkImportBody(_Strict):
     text: str = Field(min_length=1, max_length=500_000)
 
 
+class WorkbenchImportItem(_Strict):
+    tag: str = Field(min_length=1, max_length=32)
+    note: Optional[str] = Field(default=None, max_length=300)
+
+
+class WorkbenchImportBody(_Strict):
+    items: list[WorkbenchImportItem] = Field(min_length=1, max_length=1000)
+
+
 class ClanCreateBody(_Strict):
     tag: str = Field(min_length=1, max_length=32)
     fetch_now: bool = True
@@ -89,6 +99,13 @@ def _svc(request: Request) -> SearchService:
     if svc is None:
         raise HTTPException(503, '数据查询模块尚未初始化')
     return svc
+
+
+def _workbench_store(request: Request):
+    store = getattr(request.app.state, 'store', None)
+    if store is None:
+        raise HTTPException(503, '工作台数据存储尚未初始化')
+    return store
 
 
 def _raise_api_error(exc: Exception) -> None:
@@ -265,6 +282,79 @@ async def search_delete_player(request: Request, group: str, tag: str):
 async def search_import_players(request: Request, group: str, body: BulkImportBody):
     try:
         return _svc(request).import_players(group, body.text)
+    except Exception as exc:
+        _raise_api_error(exc)
+
+
+@router.get('/api/search/workbench/devices')
+async def search_workbench_devices(request: Request, group: str = Query(default='my_player')):
+    try:
+        svc = _svc(request)
+        wb_store = _workbench_store(request)
+        existing_tags = {p['tag'] for p in svc.store.list_players(group)}
+        device_rows = wb_store.db.execute(
+            'SELECT serial, model, last_seen_at, scan_id FROM devices ORDER BY serial'
+        ).fetchall()
+        devices = []
+        for dev in device_rows:
+            scan_id = dev['scan_id']
+            acc_rows = (
+                wb_store.db.execute(
+                    '''SELECT id, display_name, village, tag, town_hall
+                       FROM accounts WHERE serial=? AND scan_id=? ORDER BY position''',
+                    (dev['serial'], scan_id),
+                ).fetchall()
+                if scan_id
+                else []
+            )
+            accounts = []
+            valid_count = 0
+            new_count = 0
+            for row in acc_rows:
+                raw_tag = (row['tag'] or '').strip()
+                norm_tag = ''
+                valid_tag = False
+                if raw_tag:
+                    try:
+                        norm_tag = normalize_tag(raw_tag)
+                        valid_tag = True
+                    except ValueError:
+                        norm_tag = raw_tag
+                already_in_group = valid_tag and (norm_tag in existing_tags)
+                if valid_tag:
+                    valid_count += 1
+                    if not already_in_group:
+                        new_count += 1
+                accounts.append({
+                    'id': row['id'],
+                    'name': row['display_name'] or '',
+                    'village': row['village'] or '',
+                    'tag': norm_tag,
+                    'town_hall': row['town_hall'],
+                    'valid_tag': valid_tag,
+                    'already_in_group': already_in_group,
+                })
+            devices.append({
+                'serial': dev['serial'],
+                'model': dev['model'] or dev['serial'],
+                'last_seen_at': dev['last_seen_at'],
+                'account_count': len(accounts),
+                'valid_count': valid_count,
+                'new_count': new_count,
+                'accounts': accounts,
+            })
+        return {'group': group, 'devices': devices}
+    except Exception as exc:
+        _raise_api_error(exc)
+
+
+@router.post('/api/search/players/{group}/import-workbench')
+async def search_import_workbench_players(request: Request, group: str, body: WorkbenchImportBody):
+    try:
+        return _svc(request).import_workbench_players(
+            group,
+            [item.model_dump() for item in body.items],
+        )
     except Exception as exc:
         _raise_api_error(exc)
 

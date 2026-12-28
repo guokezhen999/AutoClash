@@ -1,211 +1,2109 @@
+/* Data Query (/search) — Cohesive Redesign aligned with AutoClash */
+
 .local { margin-left: auto }
-.cs-main { max-width: 1460px }
+
+.cs-main {
+    max-width: 1440px;
+    padding-bottom: 36px;
+}
 .cs-main:has(:is(#tab-players, #tab-clans):not([hidden])) { max-width: none }
 .cs-custom-tabs { display: contents }
 .cs-danger-text { color: var(--red) !important }
 
+/* Normalize email / date / textarea inputs to match styles.css */
+.cs-main input[type=email],
+.cs-main input[type=date],
+.cs-dialog input[type=email],
+.cs-dialog input[type=date],
+.cs-dialog textarea {
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--ink);
+    font-family: inherit;
+    transition: border-color 0.14s, box-shadow 0.14s;
+}
+.cs-main input[type=email]:focus,
+.cs-main input[type=date]:focus,
+.cs-dialog input[type=email]:focus,
+.cs-dialog input[type=date]:focus,
+.cs-dialog textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(13, 122, 111, 0.14);
+}
+.cs-main button svg,
+.cs-dialog button svg,
+.cs-banner svg,
+.cs-search-field svg,
+.cs-empty-state svg,
+.cs-file-btn svg,
+.cs-verify-inline summary svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+}
+.cs-main .primary svg,
+.cs-dialog .primary svg {
+    fill: none;
+}
+
+/* Page Header */
+.cs-page-head {
+    align-items: center;
+    margin-bottom: 14px;
+}
+.cs-auth-link {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border: 1px solid transparent;
+    transition: filter 0.14s, border-color 0.14s;
+}
+.cs-auth-link::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: none;
+}
+.cs-auth-link.online { border-color: var(--accent-border) }
+.cs-auth-link.warn { border-color: var(--amber-border) }
+.cs-auth-link:hover { filter: brightness(0.96) }
+
+/* Status & Error Banners */
 .cs-banner {
-    display: flex; align-items: center; gap: 10px;
-    padding: 10px 14px; border-radius: var(--radius); margin-bottom: 14px; font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    margin-bottom: 14px;
+    font-size: 13px;
+    border: 1px solid transparent;
 }
-.cs-banner.info { background: var(--accent-soft); color: var(--accent) }
-.cs-banner.info i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.2s infinite; flex: none }
-.cs-banner.error { background: var(--red-soft); color: var(--red) }
+.cs-banner.info {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-hover);
+}
+.cs-banner.info i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 1.2s infinite;
+    flex: none;
+}
+.cs-banner.error {
+    background: var(--red-soft);
+    border-color: var(--red-border);
+    color: var(--red);
+}
+.cs-banner svg {
+    width: 17px;
+    height: 17px;
+}
+.cs-banner-close {
+    margin-left: auto;
+    padding: 3px;
+    color: inherit;
+}
+.cs-banner-close svg { width: 15px; height: 15px }
 
-/* Lookup */
-.cs-lookup-panel { padding: 18px 20px; margin-bottom: 16px }
-.cs-lookup-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px }
-.cs-lookup-bar input { min-width: 0; font-size: 14px }
-.cs-lookup-bar .seg-btn { flex: 1; padding: 6px 12px; font-size: 13px }
-#lookup-submit { padding-inline: 16px }
-#lookup-submit svg { fill: none }
-.cs-lookup-examples { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; font-size: 12.5px }
-.mini-link { padding: 2px 8px; font-size: 12.5px; color: var(--accent) }
+/* Reusable Pills, Inputs & Empty States */
+.cs-count-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    color: var(--ink-soft);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.cs-code-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    color: var(--ink-soft);
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.cs-search-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 260px;
+    max-width: 100%;
+}
+.cs-search-field svg {
+    position: absolute;
+    left: 10px;
+    width: 15px;
+    height: 15px;
+    color: var(--muted);
+    pointer-events: none;
+}
+.cs-search-field input {
+    width: 100%;
+    padding-left: 32px;
+    height: 34px;
+}
+.cs-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 48px 24px;
+    gap: 8px;
+}
+.cs-empty-state svg {
+    width: 58px;
+    height: 50px;
+    color: var(--accent);
+    opacity: 0.85;
+    margin-bottom: 4px;
+}
+.cs-empty-state strong {
+    font-size: 15.5px;
+    font-weight: 650;
+    color: var(--ink);
+}
+.cs-empty-state p {
+    max-width: 440px;
+    font-size: 13px;
+}
+.cs-empty-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+/* ---------- 1. Online Lookup Tab ---------- */
+.cs-lookup-panel {
+    padding: 18px 20px 14px;
+    margin-bottom: 16px;
+}
+.cs-lookup-seg .seg-btn {
+    padding: 6px 14px;
+    font-size: 13px;
+    height: 36px;
+}
+.cs-lookup-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+}
+.cs-tag-input-wrap {
+    display: flex;
+    align-items: center;
+    background: var(--surface);
+    border: 1.5px solid var(--line-strong);
+    border-radius: var(--radius);
+    overflow: hidden;
+    height: 42px;
+    transition: border-color 0.14s, box-shadow 0.14s;
+}
+.cs-tag-input-wrap:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(13, 122, 111, 0.14);
+}
+.cs-tag-input-sm { height: 36px; border-width: 1px }
+.cs-tag-prefix {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 100%;
+    background: var(--surface-subtle);
+    border-right: 1px solid var(--line);
+    color: var(--accent);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 15px;
+    font-weight: 700;
+    flex: none;
+    user-select: none;
+}
+.cs-tag-input-sm .cs-tag-prefix { width: 32px; font-size: 13px }
+.cs-tag-input-wrap input {
+    border: 0;
+    background: transparent;
+    border-radius: 0;
+    height: 100%;
+    flex: 1;
+    min-width: 0;
+    padding: 0 12px;
+    font-size: 14px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.cs-tag-input-wrap input::placeholder {
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    font-size: 13.5px;
+    color: #8898aa;
+}
+.cs-tag-input-wrap input:focus { box-shadow: none }
+.cs-lookup-btn {
+    height: 42px;
+    padding: 0 18px;
+    font-size: 13.5px;
+    border-radius: var(--radius);
+}
+
+.cs-lookup-meta-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    margin-top: 12px;
+}
+.cs-quick-chips {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12.5px;
+}
+.cs-recent-chips {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.cs-tag-chip {
+    padding: 3px 10px;
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    border-radius: 999px;
+}
+.cs-tag-chip:hover:not(:disabled) {
+    background: #d6efe9;
+    border-color: var(--accent);
+}
+.cs-tag-chip.is-recent {
+    color: var(--ink-soft);
+    background: var(--surface-subtle);
+    border-color: var(--line);
+    font-family: inherit;
+}
+.cs-tag-chip.is-recent:hover:not(:disabled) {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+}
+
 .cs-verify-inline { margin-left: auto }
-.cs-verify-inline summary { cursor: pointer; color: var(--muted); font-size: 12.5px }
-.cs-inline-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px }
-.cs-lookup-result { margin-top: 14px }
-
-/* Toolbars & Tables */
-.cs-toolbar {
-    display: flex; align-items: center; justify-content: space-between;
-    flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line);
+.cs-verify-inline summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    color: var(--ink-soft);
+    font-size: 12.5px;
+    font-weight: 550;
+    list-style: none;
+    padding: 4px 9px;
+    border-radius: var(--radius-sm);
+    transition: background 0.14s, color 0.14s;
 }
-.cs-toolbar-left, .cs-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
-.cs-toolbar-left input { width: 220px; max-width: 100% }
-.cs-table-wrap { max-height: max(320px, calc(100dvh - 320px)); overflow: auto }
-.cs-table { width: 100%; border-collapse: collapse; font-size: 13px }
-.cs-table th, .cs-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: center }
-.cs-table th { position: sticky; top: 0; z-index: 2; background: var(--surface-subtle); font-size: 12.5px; color: var(--muted); user-select: none }
-.cs-table th.sortable { cursor: pointer }
-.cs-table th.sortable:hover { color: var(--ink) }
-.cs-table th .col-icon { width: 22px; height: 22px; object-fit: contain; vertical-align: middle }
-.cs-table td.align-left, .cs-table th.align-left { text-align: left }
-.cs-table tbody tr:hover { background: var(--surface-subtle) }
-.cs-table tbody tr.chosen { background: #f1faf8 }
-.cs-table .cell-inline { display: inline-flex; align-items: center; gap: 6px }
-.cs-table .cell-icon { width: 20px; height: 20px; object-fit: contain; flex: none }
-.cs-table .row-ops { display: inline-flex; gap: 4px }
-.cs-table .row-ops button { padding: 3px 8px; font-size: 12px }
-.cs-table-foot { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12.5px }
+.cs-verify-inline summary::-webkit-details-marker { display: none }
+.cs-verify-inline summary svg { width: 15px; height: 15px; color: var(--accent) }
+.cs-verify-inline summary:hover,
+.cs-verify-inline[open] summary {
+    background: var(--surface-hover);
+    color: var(--accent);
+}
+.cs-verify-inline[open] { width: 100% }
+.cs-verify-box {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 12px 14px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+}
+.cs-verify-box input { flex: 1 1 180px; min-width: 0; height: 34px }
+.cs-verify-status { font-size: 12.5px; font-weight: 600 }
+.cs-verify-status.is-ok { color: var(--accent) }
+.cs-verify-status.is-err { color: var(--red) }
 
-/* Player & Clan Detail Cards */
-.cs-detail-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 18px 20px }
-.cs-detail-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line) }
-.cs-detail-title { display: flex; align-items: center; gap: 12px }
-.cs-detail-title .th-hero { width: 52px; height: 52px; object-fit: contain; flex: none }
-.cs-detail-title h3 { font-size: 19px; margin: 0 }
-.cs-detail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+.cs-lookup-result { margin-top: 16px }
+
+/* ---------- 2. Toolbars & Data Tables ---------- */
+.cs-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+}
+.cs-toolbar-left,
+.cs-toolbar-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.cs-group-manage {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+.mini-link { padding: 3px 8px; font-size: 12.5px; color: var(--accent) }
+.cs-toolbar-actions button { height: 34px; padding: 0 11px; font-size: 13px }
+.cs-toolbar-actions button svg { width: 15px; height: 15px }
+
+.cs-table-wrap {
+    max-height: max(360px, calc(100dvh - 340px));
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.cs-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.cs-table th,
+.cs-table td {
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+    text-align: center;
+    vertical-align: middle;
+}
+.cs-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--surface-subtle);
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--ink-soft);
+    user-select: none;
+    box-shadow: inset 0 -1px 0 var(--line);
+}
+.cs-table th.sortable { cursor: pointer; transition: color 0.12s, background 0.12s }
+.cs-table th.sortable:hover { color: var(--accent); background: #edf3f8 }
+.cs-table th.is-sorted { color: var(--accent) }
+.cs-table th .col-icon { width: 24px; height: 24px; object-fit: contain; vertical-align: middle }
+.cs-table td.align-left,
+.cs-table th.align-left { text-align: left }
+
+/* Sticky left checkbox + identity columns for wide tables */
+.cs-table th.col-pick,
+.cs-table td.col-pick {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    width: 42px;
+    min-width: 42px;
+    padding-inline: 12px 6px;
+    background: var(--surface);
+}
+.cs-table thead th.col-pick {
+    z-index: 5;
+    background: var(--surface-subtle);
+}
+.cs-table th.col-sticky-name,
+.cs-table td.col-sticky-name {
+    position: sticky;
+    left: 42px;
+    z-index: 2;
+    background: var(--surface);
+    box-shadow: inset -1px 0 0 var(--line);
+}
+.cs-table thead th.col-sticky-name {
+    z-index: 5;
+    background: var(--surface-subtle);
+}
+
+.cs-table tbody tr { transition: background 0.1s }
+.cs-table tbody tr:hover td { background: #f6fafc }
+.cs-table tbody tr.chosen td { background: #eef9f6 }
+.cs-table tbody tr.chosen td.col-pick { box-shadow: inset 3px 0 0 var(--accent) }
+.cs-table tbody tr:last-child td { border-bottom: 0 }
+
+.cs-row-identity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 140px;
+}
+.cs-row-identity img { width: 24px; height: 24px; object-fit: contain; flex: none }
+.cs-row-identity-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    line-height: 1.25;
+}
+.cs-row-link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font-weight: 650;
+    font-size: 13.5px;
+    text-align: left;
+    gap: 6px;
+}
+.cs-row-link:hover:not(:disabled) {
+    background: transparent;
+    color: var(--accent);
+    text-decoration: underline;
+}
+.cs-row-subtag {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.cs-table .cell-inline { display: inline-flex; align-items: center; gap: 6px }
+.cs-table .cell-icon { width: 22px; height: 22px; object-fit: contain; flex: none }
+.cs-cell-max {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: #e6f6ee;
+    color: #0d7a4a;
+    font-weight: 700;
+}
+.cs-cell-zero { color: #a7b5c4 }
+
+.cs-role-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: #eef3f8;
+    color: var(--ink-soft);
+}
+.cs-role-pill.leader { background: var(--amber-soft); color: var(--amber) }
+.cs-role-pill.coLeader, .cs-role-pill.co_leader { background: var(--blue-soft); color: var(--blue) }
+.cs-role-pill.admin, .cs-role-pill.elder { background: var(--accent-soft); color: var(--accent) }
+
+.cs-bool-pill {
+    display: inline-flex;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+.cs-bool-pill.yes { background: #e6f6ee; color: #0f7648 }
+.cs-bool-pill.no { background: var(--surface-subtle); color: var(--muted) }
+
+.cs-table .row-ops { display: inline-flex; align-items: center; gap: 2px }
+.cs-table .row-ops button {
+    padding: 4px 8px;
+    font-size: 12px;
+    border-radius: 5px;
+}
+.cs-table .row-ops .op-detail { color: var(--accent) }
+.cs-table .row-ops .op-del { color: var(--red) }
+.cs-table .row-ops .op-del:hover:not(:disabled) { background: var(--red-soft) }
+
+.cs-table-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--line);
+    background: var(--surface-subtle);
+    font-size: 12.5px;
+}
+.cs-table-foot.has-selection {
+    background: #edf8f5;
+    border-top-color: var(--accent-border);
+}
+.cs-table-foot.has-selection span { color: var(--accent-hover); font-weight: 600 }
+.cs-foot-actions { display: flex; align-items: center; gap: 8px }
+
+/* ---------- 3. Followed Clans Card Grid ---------- */
+.cs-clan-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 14px;
+    padding: 16px;
+    background: #f9fbfd;
+}
+.cs-clan-grid:empty { display: none }
+.cs-clan-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: border-color 0.14s, box-shadow 0.14s, background 0.14s;
+}
+.cs-clan-card:hover {
+    border-color: var(--accent-border);
+    box-shadow: 0 4px 14px rgba(15, 34, 52, 0.06);
+}
+.cs-clan-card.chosen {
+    border-color: var(--accent);
+    background: #f4fbf9;
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+.cs-clan-card-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+}
+.cs-clan-card-top input[type=checkbox] { margin-top: 4px }
+.cs-clan-badge {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    flex: none;
+    border-radius: 10px;
+    background: var(--surface-subtle);
+    padding: 4px;
+    border: 1px solid var(--line);
+}
+.cs-clan-card-id {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.cs-clan-card-name-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.cs-clan-card-name-row .cs-row-link {
+    font-size: 15px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cs-lv-pill {
+    flex: none;
+    padding: 1px 6px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+}
+.cs-clan-card-sub {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+}
+.cs-clan-mini-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 9px 10px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+}
+.cs-clan-mini-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.cs-clan-mini-stat span { font-size: 11px; color: var(--muted) }
+.cs-clan-mini-stat strong {
+    font-size: 13px;
+    font-weight: 680;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cs-clan-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+}
+.cs-clan-card-btns {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+.cs-clan-card-btns button {
+    padding: 4px 9px;
+    font-size: 12px;
+}
+
+/* ---------- 4. Player & Clan Detail Profile Cards ---------- */
+.cs-detail-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+}
+.cs-profile-banner {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 20px 22px;
+    background:
+        radial-gradient(460px 180px at 0% 0%, rgba(13, 122, 111, 0.09), transparent 72%),
+        linear-gradient(180deg, #fafcfe 0%, var(--surface) 100%);
+    border-bottom: 1px solid var(--line);
+}
+.cs-dialog-scroll .cs-profile-banner {
+    margin: -16px -18px 16px;
+    padding: 18px 22px;
+}
+.cs-detail-body-pad { padding: 18px 22px 22px }
+.cs-detail-title {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+}
+.cs-emblem-frame {
+    position: relative;
+    width: 66px;
+    height: 66px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    box-shadow: 0 2px 8px rgba(22, 36, 54, 0.06);
+    display: grid;
+    place-items: center;
+    flex: none;
+}
+.cs-emblem-frame img {
+    width: 52px;
+    height: 52px;
+    object-fit: contain;
+}
+.cs-emblem-badge {
+    position: absolute;
+    bottom: -6px;
+    right: -6px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--ink);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    border: 2px solid var(--surface);
+}
+.cs-profile-id {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+.cs-profile-name-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.cs-profile-name-row h3 {
+    font-size: 20px;
+    font-weight: 750;
+    letter-spacing: -0.3px;
+    margin: 0;
+}
+.cs-copy-tag {
+    padding: 2px 8px;
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--ink-soft);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+}
+.cs-copy-tag:hover:not(:disabled) {
+    color: var(--accent);
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+}
+.cs-profile-meta-pills {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.cs-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--ink-soft);
+}
+.cs-meta-chip img { width: 16px; height: 16px; object-fit: contain }
+.cs-meta-chip.is-clickable {
+    cursor: pointer;
+    transition: border-color 0.14s, color 0.14s, background 0.14s;
+}
+.cs-meta-chip.is-clickable:hover {
+    border-color: var(--accent-border);
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+.cs-meta-chip.war-in { background: #e6f6ee; border-color: #b7e4cc; color: #0f7648; font-weight: 600 }
+.cs-meta-chip.war-out { background: var(--surface-subtle); color: var(--muted) }
+
+.cs-detail-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+}
+.cs-detail-actions button {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 12.5px;
+}
+
+/* Core Stat Cards inside Detail */
 .cs-stat-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 10px; margin: 14px 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
 }
 .cs-stat-box {
-    display: flex; align-items: center; gap: 9px;
-    padding: 9px 11px; border-radius: var(--radius); background: var(--surface-subtle); border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 11px 13px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    min-width: 0;
 }
-.cs-stat-box img { width: 24px; height: 24px; object-fit: contain; flex: none }
-.cs-stat-box span { display: block; font-size: 11.5px; color: var(--muted) }
-.cs-stat-box strong { display: block; font-size: 14.5px; color: var(--ink) }
-
-.cs-section { margin-top: 18px }
-.cs-section h4 { font-size: 13.5px; color: var(--ink-soft); margin: 0 0 10px; display: flex; align-items: center; gap: 8px }
-.cs-unit-grid { display: flex; flex-wrap: wrap; gap: 7px }
-.cs-unit-pill {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 4px 9px; border-radius: var(--radius-sm);
-    background: var(--surface-subtle); border: 1px solid var(--line); font-size: 12.5px;
+.cs-stat-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    display: grid;
+    place-items: center;
+    flex: none;
 }
-.cs-unit-pill.is-max { background: #eef9f4; border-color: var(--accent-border) }
-.cs-unit-pill.is-equipped { background: var(--amber-soft); border-color: var(--amber-border) }
-.cs-unit-pill img { width: 22px; height: 22px; object-fit: contain }
-.cs-unit-pill small { color: var(--muted); font-size: 11px }
-.cs-equip-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px }
-.cs-equip-group { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-subtle) }
-.cs-equip-group h5 { margin: 0 0 8px; font-size: 12.5px; color: var(--ink-soft); display: flex; align-items: center; gap: 6px }
-.cs-equip-group h5 img { width: 20px; height: 20px; object-fit: contain }
+.cs-stat-icon img { width: 22px; height: 22px; object-fit: contain }
+.cs-stat-content {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 1px;
+}
+.cs-stat-box span {
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cs-stat-box strong {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cs-stat-box small {
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
 
-.cs-ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px }
-.cs-ach-item { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--surface-subtle); border: 1px solid var(--line); font-size: 12.5px }
-.cs-ach-item strong { font-variant-numeric: tabular-nums }
+/* Detail Sections */
+.cs-section {
+    margin-top: 20px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+}
+.cs-section:first-child { margin-top: 0; padding-top: 0; border-top: 0 }
+.cs-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+.cs-section-head h4 {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.cs-section-badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+}
+.cs-section-badge.is-max {
+    background: #e6f6ee;
+    border-color: #b7e4cc;
+    color: #0f7648;
+}
 
-/* Clan badges & war cards */
-.cs-war-badges { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 }
-.cs-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600 }
-.cs-pill.win { background: #e6f6ee; color: #107a49 }
+/* Home Heroes Showcase Cards */
+.cs-hero-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+}
+.cs-hero-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 13px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+}
+.cs-hero-card.is-max {
+    background: #f2fbf6;
+    border-color: #b5e3cc;
+}
+.cs-hero-top {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+.cs-hero-portrait {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    padding: 3px;
+    object-fit: contain;
+    flex: none;
+}
+.cs-hero-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.cs-hero-name-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.cs-hero-name-row strong {
+    font-size: 13.5px;
+    font-weight: 680;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cs-lvl-tag {
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
+    flex: none;
+}
+.cs-hero-card.is-max .cs-lvl-tag { color: #0f7648 }
+.cs-mini-bar {
+    height: 5px;
+    border-radius: 999px;
+    background: #e2eaf2;
+    overflow: hidden;
+}
+.cs-mini-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+}
+.cs-mini-bar-fill.is-max { background: #14965b }
+.cs-mini-bar-fill.is-equipped { background: #d98218 }
+
+.cs-hero-gears {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--line-strong);
+}
+.cs-hero-gear-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 7px;
+    border-radius: 6px;
+    background: var(--amber-soft);
+    border: 1px solid var(--amber-border);
+    font-size: 11.5px;
+    color: #8f4a07;
+    font-weight: 600;
+}
+.cs-hero-gear-chip img { width: 18px; height: 18px; object-fit: contain }
+
+/* Equipment Grouped Cards */
+.cs-equip-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 10px;
+}
+.cs-equip-group {
+    padding: 12px 13px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+.cs-equip-group h5 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 680;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.cs-equip-group h5 img { width: 22px; height: 22px; object-fit: contain }
+.cs-equip-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+}
+.cs-equip-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    min-width: 0;
+}
+.cs-equip-item.is-max { background: #f1fbf5; border-color: #b7e4cc }
+.cs-equip-item.is-equipped {
+    background: var(--amber-soft);
+    border-color: var(--amber-border);
+    box-shadow: inset 2.5px 0 0 #d98218;
+}
+.cs-equip-item img { width: 26px; height: 26px; object-fit: contain; flex: none }
+.cs-equip-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+    gap: 1px;
+}
+.cs-equip-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cs-equip-lvl {
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.cs-equip-item.is-equipped .cs-equip-lvl { color: #9c5209; font-weight: 600 }
+.cs-equip-item.is-max .cs-equip-lvl { color: #0f7648; font-weight: 600 }
+
+/* Uniform Unit Tile Grid (Troops, Spells, Pets, Builder Base) */
+.cs-unit-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+}
+.cs-unit-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 5px;
+    padding: 10px 6px 8px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    min-width: 0;
+    transition: border-color 0.12s, background 0.12s;
+}
+.cs-unit-tile:hover {
+    border-color: var(--line-strong);
+    background: var(--surface);
+}
+.cs-unit-tile.is-max {
+    background: #f1fbf5;
+    border-color: #bae5ce;
+}
+.cs-unit-tile.is-super {
+    background: var(--amber-soft);
+    border-color: var(--amber-border);
+}
+.cs-unit-tile img {
+    width: 36px;
+    height: 36px;
+    object-fit: contain;
+}
+.cs-unit-tile-name {
+    width: 100%;
+    font-size: 11.5px;
+    font-weight: 550;
+    color: var(--ink-soft);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cs-unit-tile-lvl {
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+}
+.cs-unit-tile.is-max .cs-unit-tile-lvl {
+    background: #dff5e9;
+    border-color: #a8dfc2;
+    color: #0c7244;
+}
+.cs-unit-tile.is-super .cs-unit-tile-lvl {
+    background: #fbe8c2;
+    border-color: #ebc278;
+    color: #8f4906;
+}
+.cs-unit-tile .cs-mini-bar {
+    width: 100%;
+    height: 3.5px;
+    margin-top: 1px;
+}
+
+/* Achievements Grid */
+.cs-ach-details summary {
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    user-select: none;
+}
+.cs-ach-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+}
+.cs-ach-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 11px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    font-size: 12.5px;
+}
+.cs-ach-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.cs-ach-name {
+    color: var(--ink-soft);
+    font-weight: 550;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cs-ach-stars {
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: #cbd5e1;
+}
+.cs-ach-stars b { color: #e29612; font-weight: 700 }
+.cs-ach-item strong {
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    color: var(--ink);
+    flex: none;
+}
+
+/* Clan badges, description & district pills */
+.cs-war-badges { display: flex; gap: 6px; flex-wrap: wrap }
+.cs-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+.cs-pill.win { background: #e6f6ee; color: #0f7648 }
 .cs-pill.lose { background: var(--red-soft); color: var(--red) }
-.cs-pill.tie { background: var(--surface-hover); color: var(--muted) }
+.cs-pill.tie { background: #edf2f7; color: var(--muted) }
 .cs-pill.streak { background: var(--blue-soft); color: var(--blue) }
-.cs-desc { white-space: pre-wrap; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-subtle); border: 1px solid var(--line); font-size: 13px; color: var(--ink-soft); margin: 10px 0 }
 
-.cs-war-card { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 14px 16px; margin-bottom: 14px; background: var(--surface) }
-.cs-war-banner { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line) }
-.cs-war-side { display: flex; align-items: center; gap: 10px }
+.cs-desc {
+    white-space: pre-wrap;
+    padding: 12px 14px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--ink-soft);
+    margin: 0 0 16px;
+}
+.cs-district-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 8px;
+}
+.cs-district-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 11px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    font-size: 12.5px;
+}
+.cs-district-card strong {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.cs-modal-table-wrap { max-height: 440px; border: 1px solid var(--line); border-radius: var(--radius) }
+
+/* ---------- 5. War Tracker & War Log Dialogs ---------- */
+.cs-war-card {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    margin-bottom: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+}
+.cs-war-card:last-child { margin-bottom: 0 }
+.cs-war-banner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 16px;
+    padding: 16px 18px;
+    background:
+        linear-gradient(90deg, rgba(13, 122, 111, 0.06) 0%, transparent 38%, transparent 62%, rgba(194, 57, 52, 0.05) 100%),
+        var(--surface-subtle);
+    border-bottom: 1px solid var(--line);
+}
+.cs-war-side {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
 .cs-war-side.right { flex-direction: row-reverse; text-align: right }
-.cs-war-side img.clan-badge { width: 52px; height: 52px; object-fit: contain }
-.cs-war-metrics { display: flex; gap: 10px; font-size: 13px; margin-top: 4px; flex-wrap: wrap }
+.cs-war-side img.clan-badge { width: 54px; height: 54px; object-fit: contain; flex: none }
+.cs-war-side-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.cs-war-side-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cs-war-metrics {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    flex-wrap: wrap;
+}
 .cs-war-side.right .cs-war-metrics { justify-content: flex-end }
 .cs-war-metrics span { display: inline-flex; align-items: center; gap: 4px }
 .cs-war-metrics img { width: 16px; height: 16px }
-.cs-war-center { text-align: center }
-.cs-war-members { margin-top: 12px; display: flex; flex-direction: column; gap: 6px }
-.cs-war-member-row {
-    display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
-    padding: 7px 10px; border-radius: var(--radius-sm); background: var(--surface-subtle); font-size: 13px;
+.cs-war-destr-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: #e2eaf2;
+    overflow: hidden;
+    width: 100%;
+    max-width: 220px;
 }
-.cs-war-pos { width: 28px; font-weight: 700; color: var(--muted); text-align: center }
-.cs-war-atk { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--line); font-size: 12.5px }
-.cs-war-atk img.star-img { height: 16px; object-fit: contain }
-.cs-war-atk img.th-sm, .cs-war-member-row img.th-sm { width: 20px; height: 20px; object-fit: contain }
+.cs-war-side.right .cs-war-destr-bar { margin-left: auto }
+.cs-war-destr-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+}
+.cs-war-side.right .cs-war-destr-fill { background: #cf564c }
 
-.cs-warlog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px }
-.cs-warlog-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; background: var(--surface-subtle) }
-.cs-warlog-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 12.5px }
-.cs-warlog-vs { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px }
-.cs-warlog-clan { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.cs-war-center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    text-align: center;
+    padding: 0 8px;
+}
+.cs-war-size {
+    font-size: 15px;
+    font-weight: 750;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+}
+.cs-war-timer {
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--muted);
+}
+
+.cs-war-members {
+    padding: 12px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.cs-war-member-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    font-size: 13px;
+}
+.cs-war-member-who {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 160px;
+}
+.cs-war-pos {
+    display: inline-grid;
+    place-items: center;
+    min-width: 30px;
+    height: 24px;
+    padding: 0 5px;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+}
+.cs-war-atks {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 1;
+    justify-content: flex-end;
+}
+.cs-war-atk {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+}
+.cs-war-atk.stars-3 { border-color: #b7e4cc; background: #f2fbf6 }
+.cs-war-atk img.star-img { height: 15px; object-fit: contain }
+.cs-war-atk img.th-sm,
+.cs-war-member-row img.th-sm { width: 22px; height: 22px; object-fit: contain }
+
+/* War Log Summary & Cards */
+.cs-warlog-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 16px;
+    margin-bottom: 14px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+}
+.cs-winrate-bar {
+    flex: 1 1 200px;
+    max-width: 320px;
+    height: 8px;
+    border-radius: 999px;
+    background: #e2eaf2;
+    overflow: hidden;
+    display: flex;
+}
+.cs-winrate-win { background: #14965b }
+.cs-winrate-tie { background: #94a3b8 }
+.cs-winrate-lose { background: #d4524c }
+
+.cs-warlog-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+    gap: 12px;
+}
+.cs-warlog-card {
+    border: 1px solid var(--line);
+    border-left-width: 4px;
+    border-radius: var(--radius);
+    padding: 13px 15px;
+    background: var(--surface);
+}
+.cs-warlog-card.win { border-left-color: #14965b }
+.cs-warlog-card.lose { border-left-color: var(--red) }
+.cs-warlog-card.tie { border-left-color: #94a3b8 }
+.cs-warlog-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 11px;
+    font-size: 12px;
+}
+.cs-warlog-vs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+}
+.cs-warlog-clan { display: flex; align-items: center; gap: 9px; min-width: 0 }
 .cs-warlog-clan.right { flex-direction: row-reverse; text-align: right }
 .cs-warlog-clan img { width: 38px; height: 38px; object-fit: contain; flex: none }
-.cs-warlog-clan strong { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.cs-warlog-clan strong {
+    display: block;
+    font-size: 13.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cs-warlog-clan small { font-size: 12px; font-variant-numeric: tabular-nums }
 
-/* Trends */
-.cs-trends-controls { padding: 16px 18px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 14px }
-.cs-trends-row .cs-field { max-width: 100% }
-.cs-trends-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px }
-.cs-trends-btns { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap }
-.cs-trends-players-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px }
-.cs-chip-list { display: flex; flex-wrap: wrap; gap: 6px }
+/* ---------- 6. Historical Trends Tab ---------- */
+.cs-trends-controls {
+    padding: 18px 20px;
+    margin-bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.cs-trends-top {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+}
+.cs-trends-filters {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+}
+.cs-field-compact select,
+.cs-field-compact input[type=date] {
+    height: 34px;
+    min-width: 145px;
+}
+.cs-range-presets {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 34px;
+}
+.cs-range-presets .mini-btn { height: 34px; padding: 0 10px }
+.cs-trends-btns {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.cs-trends-btns button { height: 34px; padding: 0 12px }
+
+.cs-trends-section {
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+}
+.cs-trends-players-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-size: 13px;
+}
+.cs-inline-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.cs-chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+}
 .cs-chip {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line);
-    background: var(--surface-subtle); font-size: 12.5px; cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface-subtle);
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: border-color 0.14s, background 0.14s, color 0.14s;
 }
-.cs-chip input { margin: 0 }
-.cs-chip.is-checked { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-hover) }
-.cs-trends-metrics-preview { font-size: 12.5px }
-.cs-charts-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px }
-.cs-chart-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 14px 18px; position: relative }
-.cs-chart-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 10px }
-.cs-chart-head h3 { font-size: 15px; margin: 0 }
-.cs-chart-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12.5px; margin-bottom: 8px }
-.cs-chart-legend span { display: inline-flex; align-items: center; gap: 5px }
-.cs-chart-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block }
+.cs-chip:hover { border-color: var(--accent-border) }
+.cs-chip input { margin: 0; width: 14px; height: 14px }
+.cs-chip.is-checked {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-hover);
+    font-weight: 600;
+}
+.cs-chip-th {
+    padding: 0 5px;
+    border-radius: 4px;
+    background: rgba(22, 36, 54, 0.08);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.cs-chip.is-checked .cs-chip-th {
+    background: rgba(13, 122, 111, 0.15);
+    color: var(--accent-hover);
+}
+
+.cs-trends-metrics-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    font-size: 13px;
+}
+.cs-metric-tags {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.cs-metric-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--blue-soft);
+    color: var(--blue);
+    font-size: 12px;
+    font-weight: 600;
+}
+.cs-metric-tag button {
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 14px;
+    line-height: 1;
+    opacity: 0.7;
+}
+.cs-metric-tag button:hover:not(:disabled) { opacity: 1; background: transparent }
+
+/* Chart Cards */
+.cs-charts-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+.cs-chart-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    padding: 18px 20px 16px;
+    box-shadow: var(--shadow-sm);
+    position: relative;
+}
+.cs-chart-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+.cs-chart-head-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.cs-chart-head h3 { font-size: 15.5px; font-weight: 700; margin: 0 }
+.cs-chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-bottom: 12px;
+}
+.cs-legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface-subtle);
+    font-size: 12px;
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+    transition: opacity 0.14s, border-color 0.14s;
+}
+.cs-legend-pill:hover:not(:disabled) {
+    border-color: var(--line-strong);
+    background: var(--surface);
+}
+.cs-legend-pill.is-muted { opacity: 0.38 }
+.cs-legend-pill i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; flex: none }
+.cs-legend-delta { font-weight: 650 }
+.cs-legend-delta.pos { color: #0f7648 }
+.cs-legend-delta.neg { color: var(--red) }
+
 .cs-chart-svg-wrap { position: relative; width: 100%; overflow-x: auto }
-.cs-chart-svg { width: 100%; min-width: 560px; height: 280px; display: block }
+.cs-chart-svg { width: 100%; min-width: 560px; height: 295px; display: block }
 .cs-chart-tooltip {
-    position: absolute; pointer-events: none; z-index: 5;
-    background: rgba(22, 36, 54, 0.94); color: #fff; border-radius: var(--radius-sm);
-    padding: 7px 10px; font-size: 12px; line-height: 1.5; white-space: nowrap;
-    box-shadow: var(--shadow-lg);
+    position: absolute;
+    pointer-events: none;
+    z-index: 6;
+    background: rgba(20, 32, 48, 0.96);
+    color: #f8fafc;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius);
+    padding: 9px 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    min-width: 170px;
+    box-shadow: 0 12px 28px rgba(10, 18, 30, 0.28);
+    font-variant-numeric: tabular-nums;
+}
+.cs-tt-date {
+    font-weight: 700;
+    color: #94a3b8;
+    padding-bottom: 5px;
+    margin-bottom: 5px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.cs-tt-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 1.5px 0;
+}
+.cs-tt-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.cs-tt-name i { width: 8px; height: 8px; border-radius: 2px; flex: none }
+.cs-tt-val { font-weight: 700; color: #ffffff }
+
+/* ---------- 7. API Config Tab ---------- */
+.cs-config-layout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+}
+.cs-config-full { grid-column: 1 / -1 }
+.cs-config-panel { padding: 20px 22px }
+.cs-config-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+.cs-config-head h2 { font-size: 16px; font-weight: 700; margin-bottom: 3px }
+.cs-config-head p { font-size: 12.5px }
+.cs-status-strip {
+    padding: 9px 12px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    margin-bottom: 16px;
+}
+.cs-status-strip.is-ok {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-hover);
+}
+.cs-config-form { display: flex; flex-direction: column; gap: 14px }
+.cs-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 12px;
+}
+.cs-field {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    font-size: 13px;
+}
+.cs-field span { color: var(--ink-soft); font-weight: 600; font-size: 12.5px }
+.cs-field input,
+.cs-field select { height: 36px }
+.cs-field-full { grid-column: 1 / -1 }
+.cs-form-tip { grid-column: 1 / -1; font-size: 12px; line-height: 1.55 }
+.cs-form-actions { display: flex; gap: 10px; padding-top: 4px }
+
+.cs-test-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+}
+.cs-test-result {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--ink-soft);
+}
+.cs-test-result.is-ok {
+    background: #eef9f4;
+    border-color: var(--accent-border);
+    color: #0d6840;
+}
+.cs-test-result.is-err {
+    background: var(--red-soft);
+    border-color: var(--red-border);
+    color: var(--red);
+}
+.cs-setting-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 16px;
+    padding: 14px 15px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+}
+.cs-setting-info { display: flex; flex-direction: column; gap: 3px; min-width: 0 }
+.cs-setting-info strong { font-size: 13.5px; color: var(--ink) }
+.cs-setting-info p { font-size: 12px; line-height: 1.5 }
+.cs-sync-stamp {
+    font-size: 11.5px;
+    color: var(--accent);
+    font-weight: 600;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
 }
 
-/* Config */
-.cs-config-panel { padding: 18px 20px; margin-bottom: 16px }
-.cs-config-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px }
-.cs-config-meta { margin: 8px 0 14px; font-size: 13px }
-.cs-config-form { display: flex; flex-direction: column; gap: 14px }
-.cs-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px }
-.cs-field { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 5px; font-size: 13px }
-.cs-field span { color: var(--ink-soft); font-weight: 500 }
-.cs-field-full { grid-column: 1 / -1 }
-.cs-form-tip { grid-column: 1 / -1; font-size: 12px }
-.cs-form-actions { display: flex; gap: 10px }
-.cs-setting-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line) }
-.cs-switch-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer }
-.cs-db-stats { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; font-size: 12.5px; color: var(--muted) }
+.cs-db-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
+}
+.cs-db-tile {
+    padding: 12px 14px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.cs-db-tile span { font-size: 12px; color: var(--muted) }
+.cs-db-tile strong {
+    font-size: 20px;
+    font-weight: 720;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+}
 
-/* Dialog sizes & columns picker */
+/* ---------- 8. Dialogs & Column Picker ---------- */
+.cs-dialog {
+    max-height: 90dvh;
+    overflow: hidden;
+    border-radius: 14px;
+}
+.cs-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+.cs-dialog .dialog-head {
+    flex: none;
+    align-items: center;
+    padding: 14px 18px;
+    background: var(--surface);
+}
+.cs-dialog-form {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+.cs-dialog-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px 18px 18px;
+    display: block;
+}
+.cs-dialog-foot {
+    flex: none;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 18px;
+    background: var(--surface-subtle);
+}
+#columns-dialog .cs-dialog-foot { justify-content: space-between }
+
 .cs-dialog-sm { width: min(440px, 94vw) }
 .cs-dialog-md { width: min(620px, 94vw) }
-.cs-dialog-lg { width: min(860px, 95vw) }
-.cs-dialog-xl { width: min(1080px, 96vw) }
+.cs-dialog-lg { width: min(880px, 95vw) }
+.cs-dialog-xl { width: min(1120px, 96vw) }
 .cs-dialog-head-tools { display: flex; align-items: center; gap: 12px }
-.cs-stack { display: flex; flex-direction: column; gap: 12px }
-.cs-file-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 12.5px }
-#ir-text { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; padding: 10px; border: 1px solid var(--line-strong); border-radius: var(--radius) }
+.cs-inline-switch { font-size: 13px; color: var(--ink-soft) }
+.cs-stack { display: flex; flex-direction: column; gap: 13px }
+.cs-switch-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer }
 
-.cs-col-group { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px }
-.cs-col-group-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px }
-.cs-col-group-head h3 { font-size: 13.5px; margin: 0 }
-.cs-col-group-head button { font-size: 12px; padding: 2px 8px }
-.cs-col-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px }
-.cs-col-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer }
-.cs-col-item img { width: 20px; height: 20px; object-fit: contain }
+/* Bulk Import Drop Area */
+.cs-file-drop {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 11px 13px;
+    border: 1.5px dashed var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    font-size: 12.5px;
+}
+.cs-file-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.cs-file-btn:hover { border-color: var(--accent-border); color: var(--accent); background: var(--accent-soft) }
+.cs-file-btn svg { width: 15px; height: 15px }
+#ir-text {
+    width: 100%;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    resize: vertical;
+}
+.cs-import-foot-info { display: flex; align-items: center; justify-content: space-between }
 
+/* Column / Metric Picker Modal */
+.cs-col-search-bar {
+    flex: none;
+    padding: 10px 18px;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--line);
+}
+.cs-col-search-bar .cs-search-field { width: 100% }
+.cs-col-group {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    background: var(--surface);
+}
+.cs-col-group:last-child { margin-bottom: 0 }
+.cs-col-group-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+.cs-col-group-head h3 { font-size: 13.5px; font-weight: 700; margin: 0 }
+.cs-col-group-head .cs-col-group-actions { margin-left: auto; display: flex; gap: 4px }
+.cs-col-group-head button { font-size: 12px; padding: 2px 8px; color: var(--accent) }
+.cs-col-items {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    gap: 7px;
+}
+.cs-col-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--surface-subtle);
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+}
+.cs-col-item:hover { border-color: var(--accent-border) }
+.cs-col-item:has(input:checked) {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-hover);
+    font-weight: 600;
+}
+.cs-col-item input { width: 14px; height: 14px }
+.cs-col-item img { width: 20px; height: 20px; object-fit: contain; flex: none }
+.cs-col-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1080px) {
+    .cs-config-layout { grid-template-columns: minmax(0, 1fr) }
+}
 @media (max-width: 780px) {
-    .cs-lookup-panel, .cs-config-panel, .cs-trends-controls, .cs-toolbar { padding: 12px }
-    .cs-lookup-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 8px }
-    .cs-lookup-bar .segmented { grid-column: 1 / -1 }
-    #lookup-submit { padding-inline: 10px }
-    .cs-lookup-examples { gap: 4px }
-    .cs-verify-inline[open] { width: 100% }
-    .cs-toolbar-actions button { flex: auto }
-    .cs-table-foot { padding: 10px 12px; gap: 6px }
-    .cs-config-form .segmented { flex-wrap: wrap }
-    .cs-config-form .seg-btn { flex: auto }
-    .cs-main .page-actions { justify-content: space-between; flex: auto; min-width: 0 }
-    #cs-auth-pill { white-space: normal; overflow-wrap: anywhere }
+    .cs-page-head { align-items: flex-start }
+    .cs-main .page-actions { justify-content: space-between; width: 100% }
+    .cs-lookup-panel, .cs-config-panel, .cs-trends-controls, .cs-toolbar { padding: 14px }
+    .cs-lookup-bar { grid-template-columns: minmax(0, 1fr) }
+    .cs-lookup-btn { width: 100% }
+    .cs-search-field { width: 100% }
+    .cs-toolbar-left { width: 100% }
+    .cs-toolbar-actions { width: 100% }
+    .cs-toolbar-actions > button { flex: 1 1 auto }
+    .cs-clan-grid { grid-template-columns: minmax(0, 1fr); padding: 12px }
+    .cs-war-banner { grid-template-columns: minmax(0, 1fr); gap: 12px; text-align: left }
+    .cs-war-side.right { flex-direction: row; text-align: left }
+    .cs-war-side.right .cs-war-metrics { justify-content: flex-start }
+    .cs-war-side.right .cs-war-destr-bar { margin-left: 0 }
+    .cs-warlog-grid { grid-template-columns: minmax(0, 1fr) }
+    .cs-equip-list { grid-template-columns: minmax(0, 1fr) }
+    .cs-profile-banner { padding: 14px }
+    .cs-detail-body-pad { padding: 14px }
+    .cs-table th.col-sticky-name,
+    .cs-table td.col-sticky-name { position: static; box-shadow: none }
+    .cs-table th.col-pick,
+    .cs-table td.col-pick { position: static }
 }
 @media (max-width: 680px) {
     .main-nav { gap: 0 }
     .main-nav .nav-link { font-size: 13px; padding-inline: 4px }
+    .cs-unit-tiles { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)) }
+}
+
+/* Workbench Device Import Modal */
+.cs-wb-toolbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 18px;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--line);
+}
+.cs-wb-toolbar select {
+    flex: 1 1 200px;
+    min-width: 0;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 13px;
+}
+.cs-wb-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+}
+.cs-wb-toolbar-actions button { font-size: 12.5px; padding: 4px 8px; color: var(--accent) }
+.cs-wb-list { display: flex; flex-direction: column; gap: 12px }
+.cs-wb-device {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+}
+.cs-wb-device-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--line);
+}
+.cs-wb-device-title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+}
+.cs-wb-device-title strong { font-size: 13.5px; color: var(--ink) }
+.cs-wb-device-title code { font-size: 11.5px; color: var(--ink-muted) }
+.cs-wb-device-meta { font-size: 12px; color: var(--ink-muted); white-space: nowrap }
+.cs-wb-accounts { display: flex; flex-direction: column }
+.cs-wb-acc-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.12s;
+}
+.cs-wb-acc-row:first-child { border-top: 0 }
+.cs-wb-acc-row:hover:not(.is-disabled) { background: var(--surface-subtle) }
+.cs-wb-acc-row.is-disabled { opacity: 0.6; cursor: default }
+.cs-wb-acc-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+}
+.cs-wb-acc-name { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.cs-wb-acc-sub { font-size: 12px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.cs-wb-acc-th { width: 20px; height: 20px; object-fit: contain; flex: none }
+.cs-wb-acc-tag { font-size: 12px; color: var(--ink-soft); flex: none }
+.cs-wb-acc-badge {
+    font-size: 11.5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    color: var(--ink-muted);
+    flex: none;
+}
+.cs-wb-acc-badge.is-exists { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft) }
+.cs-wb-empty {
+    padding: 26px 14px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--ink-muted);
+}
+.cs-wb-options {
+    flex: none;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 10px 18px;
+    border-top: 1px solid var(--line);
+    background: var(--surface-subtle);
 }
