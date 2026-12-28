@@ -19,7 +19,12 @@ from autoclash.workflows._common import (
     views_stable,
     zoom_out_home,
 )
-from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
+from autoclash.workflows.interrupt import (
+    ReconnectedToHome,
+    consume_reconnect,
+    handle_interrupt,
+    reconnect_retry_status,
+)
 from autoclash.workflows.reconnect import reconnect
 
 
@@ -162,6 +167,11 @@ def _deploy(device, rng, *, record=None):
 
 
 def _recover_home(device, frame):
+    from autoclash.vision.disconnect import detect_disconnect
+
+    if detect_disconnect(frame) is None:
+        return None
+    consume_reconnect()
     result = reconnect(device, frame=frame)
     if result == 'NO_DIALOG':
         return None
@@ -478,10 +488,9 @@ def raid_once(device, *, rng=None, record=None, on_attack=None,
             state = capital_state(frame)
         except ReconnectedToHome:
             reconnects += 1
-            if reconnects > MAX_RECONNECTS:
-                raise ValueError('都城进攻连续触发掉线重连次数已达上限')
+            count, cap = reconnect_retry_status(reconnects)
             logger.info('都城进攻中途掉线重连已回到家乡，重新执行流程（第 %d/%d 次重连）',
-                        reconnects, MAX_RECONNECTS)
+                        count, cap)
             frame = _wait(device, START_STATES, zoom_on_home=True)
             state = capital_state(frame)
             continue

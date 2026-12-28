@@ -27,7 +27,13 @@ from autoclash.workflows.battle import (
     finish_battle,
 )
 from autoclash.workflows.chest import dismiss_rating
-from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
+from autoclash.workflows.interrupt import (
+    MAX_RECONNECTS,
+    ReconnectedToHome,
+    consume_reconnect,
+    handle_interrupt,
+    reconnect_retry_status,
+)
 from autoclash.workflows.launcher import wait_home
 from autoclash.workflows.reconnect import reconnect
 from autoclash.workflows.search_config import RESOURCES, prepare_advanced_search
@@ -35,6 +41,7 @@ from autoclash.workflows.search_config import RESOURCES, prepare_advanced_search
 
 logger = logging.getLogger(__name__)
 MAX_ABORT_RETRIES = 3
+MAX_FORCED_AREA_SKIPS = 5
 NEXT_RETRY_DELAY = 3.0
 ATTACK_JITTER = (18, 14)
 BUTTON_JITTER = (24, 12)
@@ -61,6 +68,7 @@ def exit_preview(device):
             device.tap(*RETURN_HOME_POS, jitter=RETURN_JITTER)
             returning = True
         elif control is None and detect_disconnect(frame) is not None:
+            consume_reconnect()
             if reconnect(device, frame=frame) == 'HOME':
                 return
     raise ValueError('退出对手预览后未确认回到家乡')
@@ -104,11 +112,24 @@ def _abort_battle(device, *, record=None, event_rewards=False):
                 device.tap(*END_BATTLE_POS, jitter=END_JITTER)
                 last_taps['END_BATTLE'] = now
         elif control is None and detect_disconnect(frame) is not None:
+            consume_reconnect()
             abort_record = (lambda s, img: record('BATTLE', s, img)) if record else None
             if reconnect(device, frame=frame, record=abort_record) == 'HOME':
                 return
         sleep_jitter(0.5, 0.12)
     raise ValueError('放弃战斗后未确认回到家乡')
+
+
+def _resource_decay(skip_count, max_skips):
+    """Decay resource requirements linearly after `max_skips / 2` skips."""
+    if max_skips is None or max_skips <= 0:
+        return Decimal(1)
+    half = Decimal(max_skips) / Decimal(2)
+    if Decimal(skip_count) <= half:
+        return Decimal(1)
+    if skip_count >= max_skips:
+        return Decimal(0)
+    return Decimal(2 * (max_skips - skip_count)) / Decimal(max_skips)
 
 
 def _scale_advanced_search(active_advanced, multiplier):
@@ -181,6 +202,7 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
         raise ValueError('最大换人次数不能为负数')
     skip_count = 0
     abort_count = 0
+    forced_area_skips = 0
     reconnects = 0
     interrupt_counters = {}
     steps = (
@@ -206,10 +228,14 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                         phase, expected, target, target_jitter, timeout = steps[-1]
                         deadline = time.monotonic() + timeout
                     multiplier = Decimal(str(observation['multiplier']))
+                    decay = _resource_decay(skip_count, max_skips)
+                    effective_scale = multiplier * decay
                     observation['minimums'] = {
-                        key: math.ceil(value * multiplier) for key, value in minimums.items()
+                        key: math.ceil(value * effective_scale) for key, value in minimums.items()
                     }
-                    scaled_advanced = _scale_advanced_search(active_advanced, multiplier)
+                    if decay < 1:
+                        observation['decay'] = float(decay)
+                    scaled_advanced = _scale_advanced_search(active_advanced, effective_scale)
                     if scaled_advanced:
                         observation['advanced_conditions'] = scaled_advanced
                 if record:
@@ -236,10 +262,9 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             break
                     except ReconnectedToHome:
                         reconnects += 1
-                        if reconnects > MAX_RECONNECTS:
-                            raise ValueError('搜索对手连续触发掉线重连次数已达上限')
+                        count, cap = reconnect_retry_status(reconnects)
                         logger.info('搜索对手中途掉线重连已回到家乡，重新开始搜索流程（第 %d/%d 次重连）',
-                                    reconnects, MAX_RECONNECTS)
+                                    count, cap)
                         restart = True
                         break
                 elif state == 'UNKNOWN' and phase == 'PREVIEW':
@@ -253,10 +278,9 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             break
                     except ReconnectedToHome:
                         reconnects += 1
-                        if reconnects > MAX_RECONNECTS:
-                            raise ValueError('搜索对手连续触发掉线重连次数已达上限')
+                        count, cap = reconnect_retry_status(reconnects)
                         logger.info('搜索对手中途掉线重连已回到家乡，重新开始搜索流程（第 %d/%d 次重连）',
-                                    reconnects, MAX_RECONNECTS)
+                                    count, cap)
                         restart = True
                         break
                 if time.monotonic() >= deadline:
@@ -281,10 +305,9 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                     break
                             except ReconnectedToHome:
                                 reconnects += 1
-                                if reconnects > MAX_RECONNECTS:
-                                    raise ValueError('搜索对手连续触发掉线重连次数已达上限')
+                                count, cap = reconnect_retry_status(reconnects)
                                 logger.info('搜索对手中途掉线重连已回到家乡，重新开始搜索流程（第 %d/%d 次重连）',
-                                            reconnects, MAX_RECONNECTS)
+                                            count, cap)
                                 restart = True
                                 break
                             sleep_jitter(0.45, 0.12)
@@ -294,11 +317,23 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             continue
                         if unchanged:
                             logger.info('点击后资源未变化，重试换人')
-                        elif matched:
-                            if matched_reason == 'weighted':
+                            device.tap(*observation['next_button'], jitter=BUTTON_JITTER)
+                            last_skip_at = time.monotonic()
+                            deadline = time.monotonic() + timeout
+                            sleep_jitter(0.45, 0.12)
+                            continue
+                        force_attack = max_skips is not None and skip_count >= max_skips
+                        if matched or force_attack:
+                            if not matched and force_attack:
+                                logger.info('已达最大搜索次数（%d/%d）仍未达到资源目标，强制进攻当前对手',
+                                            skip_count, max_skips)
+                            elif matched_reason == 'weighted':
                                 logger.info('满足高级条件 1（金+水+黑×k > 阈值），开始进攻')
                             elif matched_reason == 'combo':
                                 logger.info('满足高级条件 2（金+水 > 阈值1 且 黑 > 阈值2），开始进攻')
+                            elif observation.get('decay') is not None:
+                                logger.info('搜索 %d/%d 次，资源要求已衰减至 %d%%，满足条件开始进攻',
+                                            skip_count, max_skips, round(observation['decay'] * 100))
                             try:
                                 deploy_once(
                                     device, frame, templates, record=record,
@@ -313,15 +348,23 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                 current = device.screenshot()
                                 after = inspect_opponent(current, include_loot=True)
                                 if after['state'] == 'OPPONENT_PREVIEW' and after.get('next_button'):
-                                    if max_skips is not None and skip_count >= max_skips:
-                                        exit_preview(device)
-                                        return dict(status='LIMIT', phase='PREVIEW', loot=loot, skip_count=skip_count)
-                                    logger.info('未检测到可部署区域，存在搜索按钮，继续搜索下一个')
+                                    if force_attack:
+                                        forced_area_skips += 1
+                                        if forced_area_skips > MAX_FORCED_AREA_SKIPS:
+                                            exit_preview(device)
+                                            return dict(
+                                                status='DEPLOY_FAILED', phase='BATTLE', loot=loot,
+                                                reason=f'强制进攻连续 {MAX_FORCED_AREA_SKIPS} 次未检测到可部署区域',
+                                            )
+                                        logger.info('强制进攻未检测到可部署区域，搜索下一个对手继续强制进攻（%d/%d）',
+                                                    forced_area_skips, MAX_FORCED_AREA_SKIPS)
+                                    else:
+                                        logger.info('未检测到可部署区域，存在搜索按钮，继续搜索下一个')
+                                        skip_count += 1
+                                        if on_skip:
+                                            on_skip(skip_count)
                                     device.tap(*after['next_button'], jitter=BUTTON_JITTER)
                                     last_skip_at = time.monotonic()
-                                    skip_count += 1
-                                    if on_skip:
-                                        on_skip(skip_count)
                                     skipped = after.get('loot') or loot
                                     deadline = time.monotonic() + timeout
                                     sleep_jitter(0.45, 0.12)
@@ -354,11 +397,12 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                 restart = True
                                 break
                             except BattleDisconnected as error:
-                                interrupt_counters['reconnect'] = interrupt_counters.get('reconnect', 0) + 1
-                                reconnects += 1
-                                if interrupt_counters['reconnect'] > MAX_RECONNECTS or reconnects > MAX_RECONNECTS:
+                                try:
+                                    count, cap = consume_reconnect(counters=interrupt_counters)
+                                except ValueError as limit_error:
                                     return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot,
-                                                reason='连续触发掉线重连次数已达上限')
+                                                reason=str(limit_error))
+                                reconnects += 1
                                 battle_record = (lambda s, img: record('BATTLE', s, img)) if record else None
                                 reconnected = reconnect(device, frame=error.frame, record=battle_record)
                                 if reconnected != 'HOME':
@@ -372,7 +416,7 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                                         return dict(status='DEPLOY_FAILED', phase='BATTLE', loot=loot, reason=str(failure))
                                     return dict(status='DEPLOYED', phase='BATTLE', loot=loot)
                                 logger.info('下兵前掉线重连已回到家乡，重新开始搜索流程（第 %d/%d 次重连）',
-                                            reconnects, MAX_RECONNECTS)
+                                            count, cap)
                                 restart = True
                                 break
                             except ValueError as error:
@@ -380,9 +424,9 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                             return dict(status='DEPLOYED', phase='BATTLE', loot=loot)
                         elif missing:
                             logger.info('未读到所需资源 %s，跳过当前对手', ', '.join(missing))
-                        if max_skips is not None and skip_count >= max_skips:
-                            exit_preview(device)
-                            return dict(status='LIMIT', phase='PREVIEW', loot=loot, skip_count=skip_count)
+                        elif observation.get('decay') is not None:
+                            logger.info('搜索 %d/%d 次（资源要求衰减至 %d%%），未达目标继续换人',
+                                        skip_count, max_skips, round(observation['decay'] * 100))
                         device.tap(*observation['next_button'], jitter=BUTTON_JITTER)
                         last_skip_at = time.monotonic()
                         skip_count += 1

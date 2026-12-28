@@ -16,7 +16,7 @@ from autoclash.workflows.capital import DEFAULT_DONATE_THRESHOLD, raid_once
 from autoclash.workflows.clan_games import run_clan_games
 from autoclash.workflows.clan_war import attack_clan_war
 from autoclash.workflows.cwl_medal import check_cwl_medals
-from autoclash.workflows.interrupt import ReconnectedToHome
+from autoclash.workflows.interrupt import ReconnectedToHome, account_reconnect_scope
 from autoclash.workflows.launcher import recover_home, wait_home
 from autoclash.workflows.reinforcement import donate_loop
 from autoclash.workflows.search_opponent import search_opponent
@@ -403,7 +403,7 @@ def _run_single_task_account(device, account, *, active_name, start_label, recon
         record = capture.screen_recorder(account=name, task=task) if capture else None
         return record, on_error
 
-    with _workflow_logging(report):
+    with _workflow_logging(report), account_reconnect_scope():
         try:
             home_frame = _enter_account(device, name, already_here, report, capture, on_error)
             active_name = name
@@ -629,7 +629,7 @@ def execute(device, queue, emit, capture=None, *, loop_count=1):
                 emit(state, message, ordinal=ordinal, task=task, details=details)
 
             report('running', f'当前已在 {name}，准备执行' if already_here else f'切换至 {name}')
-            with _workflow_logging(report):
+            with _workflow_logging(report), account_reconnect_scope():
                 on_error = _error_recorder(device, capture, account=name, task='switch')
                 try:
                     home_frame = _enter_account(device, name, already_here, report, capture, on_error)

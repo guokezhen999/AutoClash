@@ -14,7 +14,7 @@ from autoclash.vision.account import (
     match_account_by_village,
 )
 from autoclash.workflows._common import CLOSE_JITTER, poll_state, region_moved, wait_state
-from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
+from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt, reconnect_retry_status
 from autoclash.workflows.launcher import recover_home, wait_home
 
 
@@ -302,10 +302,9 @@ def switch_account(device, name, record=None, *, wait_for_home=False, zoom_out=T
         else:
             if result['state'] == 'RECONNECTED':
                 reconnects += 1
-                if reconnects > MAX_RECONNECTS:
-                    raise ValueError('切号连续触发掉线重连次数已达上限')
+                count, cap = reconnect_retry_status(reconnects)
                 logger.info('切号中途掉线重连已回到家乡，重新执行切号 %s（第 %d/%d 次重连）',
-                            name, reconnects, MAX_RECONNECTS)
+                            name, count, cap)
                 continue
         attempt += 1
         logger.info('切号失败（%s），重新查找账号 %s（第 %d/%d 次）', reason, name, attempt, SWITCH_ATTEMPTS)

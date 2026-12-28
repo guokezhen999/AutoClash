@@ -6,7 +6,7 @@ from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.magic_item_catalog import SELL_ITEMS, normalize_sell_items
 from autoclash.vision.sell_magic_item import ITEMS, detect_sell_magic_item, item_count
 from autoclash.workflows._common import CLOSE_JITTER, region_moved, tap_with_delay, wait_state
-from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
+from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt, reconnect_retry_status
 
 
 logger = logging.getLogger(__name__)
@@ -160,10 +160,9 @@ def sell_magic_item(device, record=None, *, items=None, on_error=None):
                 logger.info('关闭背包中途掉线重连已回到家乡，出售流程已完成')
                 break
             reconnects += 1
-            if reconnects > MAX_RECONNECTS:
-                raise ValueError('出售魔法物品连续触发掉线重连次数已达上限')
+            count, cap = reconnect_retry_status(reconnects)
             logger.info('出售魔法物品中途掉线重连已回到家乡，重新执行流程（第 %d/%d 次重连）',
-                        reconnects, MAX_RECONNECTS)
+                        count, cap)
             continue
     if skipped:
         return {'state': 'PARTIAL', 'submitted': submitted, 'skipped': skipped}

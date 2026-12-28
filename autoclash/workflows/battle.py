@@ -44,6 +44,7 @@ from autoclash.workflows._common import (
     views_stable,
 )
 from autoclash.workflows.chest import dismiss_rating
+from autoclash.workflows.interrupt import consume_reconnect
 from autoclash.workflows.launcher import wait_home
 from autoclash.workflows.reconnect import reconnect
 
@@ -165,6 +166,7 @@ def _wait_for_return(device, record, frame=None, *, event_rewards=False):
     def try_reconnect(current_frame):
         if detect_disconnect(current_frame) is None:
             return False
+        consume_reconnect()
         battle_record = (lambda s, img: record('BATTLE', s, img)) if record else None
         result = reconnect(device, frame=current_frame, record=battle_record)
         if result == 'HOME':

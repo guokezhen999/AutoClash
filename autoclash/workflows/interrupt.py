@@ -1,5 +1,7 @@
 """Unified handling for unexpected popups and chest interruptions across workflows."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 
 from autoclash.device.jitter import sleep_jitter
@@ -30,6 +32,51 @@ class ReconnectedToHome(Exception):
     """Raised when a disconnect triggers reconnect() and returns the game to HOME."""
 
 
+_ACCOUNT_RECONNECTS: ContextVar[dict | None] = ContextVar('account_reconnects', default=None)
+
+
+@contextmanager
+def account_reconnect_scope(limit=MAX_RECONNECTS):
+    """Accumulate reconnect attempts across all workflows executed for one account."""
+    state = {'count': 0, 'limit': limit}
+    token = _ACCOUNT_RECONNECTS.set(state)
+    try:
+        yield state
+    finally:
+        _ACCOUNT_RECONNECTS.reset(token)
+
+
+def consume_reconnect(*, counters=None, limit=MAX_RECONNECTS):
+    """Increment the active account reconnect counter (or local `counters`) and enforce the limit."""
+    scope = _ACCOUNT_RECONNECTS.get()
+    if scope is not None:
+        scope['count'] += 1
+        current = scope['count']
+        cap = scope['limit']
+        if counters is not None:
+            counters['reconnect'] = current
+    else:
+        counts = counters if counters is not None else {}
+        counts['reconnect'] = counts.get('reconnect', 0) + 1
+        current = counts['reconnect']
+        cap = limit
+    if current > cap:
+        raise ValueError(f'当前账号累计掉线重连次数已达上限（{cap} 次）')
+    return current, cap
+
+
+def reconnect_retry_status(local_count, *, limit=MAX_RECONNECTS):
+    """Return `(count, cap)` after catching `ReconnectedToHome` without double-counting."""
+    scope = _ACCOUNT_RECONNECTS.get()
+    if scope is not None and scope['count'] > 0:
+        if scope['count'] > scope['limit']:
+            raise ValueError(f'当前账号累计掉线重连次数已达上限（{scope["limit"]} 次）')
+        return scope['count'], scope['limit']
+    if local_count > limit:
+        raise ValueError(f'连续触发掉线重连次数已达上限（{limit} 次）')
+    return local_count, limit
+
+
 def _dismiss_popup(device, frame, *, counts, key, state, target, max_taps, jitter,
                    log_message, limit_error, record=None):
     if target is None:
@@ -54,9 +101,7 @@ def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reco
         # While reconnect() is waiting for home, its own loop owns retry timing.
         if not allow_reconnect:
             return None
-        counts['reconnect'] = counts.get('reconnect', 0) + 1
-        if counts['reconnect'] > MAX_RECONNECTS:
-            raise ValueError('连续触发掉线重连次数已达上限')
+        consume_reconnect(counters=counts)
         from autoclash.workflows.reconnect import reconnect
 
         result = reconnect(device, frame=current, record=record)

@@ -15,7 +15,7 @@ from autoclash.workflows._common import (
     wait_state,
     zoom_out_home,
 )
-from autoclash.workflows.interrupt import MAX_RECONNECTS, ReconnectedToHome, handle_interrupt
+from autoclash.workflows.interrupt import ReconnectedToHome, handle_interrupt, reconnect_retry_status
 
 
 logger = logging.getLogger(__name__)
@@ -167,10 +167,9 @@ def buy_magic_item(device, record=None, *, items=None, on_error=None):
                 logger.info('关闭商人商店中途掉线重连已回到家乡，购买流程已完成')
                 break
             reconnects += 1
-            if reconnects > MAX_RECONNECTS:
-                raise ValueError('购买魔法物品连续触发掉线重连次数已达上限')
+            count, cap = reconnect_retry_status(reconnects)
             logger.info('购买魔法物品中途掉线重连已回到家乡，重新执行流程（第 %d/%d 次重连）',
-                        reconnects, MAX_RECONNECTS)
+                        count, cap)
             continue
         except (ValueError, RuntimeError, OSError, cv2.error) as error:
             if on_error:
