@@ -121,15 +121,15 @@ def _abort_battle(device, *, record=None, event_rewards=False):
 
 
 def _resource_decay(skip_count, max_skips):
-    """Decay resource requirements linearly after `max_skips / 2` skips."""
+    """Decay resource requirements linearly from 100% to 50% after `max_skips / 2` skips."""
     if max_skips is None or max_skips <= 0:
         return Decimal(1)
     half = Decimal(max_skips) / Decimal(2)
     if Decimal(skip_count) <= half:
         return Decimal(1)
     if skip_count >= max_skips:
-        return Decimal(0)
-    return Decimal(2 * (max_skips - skip_count)) / Decimal(max_skips)
+        return Decimal('0.5')
+    return Decimal('0.5') + Decimal(max_skips - skip_count) / Decimal(max_skips)
 
 
 def _scale_advanced_search(active_advanced, multiplier):

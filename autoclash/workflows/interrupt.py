@@ -8,7 +8,7 @@ from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.chest import detect_chest
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.league import detect_league_dialog
-from autoclash.vision.raid_weekend import detect_raid_weekend_dialog
+from autoclash.vision.raid_weekend import detect_raid_weekend_dialog, is_raid_weekend_loading
 from autoclash.vision.rating import detect_rating_dialog
 from autoclash.vision.update import detect_update_dialog
 from autoclash.vision.welcome import detect_welcome_back
@@ -18,7 +18,8 @@ from autoclash.workflows.chest import MAX_RATING_TAPS, open_chest
 logger = logging.getLogger(__name__)
 MAX_UPDATE_TAPS = 3
 MAX_LEAGUE_TAPS = 3
-MAX_RAID_WEEKEND_TAPS = 3
+MAX_RAID_WEEKEND_TAPS = 6
+MAX_RAID_WEEKEND_WAITS = 12
 MAX_WELCOME_TAPS = 3
 MAX_CHEST_ROUNDS = 5
 MAX_RECONNECTS = 3
@@ -26,6 +27,9 @@ DISMISS_JITTER = (60, 20)
 CLOSE_JITTER = (8, 8)
 WELCOME_JITTER = (20, 10)
 RATING_JITTER = (14, 6)
+POPUP_DELAY = (0.45, 0.12)
+RAID_WEEKEND_TAP_DELAY = (1.0, 0.2)
+RAID_WEEKEND_WAIT_DELAY = (1.5, 0.25)
 
 
 class ReconnectedToHome(Exception):
@@ -78,7 +82,7 @@ def reconnect_retry_status(local_count, *, limit=MAX_RECONNECTS):
 
 
 def _dismiss_popup(device, frame, *, counts, key, state, target, max_taps, jitter,
-                   log_message, limit_error, record=None):
+                   log_message, limit_error, delay=POPUP_DELAY, record=None):
     if target is None:
         return None
     counts[key] = counts.get(key, 0) + 1
@@ -88,8 +92,30 @@ def _dismiss_popup(device, frame, *, counts, key, state, target, max_taps, jitte
     if record:
         record({'state': state, 'target': target}, frame)
     device.tap(*target, jitter=jitter)
-    sleep_jitter(0.45, 0.12)
+    sleep_jitter(*delay)
     return state
+
+
+def _handle_raid_weekend(device, frame, *, counts, record=None):
+    target = detect_raid_weekend_dialog(frame)
+    if target is None:
+        return None
+    if is_raid_weekend_loading(frame) and counts.get('raid_weekend_wait', 0) < MAX_RAID_WEEKEND_WAITS:
+        counts['raid_weekend_wait'] = counts.get('raid_weekend_wait', 0) + 1
+        if counts['raid_weekend_wait'] == 1:
+            logger.info('识别到突袭周末战绩弹窗正在加载，等待加载完成')
+            if record:
+                record({'state': 'RAID_WEEKEND_LOADING', 'target': target}, frame)
+        sleep_jitter(*RAID_WEEKEND_WAIT_DELAY)
+        return 'RAID_WEEKEND_LOADING'
+    return _dismiss_popup(
+        device, frame, counts=counts, key='raid_weekend', state='RAID_WEEKEND_DIALOG',
+        target=target, max_taps=MAX_RAID_WEEKEND_TAPS, jitter=CLOSE_JITTER,
+        log_message='识别到突袭周末战绩弹窗，点击关闭：%s',
+        limit_error='点击突袭周末战绩弹窗关闭按钮后页面未关闭',
+        delay=RAID_WEEKEND_TAP_DELAY,
+        record=record,
+    )
 
 
 def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reconnect=True,
@@ -122,10 +148,6 @@ def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reco
          '识别到更新弹窗，点击窗口外关闭：%s', '点击更新弹窗窗口外后弹窗未关闭'),
         ('league', 'LEAGUE_DIALOG', detect_league_dialog, MAX_LEAGUE_TAPS, CLOSE_JITTER,
          '识别到联赛页面，点击关闭：%s', '点击联赛页面关闭按钮后页面未关闭'),
-        ('raid_weekend', 'RAID_WEEKEND_DIALOG', detect_raid_weekend_dialog, MAX_RAID_WEEKEND_TAPS, CLOSE_JITTER,
-         '识别到突袭周末战绩弹窗，点击关闭：%s', '点击突袭周末战绩弹窗关闭按钮后页面未关闭'),
-        ('welcome', 'WELCOME', detect_welcome_back, MAX_WELCOME_TAPS, WELCOME_JITTER,
-         '识别到欢迎回来弹窗，点击确定：%s', '点击欢迎回来弹窗「确定」后弹窗未关闭'),
     )
     for key, state, detector, max_taps, jitter, log_message, limit_error in popups:
         handled = _dismiss_popup(
@@ -135,6 +157,20 @@ def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reco
         )
         if handled is not None:
             return handled
+
+    handled = _handle_raid_weekend(device, frame, counts=counts, record=record)
+    if handled is not None:
+        return handled
+
+    handled = _dismiss_popup(
+        device, frame, counts=counts, key='welcome', state='WELCOME',
+        target=detect_welcome_back(frame), max_taps=MAX_WELCOME_TAPS, jitter=WELCOME_JITTER,
+        log_message='识别到欢迎回来弹窗，点击确定：%s',
+        limit_error='点击欢迎回来弹窗「确定」后弹窗未关闭',
+        record=record,
+    )
+    if handled is not None:
+        return handled
 
     if allow_chest:
         chest = detect_chest(frame)
