@@ -181,6 +181,17 @@ class UI:
                     child_transform = transform @ np.array([[a, c, x], [b, d, y], [0, 0, 1]])
                 yield from self.layers(child, child_transform, tier, opacity * alpha, depth + 1)
 
+    def badge_tid(self, export):
+        movie = self.movies.get(self.exports.get(export))
+        if not movie or not movie[6]:
+            return None
+        names_p = self.ptr(movie[6])
+        for i in range(self.u32(names_p)):
+            name = self.strings[self.u32(names_p + 4 + 4 * i)]
+            if name.startswith("TID_LEAGUE_"):
+                return name
+        return None
+
     def render(self, export, rank=None, tier=None):
         layers = list(self.layers(self.exports[export], np.eye(3), tier))
         if not layers:
@@ -220,21 +231,36 @@ class UI:
         pixels = np.clip(np.rint(result * 255), 0, 255).astype("uint8")
         image = Image.fromarray(cv2.cvtColor(pixels, cv2.COLOR_BGRA2RGBA))
         if rank:
-            # The badge is a nested clip, the shield itself is a direct child.
-            plate = np.vstack([xy for _, xy, _, _, depth in layers if depth > 1])
-            center = ((plate.min(0) + plate.max(0)) / 2 - origin) * scale
-            font = ImageFont.truetype(
-                io.BytesIO(self.apk.read("assets/font/Supercell-Magic_5.ttf")), 26 * scale
-            )
+            nested = [xy for _, xy, _, _, depth in layers if depth > 1]
             draw = ImageDraw.Draw(image)
             text = str(rank)
-            left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+            font_data = self.apk.read("assets/font/Supercell-Magic_5.ttf")
+            if nested:
+                # The badge is a nested clip, the shield itself is a direct child.
+                plate = np.vstack(nested)
+                center = ((plate.min(0) + plate.max(0)) / 2 - origin) * scale
+                font = ImageFont.truetype(io.BytesIO(font_data), 26 * scale)
+                left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+                stroke_width = round(1.3 * scale)
+            else:
+                # Builder Base and Capital leagues place the dark badge plate as the final top-level shape.
+                plate = layers[-1][1]
+                plate_px = np.ptp(plate, axis=0) * scale
+                center = ((plate.min(0) + plate.max(0)) / 2 - origin) * scale
+                size = max(10, round(plate_px[1] * 0.54))
+                while size > 8:
+                    font = ImageFont.truetype(io.BytesIO(font_data), size)
+                    left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+                    if (right - left) <= plate_px[0] * 0.72 and (bottom - top) <= plate_px[1] * 0.62:
+                        break
+                    size -= 1
+                stroke_width = max(1, round(size * 0.08))
             draw.text(
                 (center[0] - (left + right) / 2, center[1] - (top + bottom) / 2),
                 text,
                 font=font,
                 fill="white",
-                stroke_width=round(1.3 * scale),
+                stroke_width=stroke_width,
                 stroke_fill="black",
             )
         if not image.getbbox():

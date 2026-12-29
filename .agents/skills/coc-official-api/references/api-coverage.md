@@ -28,7 +28,7 @@
 | 当前部落战防守与敌方明细 | `normalize.py` (`normalize_war_payload`) | 已解析 `opponent_attacks`, `best_opponent_stars`, `best_opponent_destruction`, `attacks[].duration`, `attacks[].order`, `opponent.members`，但弹窗只展示我方出刀情况 |
 | 历史战绩出刀数与部落经验 | `schema.py` (`war_logs`), `normalize.py` (`normalize_war_log_item`) | 已存 `attacks` 与 `exp_earned`，战绩卡片未渲染 |
 | 成就目标值与村庄归属 | `normalize.py` (`achievements`) | 已存 `target` 与 `village`，详情页仅显示 `value` 与星数 |
-| 传奇联赛赛季战绩与排位分组元数据 | `normalize.py` (`legend_statistics`, `ranked_league`), `catalog.py` (`LEGEND_STATISTICS_FIELDS`) | 后端已入库 `current_season`/`previous_season`/`best_season`、`previous_builder_base_season`/`best_builder_base_season` 及 `tier_id`/周赛分组标签与赛季 ID，并支持 `legend_statistics.*` 趋势提取，前端待展示 |
+| 传奇联赛赛季战绩与排位分组元数据 | `normalize.py` (`legend_statistics`, `ranked_league`), `catalog.py` (`LEGEND_STATISTICS_FIELDS`) | 后端已入库 `current_season`/`previous_season`/`best_season`、`previous_builder_base_season`/`best_builder_base_season` 及 `tier_id`/周赛分组标签与赛季 ID，并支持 `legend_statistics.*` 趋势提取；玩家详情已展示 `best_season` 与 `best_builder_base_season`，其余赛季字段与 `ranked_league` 前端待展示 |
 
 ### 2.2 已调用的官方接口已返回，但 `normalize.py` 丢弃的字段
 

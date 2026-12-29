@@ -717,7 +717,7 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
     const payload = player.payload || {};
 
     // Profile Banner Header
-    const banner = element('div', null, 'cs-profile-banner');
+    const banner = element('div', null, 'cs-profile-banner cs-player-banner');
     const title = element('div', null, 'cs-detail-title');
 
     const emblem = element('div', null, 'cs-emblem-frame');
@@ -730,8 +730,46 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
     }
 
     const idCol = element('div', null, 'cs-profile-id');
-    const nameRow = element('div', null, 'cs-profile-name-row');
-    nameRow.append(element('h3', player.name || player.tag), copyTagButton(player.tag));
+    const nameRow = element('div', null, 'cs-profile-name-row cs-player-name-row');
+    const nameMain = element('div', null, 'cs-player-name-main');
+    if (player.exp_level) {
+        const expBadge = element('span', null, 'cs-exp-badge');
+        expBadge.title = `经验等级 ${player.exp_level}`;
+        expBadge.append(
+            imgEl('/search_icons/player/info/exp_icon.png?v=2', '', '经验等级'),
+            element('span', String(player.exp_level)),
+        );
+        nameMain.append(expBadge);
+    }
+    nameMain.append(element('h3', player.name || player.tag), copyTagButton(player.tag));
+
+    // Group membership action buttons (kept right-aligned on the player name row without wrapping)
+    const actions = element('div', null, 'cs-detail-actions cs-player-actions');
+    const inGroups = new Set(player.in_groups || []);
+    for (const grpObj of groupsList) {
+        const grp = grpObj.key;
+        const label = grpObj.name;
+        const exists = inGroups.has(grp);
+        const btn = element('button', exists ? `已在${label}` : `+ ${label}`, exists ? 'plain' : 'accent-outline');
+        btn.type = 'button';
+        btn.disabled = exists;
+        btn.onclick = async () => {
+            btn.disabled = true;
+            try {
+                await api(`/search/players/${grp}`, 'POST', {tag: player.tag, fetch_now: true});
+                btn.textContent = `已在${label}`;
+                btn.className = 'plain';
+                inGroups.add(grp);
+                loadState(false);
+                if (activeTab === grp || activeTab === 'history') loadPlayers(activeTab);
+            } catch (err) {
+                showBannerError(err.message);
+                btn.disabled = false;
+            }
+        };
+        actions.append(btn);
+    }
+    nameRow.append(nameMain, actions);
 
     const metaPills = element('div', null, 'cs-profile-meta-pills');
     if (player.clan_name) {
@@ -763,34 +801,7 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
 
     idCol.append(nameRow, metaPills);
     title.append(idCol);
-
-    // Group membership action buttons
-    const actions = element('div', null, 'cs-detail-actions');
-    const inGroups = new Set(player.in_groups || []);
-    for (const grpObj of groupsList) {
-        const grp = grpObj.key;
-        const label = grpObj.name;
-        const exists = inGroups.has(grp);
-        const btn = element('button', exists ? `已在${label}` : `+ ${label}`, exists ? 'plain' : 'accent-outline');
-        btn.type = 'button';
-        btn.disabled = exists;
-        btn.onclick = async () => {
-            btn.disabled = true;
-            try {
-                await api(`/search/players/${grp}`, 'POST', {tag: player.tag, fetch_now: true});
-                btn.textContent = `已在${label}`;
-                btn.className = 'plain';
-                inGroups.add(grp);
-                loadState(false);
-                if (activeTab === grp || activeTab === 'history') loadPlayers(activeTab);
-            } catch (err) {
-                showBannerError(err.message);
-                btn.disabled = false;
-            }
-        };
-        actions.append(btn);
-    }
-    banner.append(title, actions);
+    banner.append(title);
     card.append(banner);
 
     const body = element('div', null, inline ? 'cs-detail-body-pad' : '');
@@ -802,59 +813,8 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
         return card;
     }
 
-    // Core Stat Cards
-    const statGrid = element('div', null, 'cs-stat-grid');
-    const league = playerLeague(player);
-    const stats = [
-        {
-            label: league.label || '当前奖杯',
-            val: fmtNum(player.trophies),
-            icon: league.icon,
-        },
-        {
-            label: '最高奖杯',
-            val: fmtNum(player.best_trophies),
-            icon: '/search_icons/player/info/legend_trophies.png',
-        },
-        {
-            label: '经验等级',
-            val: fmtNum(player.exp_level),
-            icon: '/search_icons/player/info/exp_icon.png',
-        },
-        {
-            label: '战星',
-            val: fmtNum(player.war_stars),
-            icon: '/search_icons/player/info/war_star_icon.png',
-        },
-        {
-            label: '增援 / 接收',
-            val: `${fmtNum(player.donations)} / ${fmtNum(player.received)}`,
-            icon: '/search_icons/player/info/donation_icon.png',
-        },
-        {
-            label: '进攻 / 防守胜场',
-            val: `${fmtNum(player.attack_wins)} / ${fmtNum(player.defense_wins)}`,
-            icon: '/search_icons/player/info/attack_icon.png',
-        },
-        {
-            label: '都城贡献',
-            val: fmtNum(player.capital_gold),
-            icon: '/search_icons/player/info/capital_gold.png',
-        },
-        {
-            label: translated('builder_league', payload.builder_league) || '夜世界奖杯',
-            val: fmtNum(player.builder_base_trophies),
-            icon: icons.builder_league?.[payload.builder_league] || '/search_icons/player/info/builder_base_icon.png',
-        },
-    ];
-    if (player.legend_trophies) {
-        stats.push({
-            label: '传奇奖杯',
-            val: fmtNum(player.legend_trophies),
-            icon: '/search_icons/player/info/legend_trophies.png',
-        });
-    }
-    for (const s of stats) {
+    // Core Stat Cards (6 primary stats in one row + 3 all-time best stats below)
+    const buildStatBox = (s) => {
         const box = element('div', null, 'cs-stat-box');
         if (s.icon) {
             const ic = element('div', null, 'cs-stat-icon');
@@ -862,11 +822,96 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
             box.append(ic);
         }
         const inner = element('div', null, 'cs-stat-content');
-        inner.append(element('span', s.label), element('strong', String(s.val ?? '—')));
+        inner.append(element('span', s.label));
+        const valRow = element('div', null, 'cs-stat-val-row');
+        const valEl = element('strong', null, s.valIcon ? 'cs-stat-val-with-icon' : '');
+        if (s.valIcon) valEl.append(imgEl(s.valIcon, 'cs-stat-inline-icon', ''));
+        valEl.append(document.createTextNode(String(s.val ?? '—')));
+        valRow.append(valEl);
+        if (s.badge) valRow.append(element('span', s.badge, 'cs-stat-rank-pill'));
+        inner.append(valRow);
+        if (s.sub) inner.append(element('small', s.sub, 'cs-stat-sub'));
         box.append(inner);
-        statGrid.append(box);
-    }
-    body.append(statGrid);
+        return box;
+    };
+
+    const league = playerLeague(player);
+    const bbLeagueIcon = icons.builder_league?.[payload.builder_league];
+    const primaryStats = [
+        {
+            label: league.label || '未进入联赛',
+            val: fmtNum(player.trophies),
+            icon: league.icon,
+            valIcon: '/search_icons/clan/info/trophy.png?v=2',
+        },
+        {
+            label: '战星',
+            val: fmtNum(player.war_stars),
+            icon: '/search_icons/player/info/war_star_icon.svg',
+        },
+        {
+            label: '增援 / 接收',
+            val: `${fmtNum(player.donations)} / ${fmtNum(player.received)}`,
+            icon: '/search_icons/player/info/donation_icon.svg',
+        },
+        {
+            label: '进攻 / 防守',
+            val: `${fmtNum(player.attack_wins)} / ${fmtNum(player.defense_wins)}`,
+            icon: '/search_icons/player/info/attack_icon.svg',
+        },
+        {
+            label: translated('builder_league', payload.builder_league) || '夜世界联赛',
+            val: fmtNum(player.builder_base_trophies),
+            icon: bbLeagueIcon || '/search_icons/player/info/builder_base_icon.png?v=2',
+            valIcon: bbLeagueIcon ? '/search_icons/player/info/builder_base_icon.png?v=2' : '',
+        },
+        {
+            label: '都城贡献',
+            val: fmtNum(player.capital_gold),
+            icon: '/search_icons/player/info/capital_gold.png?v=2',
+        },
+    ];
+    const primaryGrid = element('div', null, 'cs-stat-grid cs-player-stats-primary');
+    for (const s of primaryStats) primaryGrid.append(buildStatBox(s));
+    body.append(primaryGrid);
+
+    const legendStats = payload.legend_statistics || {};
+    const bestSeason = legendStats.best_season || null;
+    const bestBbSeason = legendStats.best_builder_base_season || null;
+    const formatBestSeasonSub = (season) => {
+        if (!season) return '';
+        const parts = [];
+        if (season.id) parts.push(`${season.id} 赛季`);
+        if (season.trophies != null) parts.push(`${fmtNum(season.trophies)} 杯`);
+        return parts.join(' · ');
+    };
+    const bestStats = [
+        {
+            label: '家乡历史最佳',
+            val: fmtNum(player.best_trophies),
+            icon: '/search_icons/clan/info/trophy.png?v=2',
+            badge: bestSeason?.rank != null ? `排名 #${fmtNum(bestSeason.rank)}` : '',
+            sub: formatBestSeasonSub(bestSeason),
+        },
+        {
+            label: '传奇奖杯',
+            val: fmtNum(player.legend_trophies || 0),
+            icon: '/search_icons/player/info/legend_trophies.png?v=2',
+        },
+        {
+            label: '夜世界历史最佳',
+            val: fmtNum(player.best_builder_base_trophies),
+            icon: '/search_icons/player/info/builder_base_icon.png?v=2',
+            badge: bestBbSeason?.rank != null ? `排名 #${fmtNum(bestBbSeason.rank)}` : '',
+            sub: formatBestSeasonSub(bestBbSeason),
+        },
+    ];
+    const bestWrap = element('div', null, 'cs-best-stats-wrap');
+    bestWrap.append(element('div', '历史最佳', 'cs-stat-row-title'));
+    const bestGrid = element('div', null, 'cs-stat-grid cs-player-stats-best');
+    for (const s of bestStats) bestGrid.append(buildStatBox(s));
+    bestWrap.append(bestGrid);
+    body.append(bestWrap);
 
     // Home Heroes Showcase Cards (with currently equipped gear)
     const heroesMap = payload.heroes || {};

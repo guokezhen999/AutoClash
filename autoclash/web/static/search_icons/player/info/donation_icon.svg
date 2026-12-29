@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="dn-up" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#86efac"/>
+      <stop offset="45%" stop-color="#22c55e"/>
+      <stop offset="100%" stop-color="#15803d"/>
+    </linearGradient>
+    <linearGradient id="dn-down" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="48%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+  </defs>
+  <!-- Donate (Up Green Arrow) -->
+  <path d="M19.5 8 33.2 24.2H25.5V43.8C25.5 45.2 24.4 46.3 23 46.3H16C14.6 46.3 13.5 45.2 13.5 43.8V24.2H5.8Z"
+        fill="url(#dn-up)" stroke="#102b18" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M19.5 11.8 28.6 22.6H23.1V43H15.9V22.6H10.4Z" fill="#dcfce7" opacity="0.34"/>
+  <!-- Receive (Down Blue Arrow) -->
+  <path d="M44.5 56 30.8 39.8H38.5V20.2C38.5 18.8 39.6 17.7 41 17.7H48C49.4 17.7 50.5 18.8 50.5 20.2V39.8H58.2Z"
+        fill="url(#dn-down)" stroke="#0c263f" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M44.5 52.2 35.4 41.4H40.9V21H48.1V41.4H53.6Z" fill="#e0f2fe" opacity="0.32"/>
+</svg>

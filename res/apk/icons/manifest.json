@@ -2857,6 +2857,7 @@
       "source_table": "leagues2",
       "source_name": "Wood5",
       "export": "bb2_icon_league_wood5",
+      "rendered_level": "5",
       "width": 89,
       "height": 92
     },
@@ -2868,6 +2869,7 @@
       "source_table": "leagues2",
       "source_name": "Wood4",
       "export": "bb2_icon_league_wood4",
+      "rendered_level": "4",
       "width": 89,
       "height": 92
     },
@@ -2879,6 +2881,7 @@
       "source_table": "leagues2",
       "source_name": "Wood3",
       "export": "bb2_icon_league_wood3",
+      "rendered_level": "3",
       "width": 89,
       "height": 92
     },
@@ -2890,6 +2893,7 @@
       "source_table": "leagues2",
       "source_name": "Wood2",
       "export": "bb2_icon_league_wood2",
+      "rendered_level": "2",
       "width": 89,
       "height": 92
     },
@@ -2901,6 +2905,7 @@
       "source_table": "leagues2",
       "source_name": "Wood1",
       "export": "bb2_icon_league_wood1",
+      "rendered_level": "1",
       "width": 89,
       "height": 92
     },
@@ -2912,6 +2917,7 @@
       "source_table": "leagues2",
       "source_name": "Clay5",
       "export": "bb2_icon_league_clay5",
+      "rendered_level": "5",
       "width": 90,
       "height": 92
     },
@@ -2923,6 +2929,7 @@
       "source_table": "leagues2",
       "source_name": "Clay4",
       "export": "bb2_icon_league_clay4",
+      "rendered_level": "4",
       "width": 90,
       "height": 92
     },
@@ -2934,6 +2941,7 @@
       "source_table": "leagues2",
       "source_name": "Clay3",
       "export": "bb2_icon_league_clay3",
+      "rendered_level": "3",
       "width": 90,
       "height": 92
     },
@@ -2945,6 +2953,7 @@
       "source_table": "leagues2",
       "source_name": "Clay2",
       "export": "bb2_icon_league_clay2",
+      "rendered_level": "2",
       "width": 90,
       "height": 92
     },
@@ -2956,6 +2965,7 @@
       "source_table": "leagues2",
       "source_name": "Clay1",
       "export": "bb2_icon_league_clay1",
+      "rendered_level": "1",
       "width": 90,
       "height": 92
     },
@@ -2967,6 +2977,7 @@
       "source_table": "leagues2",
       "source_name": "Stone5",
       "export": "bb2_icon_league_stone5",
+      "rendered_level": "5",
       "width": 91,
       "height": 93
     },
@@ -2978,6 +2989,7 @@
       "source_table": "leagues2",
       "source_name": "Stone4",
       "export": "bb2_icon_league_stone4",
+      "rendered_level": "4",
       "width": 91,
       "height": 93
     },
@@ -2989,6 +3001,7 @@
       "source_table": "leagues2",
       "source_name": "Stone3",
       "export": "bb2_icon_league_stone3",
+      "rendered_level": "3",
       "width": 91,
       "height": 93
     },
@@ -3000,6 +3013,7 @@
       "source_table": "leagues2",
       "source_name": "Stone2",
       "export": "bb2_icon_league_stone2",
+      "rendered_level": "2",
       "width": 91,
       "height": 93
     },
@@ -3011,6 +3025,7 @@
       "source_table": "leagues2",
       "source_name": "Stone1",
       "export": "bb2_icon_league_stone1",
+      "rendered_level": "1",
       "width": 91,
       "height": 93
     },
@@ -3022,6 +3037,7 @@
       "source_table": "leagues2",
       "source_name": "Copper5",
       "export": "bb2_icon_league_copper5",
+      "rendered_level": "5",
       "width": 91,
       "height": 94
     },
@@ -3033,6 +3049,7 @@
       "source_table": "leagues2",
       "source_name": "Copper4",
       "export": "bb2_icon_league_copper4",
+      "rendered_level": "4",
       "width": 91,
       "height": 94
     },
@@ -3044,6 +3061,7 @@
       "source_table": "leagues2",
       "source_name": "Copper3",
       "export": "bb2_icon_league_copper3",
+      "rendered_level": "3",
       "width": 91,
       "height": 94
     },
@@ -3055,6 +3073,7 @@
       "source_table": "leagues2",
       "source_name": "Copper2",
       "export": "bb2_icon_league_copper2",
+      "rendered_level": "2",
       "width": 91,
       "height": 94
     },
@@ -3066,6 +3085,7 @@
       "source_table": "leagues2",
       "source_name": "Copper1",
       "export": "bb2_icon_league_copper1",
+      "rendered_level": "1",
       "width": 91,
       "height": 94
     },
@@ -3077,6 +3097,7 @@
       "source_table": "leagues2",
       "source_name": "Brass3",
       "export": "bb2_icon_league_brass3",
+      "rendered_level": "3",
       "width": 98,
       "height": 96
     },
@@ -3088,6 +3109,7 @@
       "source_table": "leagues2",
       "source_name": "Brass2",
       "export": "bb2_icon_league_brass2",
+      "rendered_level": "2",
       "width": 98,
       "height": 96
     },
@@ -3099,6 +3121,7 @@
       "source_table": "leagues2",
       "source_name": "Brass1",
       "export": "bb2_icon_league_brass1",
+      "rendered_level": "1",
       "width": 98,
       "height": 96
     },
@@ -3110,6 +3133,7 @@
       "source_table": "leagues2",
       "source_name": "Iron3",
       "export": "bb2_icon_league_iron3",
+      "rendered_level": "3",
       "width": 99,
       "height": 98
     },
@@ -3121,6 +3145,7 @@
       "source_table": "leagues2",
       "source_name": "Iron2",
       "export": "bb2_icon_league_iron2",
+      "rendered_level": "2",
       "width": 99,
       "height": 98
     },
@@ -3132,6 +3157,7 @@
       "source_table": "leagues2",
       "source_name": "Iron1",
       "export": "bb2_icon_league_iron1",
+      "rendered_level": "1",
       "width": 99,
       "height": 98
     },
@@ -3143,6 +3169,7 @@
       "source_table": "leagues2",
       "source_name": "Steel3",
       "export": "bb2_icon_league_steel3",
+      "rendered_level": "3",
       "width": 98,
       "height": 98
     },
@@ -3154,6 +3181,7 @@
       "source_table": "leagues2",
       "source_name": "Steel2",
       "export": "bb2_icon_league_steel2",
+      "rendered_level": "2",
       "width": 98,
       "height": 98
     },
@@ -3165,6 +3193,7 @@
       "source_table": "leagues2",
       "source_name": "Steel1",
       "export": "bb2_icon_league_steel1",
+      "rendered_level": "1",
       "width": 98,
       "height": 98
     },
@@ -3176,6 +3205,7 @@
       "source_table": "leagues2",
       "source_name": "Titanium3",
       "export": "bb2_icon_league_platinum3",
+      "rendered_level": "3",
       "width": 99,
       "height": 96
     },
@@ -3187,6 +3217,7 @@
       "source_table": "leagues2",
       "source_name": "Titanium2",
       "export": "bb2_icon_league_platinum2",
+      "rendered_level": "2",
       "width": 99,
       "height": 96
     },
@@ -3198,6 +3229,7 @@
       "source_table": "leagues2",
       "source_name": "Titanium1",
       "export": "bb2_icon_league_platinum1",
+      "rendered_level": "1",
       "width": 99,
       "height": 96
     },
@@ -3209,6 +3241,7 @@
       "source_table": "leagues2",
       "source_name": "Platinum3",
       "export": "bb2_icon_league_titanium3",
+      "rendered_level": "3",
       "width": 98,
       "height": 98
     },
@@ -3220,6 +3253,7 @@
       "source_table": "leagues2",
       "source_name": "Platinum2",
       "export": "bb2_icon_league_titanium2",
+      "rendered_level": "2",
       "width": 98,
       "height": 98
     },
@@ -3231,6 +3265,7 @@
       "source_table": "leagues2",
       "source_name": "Platinum1",
       "export": "bb2_icon_league_titanium1",
+      "rendered_level": "1",
       "width": 98,
       "height": 98
     },
@@ -3242,6 +3277,7 @@
       "source_table": "leagues2",
       "source_name": "Emerald3",
       "export": "bb2_icon_league_emerald3",
+      "rendered_level": "3",
       "width": 97,
       "height": 97
     },
@@ -3253,6 +3289,7 @@
       "source_table": "leagues2",
       "source_name": "Emerald2",
       "export": "bb2_icon_league_emerald2",
+      "rendered_level": "2",
       "width": 97,
       "height": 97
     },
@@ -3264,6 +3301,7 @@
       "source_table": "leagues2",
       "source_name": "Emerald1",
       "export": "bb2_icon_league_emerald1",
+      "rendered_level": "1",
       "width": 97,
       "height": 97
     },
@@ -3275,6 +3313,7 @@
       "source_table": "leagues2",
       "source_name": "Ruby3",
       "export": "bb2_icon_league_ruby3",
+      "rendered_level": "3",
       "width": 97,
       "height": 97
     },
@@ -3286,6 +3325,7 @@
       "source_table": "leagues2",
       "source_name": "Ruby2",
       "export": "bb2_icon_league_ruby2",
+      "rendered_level": "2",
       "width": 97,
       "height": 97
     },
@@ -3297,6 +3337,7 @@
       "source_table": "leagues2",
       "source_name": "Ruby1",
       "export": "bb2_icon_league_ruby1",
+      "rendered_level": "1",
       "width": 97,
       "height": 97
     },
@@ -3330,6 +3371,7 @@
       "source_table": "capital_leagues",
       "source_name": "Bronze3",
       "export": "icon_league_bronze3",
+      "rendered_level": "III",
       "width": 44,
       "height": 46
     },
@@ -3341,6 +3383,7 @@
       "source_table": "capital_leagues",
       "source_name": "Bronze2",
       "export": "icon_league_bronze2",
+      "rendered_level": "II",
       "width": 44,
       "height": 46
     },
@@ -3352,6 +3395,7 @@
       "source_table": "capital_leagues",
       "source_name": "Bronze1",
       "export": "icon_league_bronze1",
+      "rendered_level": "I",
       "width": 43,
       "height": 46
     },
@@ -3363,6 +3407,7 @@
       "source_table": "capital_leagues",
       "source_name": "Silver3",
       "export": "icon_league_silver3",
+      "rendered_level": "III",
       "width": 44,
       "height": 41
     },
@@ -3374,6 +3419,7 @@
       "source_table": "capital_leagues",
       "source_name": "Silver2",
       "export": "icon_league_silver2",
+      "rendered_level": "II",
       "width": 44,
       "height": 41
     },
@@ -3385,6 +3431,7 @@
       "source_table": "capital_leagues",
       "source_name": "Silver1",
       "export": "icon_league_silver1",
+      "rendered_level": "I",
       "width": 43,
       "height": 41
     },
@@ -3396,6 +3443,7 @@
       "source_table": "capital_leagues",
       "source_name": "Gold3",
       "export": "icon_league_gold3",
+      "rendered_level": "III",
       "width": 44,
       "height": 49
     },
@@ -3407,6 +3455,7 @@
       "source_table": "capital_leagues",
       "source_name": "Gold2",
       "export": "icon_league_gold2",
+      "rendered_level": "II",
       "width": 44,
       "height": 49
     },
@@ -3418,6 +3467,7 @@
       "source_table": "capital_leagues",
       "source_name": "Gold1",
       "export": "icon_league_gold1",
+      "rendered_level": "I",
       "width": 43,
       "height": 49
     },
@@ -3429,6 +3479,7 @@
       "source_table": "capital_leagues",
       "source_name": "Crystal3",
       "export": "icon_league_crystal3",
+      "rendered_level": "III",
       "width": 50,
       "height": 42
     },
@@ -3440,6 +3491,7 @@
       "source_table": "capital_leagues",
       "source_name": "Crystal2",
       "export": "icon_league_crystal2",
+      "rendered_level": "II",
       "width": 50,
       "height": 42
     },
@@ -3451,6 +3503,7 @@
       "source_table": "capital_leagues",
       "source_name": "Crystal1",
       "export": "icon_league_crystal1",
+      "rendered_level": "I",
       "width": 50,
       "height": 42
     },
@@ -3462,6 +3515,7 @@
       "source_table": "capital_leagues",
       "source_name": "Master3",
       "export": "icon_league_master3",
+      "rendered_level": "III",
       "width": 46,
       "height": 50
     },
@@ -3473,6 +3527,7 @@
       "source_table": "capital_leagues",
       "source_name": "Master2",
       "export": "icon_league_master2",
+      "rendered_level": "II",
       "width": 46,
       "height": 50
     },
@@ -3484,6 +3539,7 @@
       "source_table": "capital_leagues",
       "source_name": "Master1",
       "export": "icon_league_master1",
+      "rendered_level": "I",
       "width": 45,
       "height": 50
     },
@@ -3495,6 +3551,7 @@
       "source_table": "capital_leagues",
       "source_name": "Champion3",
       "export": "icon_league_champion3",
+      "rendered_level": "III",
       "width": 49,
       "height": 45
     },
@@ -3506,6 +3563,7 @@
       "source_table": "capital_leagues",
       "source_name": "Champion2",
       "export": "icon_league_champion2",
+      "rendered_level": "II",
       "width": 49,
       "height": 45
     },
@@ -3517,6 +3575,7 @@
       "source_table": "capital_leagues",
       "source_name": "Champion1",
       "export": "icon_league_champion1",
+      "rendered_level": "I",
       "width": 49,
       "height": 45
     },
@@ -3528,6 +3587,7 @@
       "source_table": "capital_leagues",
       "source_name": "Titan3",
       "export": "icon_league_legend3",
+      "rendered_level": "III",
       "width": 50,
       "height": 50
     },
@@ -3539,6 +3599,7 @@
       "source_table": "capital_leagues",
       "source_name": "Titan2",
       "export": "icon_league_legend2",
+      "rendered_level": "II",
       "width": 50,
       "height": 50
     },
@@ -3550,6 +3611,7 @@
       "source_table": "capital_leagues",
       "source_name": "Titan1",
       "export": "icon_league_legend1",
+      "rendered_level": "I",
       "width": 50,
       "height": 50
     },

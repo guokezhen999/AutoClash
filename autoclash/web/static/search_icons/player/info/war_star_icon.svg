@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="ws-gold" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#fff59d"/>
+      <stop offset="45%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="ws-light" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fffdf0" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#fde047" stop-opacity="0.14"/>
+    </linearGradient>
+    <linearGradient id="ws-shade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#b45309" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#7c2d12" stop-opacity="0.48"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 7 40 23.1 57.7 25.8 44.9 38.3 47.9 55.9 32 47.6 16.1 55.9 19.1 38.3 6.3 25.8 24 23.1Z"
+        fill="url(#ws-gold)" stroke="#3d1e00" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32,33.5 32,8.8 24.4,24" fill="url(#ws-light)"/>
+  <polygon points="32,33.5 55.8,26.5 39.6,24" fill="url(#ws-light)" opacity="0.72"/>
+  <polygon points="32,33.5 8.2,26.5 20,38" fill="url(#ws-light)" opacity="0.45"/>
+  <polygon points="32,33.5 46.8,54.2 44,38" fill="url(#ws-shade)"/>
+  <polygon points="32,33.5 17.2,54.2 32,46.2" fill="url(#ws-shade)" opacity="0.75"/>
+  <polygon points="32,33.5 32,8.8 39.6,24" fill="#f59e0b" opacity="0.32"/>
+  <path d="M32 11.4 36.9 22.3 27.1 22.3Z" fill="#fffef2" opacity="0.52"/>
+</svg>

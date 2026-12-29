@@ -101,7 +101,12 @@ def collect(ui, catalog):
         ("部落标签", "clanLabels", "clan_tags"),
     ]:
         for row in ui.table(table):
-            add(group, folder, table, row, en[row["TID"]])
+            details = {}
+            if table in ("leagues2", "capital_leagues"):
+                tid = ui.badge_tid(row["IconExportName"])
+                if tid:
+                    details["rendered_level"] = cn[tid] if table == "leagues2" else en[tid]
+            add(group, folder, table, row, en[row["TID"]], **details)
 
     # Hall icons are level-specific UI symbols. buildings.csv points to the in-village models.
     for prefix, name, zh in [("th", "Town Hall", "大本营"), ("bh", "Builder Hall", "建筑大师大本营")]:

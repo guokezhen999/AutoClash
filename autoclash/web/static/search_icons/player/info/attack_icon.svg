@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="ad-shield-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+    <linearGradient id="ad-shield-face" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#e0f2fe"/>
+      <stop offset="48%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="ad-blade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#64748b"/>
+    </linearGradient>
+    <linearGradient id="ad-hilt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="55%" stop-color="#eab308"/>
+      <stop offset="100%" stop-color="#a16207"/>
+    </linearGradient>
+  </defs>
+  <!-- Heraldic Shield (Defense) -->
+  <path d="M36 8.8C43.2 12.4 49.4 13.4 55 13.9V31.6C55 44.9 46.1 53.3 36 57.1C25.9 53.3 17 44.9 17 31.6V13.9C22.6 13.4 28.8 12.4 36 8.8Z"
+        fill="url(#ad-shield-rim)" stroke="#1e2430" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M36 13.8C41.7 16.5 46.6 17.4 50.5 17.8V31.5C50.5 41.9 43.6 48.7 36 51.9C28.4 48.7 21.5 41.9 21.5 31.5V17.8C25.4 17.4 30.3 16.5 36 13.8Z"
+        fill="url(#ad-shield-face)" stroke="#1e3a8a" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M36 14.8C31 17.1 26.5 18 22.8 18.4V31.5C22.8 40.6 28.9 47.1 36 50.5Z"
+        fill="#ffffff" opacity="0.24"/>
+  <!-- Battle Sword (Attack) -->
+  <g stroke="#1e1b18" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M22.2 36.8 47.8 11.2 56.2 8 53 16.4 27.4 42Z"
+          fill="url(#ad-blade)" stroke-width="2.5"/>
+    <path d="M25.2 38.4 52.2 11.4" stroke="#ffffff" stroke-width="1.7" opacity="0.85"/>
+    <path d="M16.2 31.2 32.8 47.8 29.1 51.5 12.5 34.9Z"
+          fill="url(#ad-hilt)" stroke-width="2.4"/>
+    <path d="M20.8 43.3 13.2 50.9 10 47.7 17.6 40.1Z"
+          fill="#92400e" stroke-width="2.4"/>
+    <circle cx="10.8" cy="53.2" r="4.1" fill="url(#ad-hilt)" stroke-width="2.4"/>
+  </g>
+</svg>
