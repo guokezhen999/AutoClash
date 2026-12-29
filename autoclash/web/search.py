@@ -5,16 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from autoclash.search.catalog import normalize_tag
-from autoclash.search.client import ClashApiError, ClashAuthError, ClashNotFoundError
+from autoclash.search.errors import ClashApiError, ClashAuthError, ClashNotFoundError
 from autoclash.search.service import SearchService
 
 STATIC = Path(__file__).with_name('static')
-router = APIRouter()
 
 
 class _Strict(BaseModel):
@@ -34,6 +32,7 @@ class TestConnectionBody(_Strict):
 
 class SettingsBody(_Strict):
     auto_daily_sync: bool
+    daily_sync_time: str | None = None
 
 
 class PlayerCreateBody(_Strict):
@@ -42,6 +41,19 @@ class PlayerCreateBody(_Strict):
     bind_date: Optional[str] = Field(default=None, max_length=32)
     note: Optional[str] = Field(default=None, max_length=300)
     fetch_now: bool = True
+
+
+class RecentLookup(_Strict):
+    tag: str = Field(min_length=1, max_length=32)
+    name: str = Field(max_length=200)
+
+
+class RecentPlayersBody(_Strict):
+    players: list[RecentLookup] = Field(min_length=1, max_length=6)
+
+
+class RecentClansBody(_Strict):
+    clans: list[RecentLookup] = Field(min_length=1, max_length=6)
 
 
 class PlayerEditBody(_Strict):
@@ -108,20 +120,25 @@ def _workbench_store(request: Request):
     return store
 
 
-def _raise_api_error(exc: Exception) -> None:
-    if isinstance(exc, ClashNotFoundError):
+async def _search_errors():
+    """Translate search errors here without affecting other FastAPI routers."""
+    try:
+        yield
+    except ClashNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
-    if isinstance(exc, ClashAuthError):
+    except ClashAuthError as exc:
         raise HTTPException(401, str(exc)) from exc
-    if isinstance(exc, ClashApiError):
+    except ClashApiError as exc:
         raise HTTPException(502, str(exc)) from exc
-    if isinstance(exc, ValueError):
+    except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    if isinstance(exc, KeyError):
+    except KeyError as exc:
         raise HTTPException(404, exc.args[0] if exc.args else '记录不存在') from exc
-    if isinstance(exc, RuntimeError):
+    except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc
-    raise exc
+
+
+router = APIRouter(dependencies=[Depends(_search_errors)])
 
 
 @router.get('/search')
@@ -144,61 +161,65 @@ async def search_catalog(request: Request):
 
 @router.put('/api/search/credentials')
 async def search_save_credentials(request: Request, body: CredentialsBody):
-    try:
-        return _svc(request).save_credentials(
-            mode=body.mode,
-            email=body.email,
-            password=body.password,
-            token=body.token,
-        )
-    except Exception as exc:
-        _raise_api_error(exc)
+    return _svc(request).save_credentials(**body.model_dump())
 
 
 @router.delete('/api/search/credentials')
 async def search_clear_credentials(request: Request):
-    try:
-        return _svc(request).clear_credentials()
-    except Exception as exc:
-        _raise_api_error(exc)
+    return _svc(request).clear_credentials()
 
 
 @router.post('/api/search/test')
 async def search_test_connection(request: Request, body: TestConnectionBody | None = None):
     tag = body.tag if body else '#QRYU2892P'
-    try:
-        return await _svc(request).test_connection(tag)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return await _svc(request).test_connection(tag)
 
 
 @router.patch('/api/search/settings')
 async def search_update_settings(request: Request, body: SettingsBody):
-    return _svc(request).set_auto_daily_sync(body.auto_daily_sync)
+    return _svc(request).set_auto_daily_sync(body.auto_daily_sync, body.daily_sync_time)
 
 
 @router.get('/api/search/lookup/player')
 async def search_lookup_player(request: Request, tag: str = Query(..., min_length=1)):
-    try:
-        return await _svc(request).lookup_player(tag)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return await _svc(request).lookup_player(tag)
 
 
 @router.get('/api/search/lookup/clan')
 async def search_lookup_clan(request: Request, tag: str = Query(..., min_length=1)):
-    try:
-        return await _svc(request).lookup_clan(tag)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return await _svc(request).lookup_clan(tag)
+
+
+@router.get('/api/search/history/players')
+async def search_player_history(request: Request):
+    return {'players': _svc(request).store.player_history()}
+
+
+@router.post('/api/search/history/players/import')
+async def search_import_recent_players(request: Request, body: RecentPlayersBody):
+    _svc(request).store.import_recent_players(body.model_dump()['players'])
+    return {'ok': True}
+
+
+@router.get('/api/search/history/clans')
+async def search_clan_history(request: Request):
+    return {'clans': _svc(request).store.clan_history()}
+
+
+@router.post('/api/search/history/clans/import')
+async def search_import_recent_clans(request: Request, body: RecentClansBody):
+    _svc(request).store.import_recent_clans(body.model_dump()['clans'])
+    return {'ok': True}
+
+
+@router.get('/api/search/history/clans/{tag}')
+async def search_history_clan_detail(request: Request, tag: str):
+    return _svc(request).get_clan_detail(tag, history=True)
 
 
 @router.post('/api/search/verify-token')
 async def search_verify_token(request: Request, body: VerifyTokenBody):
-    try:
-        return await _svc(request).verify_player_token(body.tag, body.token)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return await _svc(request).verify_player_token(body.tag, body.token)
 
 
 @router.get('/api/search/groups')
@@ -208,246 +229,117 @@ async def search_list_groups(request: Request):
 
 @router.post('/api/search/groups', status_code=201)
 async def search_create_group(request: Request, body: GroupNameBody):
-    try:
-        return _svc(request).create_group(body.name)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return _svc(request).create_group(body.name)
 
 
 @router.patch('/api/search/groups/{group}')
 async def search_rename_group(request: Request, group: str, body: GroupNameBody):
-    try:
-        return _svc(request).rename_group(group, body.name)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return _svc(request).rename_group(group, body.name)
 
 
 @router.delete('/api/search/groups/{group}')
 async def search_delete_group(request: Request, group: str):
-    try:
-        return _svc(request).delete_group(group)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return _svc(request).delete_group(group)
 
 
 @router.get('/api/search/players/{group}')
 async def search_list_players(request: Request, group: str):
-    try:
-        return {'group': group, 'players': _svc(request).store.list_players(group)}
-    except Exception as exc:
-        _raise_api_error(exc)
+    return {'group': group, 'players': _svc(request).list_players(group)}
 
 
 @router.post('/api/search/players/{group}', status_code=201)
 async def search_add_player(request: Request, group: str, body: PlayerCreateBody):
-    try:
-        return await _svc(request).add_player(
-            group,
-            body.tag,
-            email=body.email,
-            bind_date=body.bind_date,
-            note=body.note,
-            fetch_now=body.fetch_now,
-        )
-    except Exception as exc:
-        _raise_api_error(exc)
+    return await _svc(request).add_player(group, **body.model_dump())
 
 
 @router.put('/api/search/players/{group}/{tag}')
 async def search_edit_player(request: Request, group: str, tag: str, body: PlayerEditBody):
-    try:
-        player = _svc(request).edit_player(
-            group,
-            tag,
-            new_tag=body.new_tag,
-            email=body.email,
-            bind_date=body.bind_date,
-            note=body.note,
-        )
-        return {'player': player}
-    except Exception as exc:
-        _raise_api_error(exc)
+    return await _svc(request).edit_and_refresh_player(group, tag, **body.model_dump())
 
 
 @router.delete('/api/search/players/{group}/{tag}')
 async def search_delete_player(request: Request, group: str, tag: str):
-    try:
-        _svc(request).delete_player(group, tag)
-        return {'deleted': tag}
-    except Exception as exc:
-        _raise_api_error(exc)
+    _svc(request).delete_player(group, tag)
+    return {'deleted': tag}
 
 
 @router.post('/api/search/players/{group}/import')
 async def search_import_players(request: Request, group: str, body: BulkImportBody):
-    try:
-        return _svc(request).import_players(group, body.text)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return _svc(request).import_players(group, body.text)
 
 
 @router.get('/api/search/workbench/devices')
 async def search_workbench_devices(request: Request, group: str = Query(default='my_player')):
-    try:
-        svc = _svc(request)
-        wb_store = _workbench_store(request)
-        existing_tags = {p['tag'] for p in svc.store.list_players(group)}
-        device_rows = wb_store.db.execute(
-            'SELECT serial, model, last_seen_at, scan_id FROM devices ORDER BY serial'
-        ).fetchall()
-        devices = []
-        for dev in device_rows:
-            scan_id = dev['scan_id']
-            acc_rows = (
-                wb_store.db.execute(
-                    '''SELECT id, display_name, village, tag, town_hall
-                       FROM accounts WHERE serial=? AND scan_id=? ORDER BY position''',
-                    (dev['serial'], scan_id),
-                ).fetchall()
-                if scan_id
-                else []
-            )
-            accounts = []
-            valid_count = 0
-            new_count = 0
-            for row in acc_rows:
-                raw_tag = (row['tag'] or '').strip()
-                norm_tag = ''
-                valid_tag = False
-                if raw_tag:
-                    try:
-                        norm_tag = normalize_tag(raw_tag)
-                        valid_tag = True
-                    except ValueError:
-                        norm_tag = raw_tag
-                already_in_group = valid_tag and (norm_tag in existing_tags)
-                if valid_tag:
-                    valid_count += 1
-                    if not already_in_group:
-                        new_count += 1
-                accounts.append({
-                    'id': row['id'],
-                    'name': row['display_name'] or '',
-                    'village': row['village'] or '',
-                    'tag': norm_tag,
-                    'town_hall': row['town_hall'],
-                    'valid_tag': valid_tag,
-                    'already_in_group': already_in_group,
-                })
-            devices.append({
-                'serial': dev['serial'],
-                'model': dev['model'] or dev['serial'],
-                'last_seen_at': dev['last_seen_at'],
-                'account_count': len(accounts),
-                'valid_count': valid_count,
-                'new_count': new_count,
-                'accounts': accounts,
-            })
-        return {'group': group, 'devices': devices}
-    except Exception as exc:
-        _raise_api_error(exc)
+    return _svc(request).workbench_devices(group, _workbench_store(request).current_scan_devices())
 
 
 @router.post('/api/search/players/{group}/import-workbench')
 async def search_import_workbench_players(request: Request, group: str, body: WorkbenchImportBody):
-    try:
-        return _svc(request).import_workbench_players(
-            group,
-            [item.model_dump() for item in body.items],
-        )
-    except Exception as exc:
-        _raise_api_error(exc)
+    return _svc(request).import_workbench_players(group, body.model_dump()['items'])
 
 
 @router.get('/api/search/clans')
 async def search_list_clans(request: Request):
-    return {'clans': _svc(request).store.list_clans()}
+    return {'clans': _svc(request).list_clans()}
 
 
 @router.post('/api/search/clans', status_code=201)
 async def search_add_clan(request: Request, body: ClanCreateBody):
-    try:
-        return await _svc(request).add_clan(body.tag, fetch_now=body.fetch_now)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return await _svc(request).add_clan(body.tag, fetch_now=body.fetch_now)
 
 
 @router.get('/api/search/clans/{tag}')
 async def search_clan_detail(request: Request, tag: str):
-    try:
-        return _svc(request).get_clan_detail(tag)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return _svc(request).get_clan_detail(tag)
 
 
 @router.delete('/api/search/clans/{tag}')
 async def search_delete_clan(request: Request, tag: str):
-    try:
-        _svc(request).delete_clan(tag)
-        return {'deleted': tag}
-    except Exception as exc:
-        _raise_api_error(exc)
+    _svc(request).delete_clan(tag)
+    return {'deleted': tag}
 
 
 @router.get('/api/search/clans/{tag}/warlog')
 async def search_clan_warlog(request: Request, tag: str, regular_only: bool = False):
-    try:
-        logs = _svc(request).store.list_war_logs(tag, regular_only=regular_only)
-        return {'clan_tag': tag, 'logs': logs}
-    except Exception as exc:
-        _raise_api_error(exc)
+    logs = _svc(request).list_war_logs(tag, regular_only=regular_only)
+    return {'clan_tag': tag, 'logs': logs}
 
 
 @router.post('/api/search/wars/group/{group}')
 async def search_group_wars(request: Request, group: str):
-    try:
-        return await _svc(request).query_wars_for_group(group)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return await _svc(request).query_wars_for_group(group)
 
 
 @router.post('/api/search/wars/clans')
 async def search_clans_wars(request: Request, body: ClanWarsBody):
-    try:
-        return await _svc(request).query_wars_for_clans(body.clan_tags)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return await _svc(request).query_wars_for_clans(body.clan_tags)
 
 
 @router.post('/api/search/sync', status_code=202)
 async def search_start_sync(request: Request, body: SyncBody):
-    try:
-        return _svc(request).start_sync(body.scope)
-    except Exception as exc:
-        _raise_api_error(exc)
+    return _svc(request).start_sync(body.scope)
+
+
+@router.get('/api/search/sync/logs')
+async def search_sync_logs(request: Request, issues_only: bool = False, page: int = Query(1, ge=1)):
+    return _svc(request).store.sync_logs(issues_only=issues_only, page=page)
 
 
 @router.post('/api/search/trends')
 async def search_player_trends(request: Request, body: TrendsBody):
-    try:
-        return _svc(request).store.player_trends(
-            body.group_type,
-            body.tags,
-            body.metrics,
-            start_date=body.start_date,
-            end_date=body.end_date,
-        )
-    except Exception as exc:
-        _raise_api_error(exc)
+    return _svc(request).player_trends(**body.model_dump())
 
 
 @router.get('/api/search/trends/dates')
 async def search_trend_dates(request: Request, group_type: Optional[str] = None):
-    try:
-        return {'dates': _svc(request).store.list_snapshot_dates(group_type)}
-    except Exception as exc:
-        _raise_api_error(exc)
+    return {'dates': _svc(request).snapshot_dates(group_type)}
 
 
 @router.get('/api/search/asset')
 async def search_asset_proxy(request: Request, url: str = Query(..., min_length=10, max_length=512)):
+    svc = _svc(request)
     try:
-        path = await _svc(request).client.get_cached_asset(url)
+        path = await svc.get_cached_asset(url)
         return FileResponse(path, media_type='image/png')
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc

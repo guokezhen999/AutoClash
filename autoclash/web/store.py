@@ -339,6 +339,29 @@ class Store:
         """, (run_id,)).fetchone()
         return dict(row) if row else None
 
+    def current_scan_devices(self):
+        """Read device and account summaries for the latest scan, including empty devices."""
+        rows = self.db.execute('''
+            SELECT d.serial, d.model, d.last_seen_at, a.id, a.display_name, a.village, a.tag, a.town_hall
+            FROM devices AS d
+            LEFT JOIN accounts AS a
+              ON a.serial=d.serial AND a.scan_id=d.scan_id AND d.scan_id != ''
+            ORDER BY d.serial, a.position
+        ''')
+        devices = []
+        for row in rows:
+            if not devices or devices[-1]['serial'] != row['serial']:
+                devices.append({
+                    'serial': row['serial'], 'model': row['model'] or row['serial'],
+                    'last_seen_at': row['last_seen_at'], 'accounts': [],
+                })
+            if row['id'] is not None:
+                devices[-1]['accounts'].append({
+                    'id': row['id'], 'name': row['display_name'] or '', 'village': row['village'] or '',
+                    'tag': row['tag'] or '', 'town_hall': row['town_hall'],
+                })
+        return devices
+
     def accounts(self, serial):
         device = self.db.execute('SELECT scan_id,scan_state,config_version FROM devices WHERE serial=?',
                                  (serial,)).fetchone()

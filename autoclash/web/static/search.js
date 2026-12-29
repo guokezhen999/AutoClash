@@ -1,11 +1,14 @@
 import {api, byId, checkbox, copyText, element} from './api.js';
+import {bindSyncLogs, loadSyncLogs} from './search_logs.js';
 import {initSidebarToggle} from './sidebar.js';
 import {exportTrendsCsv, renderTrendCard} from './search_charts.js';
 
-const STATIC_TABS = new Set(['lookup', 'clans', 'trends', 'config']);
+const STATIC_TABS = new Set(['lookup', 'history', 'clans', 'clan_history', 'trends', 'config']);
 const STORAGE_COL_PREFIX = 'autoclash:search:cols:';
+const HIDDEN_GROUP_COLUMNS_BY_DEFAULT = new Set(['capital_gold', 'donations', 'received', 'email']);
 const STORAGE_TREND_METRICS = 'autoclash:search:trend_metrics';
 const STORAGE_RECENT_LOOKUPS = 'autoclash:search:recent_lookups';
+const STORAGE_HISTORY_IMPORTED = 'autoclash:search:history_imported';
 const STORAGE_CLAN_VIEW = 'autoclash:search:clan_view';
 
 const SIEGE_MACHINE_SET = new Set([
@@ -24,6 +27,7 @@ let lookupKind = 'player';
 let authMode = 'developer';
 let clanViewMode = loadClanViewMode();
 let pollTimer = null;
+let scheduleDirty = false;
 
 // Per-group players cache & UI state (dynamic keys)
 const playersCache = {};
@@ -38,7 +42,12 @@ function isGroupTab(tab) {
     return Boolean(getGroupObj(tab));
 }
 
+function isPlayerTab(tab) {
+    return tab === 'history' || isGroupTab(tab);
+}
+
 function groupTitle(key) {
+    if (key === 'history') return '历史玩家';
     return getGroupObj(key)?.name || key;
 }
 
@@ -52,6 +61,8 @@ function ensureGroupState(key) {
 let clansCache = [];
 const clanPicked = new Set();
 const clanSort = {key: 'id', asc: true};
+let clanListTab = '';
+let clanListRequest = 0;
 
 // Current clan detail state
 let activeClanDetail = null;
@@ -89,9 +100,21 @@ function imgEl(src, cls = '', alt = '') {
     return img;
 }
 
+function setHeaderNotice(kind, message) {
+    const banner = byId('cs-banner-' + kind);
+    const text = byId('cs-' + kind + '-text');
+    const value = message || '';
+    if (text.textContent === value) return;
+    text.textContent = text.title = value;
+    banner.hidden = !value;
+
+    const current = byId('cs-error-text').textContent || byId('cs-job-text').textContent;
+    byId('notice-message').textContent = current;
+    if (!current) byId('notice-details').hidePopover?.();
+}
+
 function showBannerError(msg) {
-    byId('cs-error-text').textContent = msg || '';
-    byId('cs-banner-error').hidden = !msg;
+    setHeaderNotice('error', msg);
 }
 
 function fmtNum(n) {
@@ -111,13 +134,54 @@ function warFreqLabel(f) {
     return catalog?.war_frequencies?.[f] || f || '';
 }
 
+function translated(group, name) {
+    return catalog?.translations?.[group]?.[name] || name || '';
+}
+
+function playerLeague(player) {
+    const name = player.league_name;
+    const icons = catalog?.icons || {};
+    return {
+        label: translated('league_tier', name),
+        icon: icons.league_tier?.[name] || assetUrl(player.league_icon_url)
+            || icons.league_tier?.Unranked || '/search_icons/league/noLeague.png',
+    };
+}
+
+function catalogChip(group, name, fallbackIcon = '') {
+    const chip = element('span', null, 'cs-meta-chip');
+    const src = catalog?.icons?.[group]?.[name] || fallbackIcon;
+    if (src) chip.append(imgEl(src));
+    chip.append(document.createTextNode(translated(group, name)));
+    return chip;
+}
+
+function appendLabels(parent, group, labels) {
+    for (const label of labels || []) {
+        if (label.name) parent.append(catalogChip(group, label.name, assetUrl(label.icon)));
+    }
+}
+
+function appendClanMeta(parent, clan) {
+    if (clan.location && clan.location !== '未设置') {
+        parent.append(catalogChip('locations', clan.location));
+    }
+    appendLabels(parent, 'clan_labels', clan.payload?.labels);
+}
+
+function splitMetric(metric) {
+    // Unit names such as P.E.K.K.A and L.A.S.S.I contain periods too.
+    const dot = metric.indexOf('.');
+    return [metric.slice(0, dot), metric.slice(dot + 1)];
+}
+
 function metricLabel(metric) {
     if (!catalog) return metric;
     if (!metric.includes('.')) {
         const f = catalog.player_info_fields.find(x => x.key === metric);
         return f ? f.label : metric;
     }
-    const [cat, name] = metric.split('.', 2);
+    const [cat, name] = splitMetric(metric);
     const list = catalog[cat];
     if (Array.isArray(list)) {
         const found = list.find(x => x.key === name);
@@ -128,7 +192,7 @@ function metricLabel(metric) {
 
 function metricEntry(player, metric) {
     if (!metric.includes('.')) return null;
-    const [cat, name] = metric.split('.', 2);
+    const [cat, name] = splitMetric(metric);
     const sec = player.payload?.[cat];
     if (!sec) return null;
     const item = sec[name];
@@ -137,7 +201,7 @@ function metricEntry(player, metric) {
 
 function metricValue(player, metric) {
     if (!metric.includes('.')) return player[metric];
-    const [cat, name] = metric.split('.', 2);
+    const [cat, name] = splitMetric(metric);
     const sec = player.payload?.[cat];
     if (!sec) return 0;
     const item = sec[name];
@@ -150,8 +214,10 @@ function metricValue(player, metric) {
 
 function defaultColumnsFor(scope) {
     if (!catalog) return ['name', 'tag', 'town_hall', 'league_name', 'trophies'];
+    const playerGroup = isPlayerTab(scope);
     return catalog.player_info_fields
         .filter(f => f.default && (!f.my_only || scope === 'my_player'))
+        .filter(f => !playerGroup || !HIDDEN_GROUP_COLUMNS_BY_DEFAULT.has(f.key))
         .map(f => f.key);
 }
 
@@ -165,7 +231,7 @@ function getColumns(scope) {
             }
         }
     } catch {}
-    return defaultColumnsFor(scope);
+    return scope === 'history' ? getColumns('focus_player') : defaultColumnsFor(scope);
 }
 
 function saveColumns(scope, cols) {
@@ -206,7 +272,7 @@ function loadRecentLookups() {
     try {
         const raw = localStorage.getItem(STORAGE_RECENT_LOOKUPS);
         const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed : [];
+        return Array.isArray(parsed) ? parsed.filter(item => typeof item?.tag === 'string') : [];
     } catch {
         return [];
     }
@@ -291,6 +357,8 @@ function renderGroupsNav() {
             container.append(link);
         }
     }
+    byId('cnt-history').textContent = appState?.counts?.history ?? '—';
+    byId('cnt-clan_history').textContent = appState?.counts?.clan_history ?? '—';
     const clanCnt = byId('cnt-clans');
     if (clanCnt && appState?.counts) clanCnt.textContent = appState.counts.clans ?? 0;
 
@@ -304,40 +372,38 @@ function renderGroupsNav() {
 
 function renderState(state) {
     const wasBusy = appState?.busy;
+    const newResult = wasBusy || state.job?.id !== appState?.job?.id;
+    byId('cfg-log-list').dataset.limit = state.sync_log_limit || '';
+    if (activeTab === 'config' && (state.sync_log_limit !== appState?.sync_log_limit || (newResult && !state.busy))) {
+        loadSyncLogs();
+    }
+    if (state.auth.configured !== appState?.auth.configured || state.auth.mode !== appState?.auth.mode) {
+        byId('cfg-credentials').open = !state.auth.configured;
+        setAuthModeUI(state.auth.mode === 'token' ? 'token' : 'developer');
+        byId('cfg-test-result').hidden = true;
+    }
     appState = state;
     if (Array.isArray(state.groups) && state.groups.length) {
         groupsList = state.groups;
     }
     renderGroupsNav();
 
-    const authPill = byId('cs-auth-pill');
-    if (state.auth.configured) {
-        authPill.textContent = state.auth.mode === 'developer'
-            ? `API 已连接 · ${state.auth.hint}`
-            : `Token 已绑定 · ${state.auth.hint}`;
-        authPill.className = 'badge online cs-auth-link';
-    } else {
-        authPill.textContent = '未配置官方 API';
-        authPill.className = 'badge warn cs-auth-link';
-    }
+    const sync = byId('cs-sync-all');
+    sync.disabled = state.busy || !state.auth.configured;
+    sync.querySelector('span').textContent = state.busy ? '正在更新…' : '全部更新快照';
+    sync.title = state.auth.configured ? '' : '请先配置官方 API 凭证';
 
-    byId('cs-sync-all').disabled = state.busy || !state.auth.configured;
-
-    const jobBar = byId('cs-banner-job');
     if (state.job && (state.busy || state.job.status === 'running')) {
-        jobBar.hidden = false;
-        jobBar.className = 'cs-banner info';
-        byId('cs-job-text').textContent = state.job.message;
-    } else if (state.job && state.job.status === 'error') {
-        jobBar.hidden = true;
-        showBannerError(state.job.message);
+        setHeaderNotice('job', state.job.message);
+    } else if (state.job && (state.job.status === 'error' || state.job.result === 'partial')) {
+        setHeaderNotice('job', '');
+        if (newResult) showBannerError(state.job.message);
+        if (wasBusy && state.job.result === 'partial') refreshCurrentTab();
     } else if (state.job && state.job.status === 'done' && wasBusy) {
-        jobBar.hidden = false;
-        jobBar.className = 'cs-banner info';
-        byId('cs-job-text').textContent = state.job.message;
+        setHeaderNotice('job', state.job.message);
         refreshCurrentTab();
-    } else if (!state.busy && !state.job) {
-        jobBar.hidden = true;
+    } else if (!state.job || state.job.status === 'cancelled') {
+        setHeaderNotice('job', '');
     }
 
     renderConfigTab();
@@ -372,26 +438,25 @@ function setTabFromHash() {
         } else link.removeAttribute('aria-current');
     }
 
-    const groupActive = isGroupTab(tab);
-
+    const groupActive = isPlayerTab(tab);
+    if (groupActive) configurePlayerTable(tab);
     byId('tab-lookup').hidden = tab !== 'lookup';
     byId('tab-players').hidden = !groupActive;
-    byId('tab-clans').hidden = tab !== 'clans';
+    byId('tab-clans').hidden = tab !== 'clans' && tab !== 'clan_history';
     byId('tab-trends').hidden = tab !== 'trends';
     byId('tab-config').hidden = tab !== 'config';
+    if (tab === 'config') loadSyncLogs();
 
     refreshCurrentTab();
 }
 
 async function refreshCurrentTab() {
-    if (isGroupTab(activeTab)) {
+    if (isPlayerTab(activeTab)) {
         await loadPlayers(activeTab);
-    } else if (activeTab === 'clans') {
+    } else if (activeTab === 'clans' || activeTab === 'clan_history') {
         await loadClans();
     } else if (activeTab === 'trends') {
         await loadTrendsPlayers();
-    } else if (activeTab === 'config') {
-        renderConfigTab();
     }
 }
 
@@ -415,6 +480,14 @@ function triggerOnlineLookup(kind, tag) {
     byId('lookup-form').requestSubmit();
 }
 
+async function lookupPlayer(tag) {
+    const player = await api(`/search/lookup/player?tag=${encodeURIComponent(tag)}`);
+    recordRecentLookup('player', player.tag, player.name);
+    loadState();
+    if (activeTab === 'history') loadPlayers('history');
+    return player;
+}
+
 async function handleLookup(evt) {
     evt.preventDefault();
     showBannerError('');
@@ -427,13 +500,14 @@ async function handleLookup(evt) {
     box.hidden = true;
     try {
         if (lookupKind === 'player') {
-            const player = await api(`/search/lookup/player?tag=${encodeURIComponent(tag)}`);
-            recordRecentLookup('player', player.tag, player.name);
+            const player = await lookupPlayer(tag);
             box.replaceChildren(buildPlayerDetailNode(player, {inline: true}));
             box.hidden = false;
         } else {
             const clan = await api(`/search/lookup/clan?tag=${encodeURIComponent(tag)}`);
             recordRecentLookup('clan', clan.tag, clan.name);
+            loadState();
+            if (activeTab === 'clan_history') loadClans();
             box.replaceChildren(buildOnlineClanCard(clan));
             box.hidden = false;
         }
@@ -471,9 +545,7 @@ function buildOnlineClanCard(clan) {
             element('span', `负 ${clan.war_losses}`, 'cs-pill lose'),
         );
     }
-    if (clan.war_league && clan.war_league !== '未排名') {
-        metaPills.append(element('span', clan.war_league, 'cs-meta-chip'));
-    }
+    appendClanMeta(metaPills, clan);
     idCol.append(nameRow, metaPills);
     title.append(idCol);
 
@@ -581,10 +653,31 @@ function buildOnlineClanCard(clan) {
     return card;
 }
 
+async function importRecentLookups() {
+    const recent = loadRecentLookups();
+    let imported = false;
+    for (const kind of ['player', 'clan']) {
+        const key = kind === 'player' ? 'history' : 'clan_history';
+        if (appState?.counts?.[key] == null) continue;
+        const marker = kind === 'player' ? STORAGE_HISTORY_IMPORTED : STORAGE_HISTORY_IMPORTED + ':clans';
+        try { if (localStorage.getItem(marker)) continue; } catch { return; }
+        const items = recent
+            .filter(item => item.kind === kind && /^#?[0-9a-z]{3,16}$/i.test(item.tag))
+            .slice(0, 6)
+            .map(({tag, name}) => ({tag, name: String(name || tag).slice(0, 200)}));
+        if (items.length) {
+            await api(`/search/history/${kind}s/import`, 'POST', {[`${kind}s`]: items});
+            imported = true;
+        }
+        try { localStorage.setItem(marker, '1'); } catch {}
+    }
+    if (imported) await loadState();
+}
+
 async function lookupAndShowPlayerModal(tag) {
     showBannerError('');
     try {
-        const player = await api(`/search/lookup/player?tag=${encodeURIComponent(tag)}`);
+        const player = await lookupPlayer(tag);
         openPlayerDetailDialog(player);
     } catch (err) {
         showBannerError(err.message);
@@ -630,9 +723,11 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
     const emblem = element('div', null, 'cs-emblem-frame');
     const thIcon = icons.town_hall?.[String(player.town_hall)];
     if (thIcon) emblem.append(imgEl(thIcon, '', `TH${player.town_hall}`));
-    const thBadge = player.town_hall_weapon ? `TH${player.town_hall} ★${player.town_hall_weapon}` : `TH${player.town_hall}`;
-    emblem.append(element('span', thBadge, 'cs-emblem-badge'));
-    title.append(emblem);
+    if (player.town_hall) {
+        const thBadge = player.town_hall_weapon ? `TH${player.town_hall} ★${player.town_hall_weapon}` : `TH${player.town_hall}`;
+        emblem.append(element('span', thBadge, 'cs-emblem-badge'));
+        title.append(emblem);
+    }
 
     const idCol = element('div', null, 'cs-profile-id');
     const nameRow = element('div', null, 'cs-profile-name-row');
@@ -661,6 +756,7 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
         const warIn = payload.war_preference === 'in';
         metaPills.append(element('span', warIn ? '部落战：参战' : '部落战：休战', `cs-meta-chip ${warIn ? 'war-in' : 'war-out'}`));
     }
+    appendLabels(metaPills, 'player_labels', payload.labels);
     if (player.email) metaPills.append(element('span', `邮箱：${player.email}`, 'cs-meta-chip'));
     if (player.bind_date) metaPills.append(element('span', `绑定：${player.bind_date}`, 'cs-meta-chip'));
     if (player.note) metaPills.append(element('span', `备注：${player.note}`, 'cs-meta-chip'));
@@ -686,7 +782,7 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
                 btn.className = 'plain';
                 inGroups.add(grp);
                 loadState(false);
-                if (activeTab === grp) loadPlayers(grp);
+                if (activeTab === grp || activeTab === 'history') loadPlayers(activeTab);
             } catch (err) {
                 showBannerError(err.message);
                 btn.disabled = false;
@@ -699,13 +795,21 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
 
     const body = element('div', null, inline ? 'cs-detail-body-pad' : '');
 
+    if (player.partial) {
+        body.append(element('p', '这条旧记录只保存了部分资料。', 'muted'));
+        if (player.trophies != null) body.append(element('p', '奖杯 ' + fmtNum(player.trophies)));
+        card.append(body);
+        return card;
+    }
+
     // Core Stat Cards
     const statGrid = element('div', null, 'cs-stat-grid');
+    const league = playerLeague(player);
     const stats = [
         {
-            label: player.league_name || '当前奖杯',
+            label: league.label || '当前奖杯',
             val: fmtNum(player.trophies),
-            icon: player.league_icon_url ? assetUrl(player.league_icon_url) : '/search_icons/league/noLeague.png',
+            icon: league.icon,
         },
         {
             label: '最高奖杯',
@@ -738,9 +842,9 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
             icon: '/search_icons/player/info/capital_gold.png',
         },
         {
-            label: '夜世界奖杯',
+            label: translated('builder_league', payload.builder_league) || '夜世界奖杯',
             val: fmtNum(player.builder_base_trophies),
-            icon: '/search_icons/player/info/builder_base_icon.png',
+            icon: icons.builder_league?.[payload.builder_league] || '/search_icons/player/info/builder_base_icon.png',
         },
     ];
     if (player.legend_trophies) {
@@ -782,7 +886,7 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
             const isMax = h.max_level > 0 && h.level >= h.max_level;
             const hCard = element('div', null, `cs-hero-card${isMax ? ' is-max' : ''}`);
             const top = element('div', null, 'cs-hero-top');
-            if (icons.heroes?.[name]) top.append(imgEl(icons.heroes[name], 'cs-hero-portrait', name));
+            if (icons.heroes?.[name]) top.append(imgEl(icons.heroes[name], 'cs-hero-portrait', metricLabel(`heroes.${name}`)));
             const meta = element('div', null, 'cs-hero-meta');
             const nRow = element('div', null, 'cs-hero-name-row');
             nRow.append(
@@ -799,8 +903,8 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
                 for (const gName of gears) {
                     const gData = equipMap[gName];
                     const gChip = element('span', null, 'cs-hero-gear-chip');
-                    if (icons.equipments?.[gName]) gChip.append(imgEl(icons.equipments[gName], '', gName));
                     const gLabel = metricLabel(`equipments.${gName}`);
+                    if (icons.equipments?.[gName]) gChip.append(imgEl(icons.equipments[gName], '', gLabel));
                     gChip.append(document.createTextNode(gData ? `${gLabel} ${gData.level}` : gLabel));
                     gRow.append(gChip);
                 }
@@ -891,7 +995,7 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
         sec.append(buildSectionHead('当前已强化超级兵', activeSupers.length));
         const grid = element('div', null, 'cs-unit-tiles');
         for (const [name, s] of activeSupers) {
-            grid.append(unitTile(name, s.level, s.max_level, icons.troops?.[name], 'is-super'));
+            grid.append(unitTile(metricLabel(`super_troops.${name}`), s.level, s.max_level, icons.super_troops?.[name], 'is-super'));
         }
         sec.append(grid);
         body.append(sec);
@@ -1022,32 +1126,50 @@ function openPlayerDetailDialog(player) {
 async function loadPlayers(group) {
     ensureGroupState(group);
     try {
-        const res = await api(`/search/players/${encodeURIComponent(group)}`);
+        const path = group === 'history' ? '/search/history/players' : `/search/players/${encodeURIComponent(group)}`;
+        const res = await api(path);
         playersCache[group] = res.players || [];
+        if (group === 'history') {
+            byId('cnt-history').textContent = playersCache[group].length;
+            if (playersCache[group].some(p => !p.payload)) {
+                showBannerError('请重启本机控制台服务并刷新页面，加载已保存的玩家详情。');
+                for (const p of playersCache[group]) if (!p.payload) p.partial = true;
+            }
+        }
         renderPlayersTable(group);
     } catch (err) {
         showBannerError(err.message);
     }
 }
 
-function renderPlayersTable(group) {
-    if (group !== activeTab) return;
+function configurePlayerTable(group) {
     ensureGroupState(group);
+    byId('players-table').hidden = true;
+    byId('players-empty').hidden = true;
     const groupObj = getGroupObj(group);
     byId('cs-title').textContent = groupTitle(group);
     const isCustom = Boolean(groupObj && !groupObj.is_system);
     byId('btn-rename-group').hidden = !isCustom;
     byId('btn-delete-group').hidden = !isCustom;
+    const isHistory = group === 'history';
+    for (const id of ['btn-player-wars', 'btn-import-players', 'btn-update-players', 'btn-player-trends', 'btn-add-player']) {
+        byId(id).hidden = isHistory;
+    }
+    byId('players-empty').querySelector('.cs-empty-actions').hidden = isHistory;
     const isMyPlayer = group === 'my_player';
     byId('btn-import-workbench').hidden = !isMyPlayer;
     byId('empty-import-workbench').hidden = !isMyPlayer;
+}
 
+function renderPlayersTable(group) {
+    if (group !== activeTab) return;
+    const isHistory = group === 'history';
     const query = byId('players-search').value.trim().toLowerCase();
     const list = playersCache[group] || [];
 
     const visible = list.filter(p => {
         if (!query) return true;
-        return [p.name, p.tag, p.clan_name, p.email, p.note].some(v => String(v || '').toLowerCase().includes(query));
+        return [p.name, p.tag, p.clan_name, p.clan_tag, p.email, p.note].some(v => String(v || '').toLowerCase().includes(query));
     });
 
     const sortState = playerSort[group];
@@ -1134,7 +1256,7 @@ function renderPlayersTable(group) {
         if (thSrc) idWrap.append(imgEl(thSrc, '', ''));
         const nameBtn = element('button', p.name || '(未同步)', 'cs-row-link');
         nameBtn.type = 'button';
-        nameBtn.onclick = () => openPlayerDetailDialog({...p, in_groups: [group]});
+        nameBtn.onclick = () => openPlayerDetailDialog(isHistory ? p : {...p, in_groups: [group]});
         idWrap.append(nameBtn);
         nameTd.append(idWrap);
         tr.append(nameTd);
@@ -1147,7 +1269,7 @@ function renderPlayersTable(group) {
         const ops = element('div', null, 'row-ops');
         const btnDetail = element('button', '详情', 'plain op-detail');
         btnDetail.type = 'button';
-        btnDetail.onclick = () => openPlayerDetailDialog({...p, in_groups: [group]});
+        btnDetail.onclick = nameBtn.onclick;
         ops.append(btnDetail);
 
         if (group === 'my_player') {
@@ -1157,20 +1279,22 @@ function renderPlayersTable(group) {
             ops.append(btnEdit);
         }
 
-        const btnDel = element('button', '删除', 'plain op-del');
-        btnDel.type = 'button';
-        btnDel.onclick = async () => {
-            if (!confirm(`确定删除 ${p.name || p.tag} (${p.tag}) 吗？`)) return;
-            try {
-                await api(`/search/players/${group}/${encodeURIComponent(p.tag)}`, 'DELETE');
-                picked.delete(p.tag);
-                await loadPlayers(group);
-                loadState(false);
-            } catch (err) {
-                showBannerError(err.message);
-            }
-        };
-        ops.append(btnDel);
+        if (!isHistory) {
+            const btnDel = element('button', '删除', 'plain op-del');
+            btnDel.type = 'button';
+            btnDel.onclick = async () => {
+                if (!confirm(`确定删除 ${p.name || p.tag} (${p.tag}) 吗？`)) return;
+                try {
+                    await api(`/search/players/${group}/${encodeURIComponent(p.tag)}`, 'DELETE');
+                    picked.delete(p.tag);
+                    await loadPlayers(group);
+                    loadState(false);
+                } catch (err) {
+                    showBannerError(err.message);
+                }
+            };
+            ops.append(btnDel);
+        }
         opTd.append(ops);
         tr.append(opTd);
 
@@ -1196,14 +1320,13 @@ function renderPlayersTable(group) {
 
 function colIconSrc(col, icons) {
     if (!col.includes('.')) return '';
-    const [cat, name] = col.split('.', 2);
+    const [cat, name] = splitMetric(col);
     return icons?.[cat]?.[name] || '';
 }
 
 function buildLeagueCell(item) {
     const td = element('td', null, 'align-left');
-    const name = item.league_name || '';
-    const iconSrc = item.league_icon_url ? assetUrl(item.league_icon_url) : '/search_icons/league/noLeague.png';
+    const {label: name, icon: iconSrc} = playerLeague(item);
     const wrap = element('span', null, `cell-inline${name ? '' : ' muted'}`);
     wrap.append(imgEl(iconSrc, 'cell-icon', name || '未排名'));
     wrap.append(document.createTextNode(name || '未排名'));
@@ -1213,6 +1336,7 @@ function buildLeagueCell(item) {
 
 function buildPlayerCell(p, col, icons) {
     const td = element('td');
+    if (p.partial && p[col] == null) return element('td', '—');
     if (col === 'name') {
         td.className = 'align-left';
         td.append(element('strong', p.name || '(未同步)'));
@@ -1319,12 +1443,13 @@ async function submitPlayerForm(evt) {
             });
             if (res.warning) showBannerError(res.warning);
         } else {
-            await api(`/search/players/${playerFormCtx.group}/${encodeURIComponent(playerFormCtx.oldTag)}`, 'PUT', {
+            const res = await api(`/search/players/${playerFormCtx.group}/${encodeURIComponent(playerFormCtx.oldTag)}`, 'PUT', {
                 new_tag: tag,
                 email,
                 bind_date,
                 note,
             });
+            if (res.warning) showBannerError(res.warning);
         }
         closeDialog('player-form-dialog');
         await loadPlayers(playerFormCtx.group);
@@ -1646,12 +1771,33 @@ async function submitWorkbenchImport(evt) {
 
 // ---------- Clans Tab & Clan Detail ----------
 async function loadClans() {
+    const tab = activeTab;
+    const history = tab === 'clan_history';
+    if (!history && tab !== 'clans') return;
+    const request = ++clanListRequest;
+    if (clanListTab !== tab) {
+        clanListTab = tab;
+        clansCache = [];
+        clanPicked.clear();
+        clanSort.key = history ? 'updated_at' : 'id';
+        clanSort.asc = !history;
+        byId('clans-search').value = '';
+        byId('btn-add-clan').hidden = history;
+        byId('btn-update-clans').hidden = history;
+        byId('clans-empty').querySelector('.cs-empty-actions').hidden = history;
+        renderClansView();
+    }
     try {
-        const res = await api('/search/clans');
+        if (history && appState?.counts?.clan_history == null) {
+            throw new Error('请重启本机控制台服务并刷新页面，以启用历史部落。');
+        }
+        const res = await api(history ? '/search/history/clans' : '/search/clans');
+        if (request !== clanListRequest || activeTab !== tab) return;
         clansCache = res.clans || [];
+        if (history) byId('cnt-clan_history').textContent = clansCache.length;
         renderClansView();
     } catch (err) {
-        showBannerError(err.message);
+        if (request === clanListRequest && activeTab === tab) showBannerError(err.message);
     }
 }
 
@@ -1669,7 +1815,8 @@ function renderClansView() {
         if (!query) return true;
         return (c.name || '').toLowerCase().includes(query)
             || (c.tag || '').toLowerCase().includes(query)
-            || (c.war_league || '').toLowerCase().includes(query);
+            || (c.war_league || '').toLowerCase().includes(query)
+            || translated('war_league', c.war_league).toLowerCase().includes(query);
     });
     visible.sort((a, b) => {
         const va = a[clanSort.key];
@@ -1686,7 +1833,7 @@ function renderClansView() {
     byId('clans-table-wrap').hidden = !hasRows || clanViewMode !== 'table';
 
     if (!hasRows) {
-        byId('clans-empty-title').textContent = clansCache.length ? '没有匹配的部落' : '暂无关注部落';
+        byId('clans-empty-title').textContent = clansCache.length ? '没有匹配的部落' : (activeTab === 'clan_history' ? '暂无历史部落' : '暂无关注部落');
     } else if (clanViewMode === 'cards') {
         renderClansCards(visible);
     } else {
@@ -1715,6 +1862,31 @@ async function deleteFollowedClan(c) {
     }
 }
 
+function clanFollowButton(clan) {
+    if (activeTab !== 'clan_history') {
+        const remove = element('button', '删除', 'plain op-del');
+        remove.type = 'button';
+        remove.onclick = () => deleteFollowedClan(clan);
+        return remove;
+    }
+    const follow = element('button', clan.followed ? '已关注' : '+ 关注', 'plain');
+    follow.type = 'button';
+    follow.disabled = clan.followed;
+    follow.onclick = async () => {
+        follow.disabled = true;
+        try {
+            await api('/search/clans', 'POST', {tag: clan.tag, fetch_now: false});
+            clan.followed = true;
+            renderClansView();
+            loadState();
+        } catch (err) {
+            showBannerError(err.message);
+            follow.disabled = false;
+        }
+    };
+    return follow;
+}
+
 function renderClansCards(visible) {
     const frag = document.createDocumentFragment();
     for (const c of visible) {
@@ -1735,11 +1907,12 @@ function renderClansCards(visible) {
         const nameBtn = element('button', c.name || '(未同步)', 'cs-row-link');
         nameBtn.type = 'button';
         nameBtn.onclick = () => openClanDetailDialog(c.tag);
-        nameRow.append(nameBtn, element('span', `Lv.${c.level || 0}`, 'cs-lv-pill'));
+        nameRow.append(nameBtn);
+        if (c.updated_at) nameRow.append(element('span', `Lv.${c.level}`, 'cs-lv-pill'));
 
         const subRow = element('div', null, 'cs-clan-card-sub');
         subRow.append(element('code', c.tag));
-        if (c.war_league) subRow.append(document.createTextNode(`· ${c.war_league}`));
+        if (c.war_league) subRow.append(catalogChip('war_league', c.war_league));
         idCol.append(nameRow, subRow);
         top.append(idCol);
         card.append(top);
@@ -1756,7 +1929,8 @@ function renderClansCards(visible) {
             cell.append(element('span', k), element('strong', v));
             mini.append(cell);
         }
-        card.append(mini);
+        if (c.updated_at) card.append(mini);
+        else card.append(element('p', '仅保存了部落名称和标签', 'muted'));
 
         // War record badges + actions
         const foot = element('div', null, 'cs-clan-card-foot');
@@ -1783,11 +1957,9 @@ function renderClansCards(visible) {
             bLog.onclick = () => openWarLogDialog(c.tag, c.name);
             btns.append(bLog);
         }
-        const bDel = element('button', '删除', 'plain op-del');
-        bDel.type = 'button';
-        bDel.onclick = () => deleteFollowedClan(c);
-        btns.append(bDel);
+        btns.append(clanFollowButton(c));
 
+        badges.hidden = !c.updated_at;
         foot.append(badges, btns);
         card.append(foot);
         frag.append(card);
@@ -1858,8 +2030,14 @@ function renderClansTable(visible) {
             const val = c[f.key];
             if (f.key === 'tag') {
                 td.append(element('code', val || '—'));
+            } else if (!c.updated_at) {
+                td.textContent = '—';
             } else if (f.key === 'public_war_log') {
                 td.append(element('span', val ? '公开' : '私密', `cs-bool-pill ${val ? 'yes' : 'no'}`));
+            } else if (f.key === 'war_league' && val) {
+                td.append(catalogChip('war_league', val));
+            } else if (f.key === 'location') {
+                td.textContent = translated('locations', val) || '—';
             } else if (f.key === 'clan_type') {
                 td.textContent = clanTypeLabel(val);
             } else if (f.key === 'war_frequency') {
@@ -1877,10 +2055,7 @@ function renderClansTable(visible) {
         const btnDetail = element('button', '详情', 'plain op-detail');
         btnDetail.type = 'button';
         btnDetail.onclick = () => openClanDetailDialog(c.tag);
-        const btnDel = element('button', '删除', 'plain op-del');
-        btnDel.type = 'button';
-        btnDel.onclick = () => deleteFollowedClan(c);
-        ops.append(btnDetail, btnDel);
+        ops.append(btnDetail, clanFollowButton(c));
         opTd.append(ops);
         tr.append(opTd);
         frag.append(tr);
@@ -1889,15 +2064,24 @@ function renderClansTable(visible) {
 }
 
 function buildClanStatsGrid(clan) {
-    const grid = element('div', null, 'cs-stat-grid');
+    const grid = element('div', null, 'cs-stat-grid cs-clan-stats');
+    const icons = catalog?.icons || {};
+    const warLeague = clan.war_league;
+    const capitalLeague = clan.payload?.capital_league;
     const items = [
         {label: '成员数', val: `${clan.member_count}/50`, icon: '/search_icons/clan/info/memberCount.png'},
-        {label: '部落联赛', val: clan.war_league || '未排名', icon: '/search_icons/clan/info/trophy.png'},
-        {label: '部落积分 / 夜杯', val: `${fmtNum(clan.points)} / ${fmtNum(clan.builder_base_points)}`, icon: '/search_icons/player/info/legend_trophies.png'},
-        {label: '都城之巅 / 积分', val: `Lv.${clan.capital_peak_level} / ${fmtNum(clan.capital_points)}`, icon: catalog?.icons?.capital_peak?.[String(clan.capital_peak_level)] || ''},
+        {label: '部落战联赛', val: translated('war_league', warLeague) || '未排名',
+            icon: icons.war_league?.[warLeague] || icons.war_league?.Unranked || '/search_icons/clan/info/trophy.png'},
+        {label: '部落积分', val: fmtNum(clan.points), icon: '/search_icons/player/info/legend_trophies.png'},
+        {label: '夜世界积分', val: fmtNum(clan.builder_base_points), icon: '/search_icons/player/info/builder_base_icon.png'},
+        {label: '都城之巅 / 积分', val: `Lv.${clan.capital_peak_level} / ${fmtNum(clan.capital_points)}`, icon: icons.capital_peak?.[String(clan.capital_peak_level)] || ''},
         {label: '对战频率', val: warFreqLabel(clan.war_frequency), icon: '/search_icons/clan/info/warFrequency.png'},
         {label: '加入门槛', val: `TH${clan.required_townhall} · ${fmtNum(clan.required_trophies)}杯`, icon: '/search_icons/clan/info/required.png'},
     ];
+    if (capitalLeague) {
+        items.push({label: '都城联赛', val: translated('capital_league', capitalLeague),
+            icon: icons.capital_league?.[capitalLeague]});
+    }
     for (const it of items) {
         const box = element('div', null, 'cs-stat-box');
         if (it.icon) {
@@ -1919,7 +2103,7 @@ function buildDistrictsSection(districts) {
     const grid = element('div', null, 'cs-district-grid');
     for (const d of districts) {
         const card = element('div', null, 'cs-district-card');
-        card.append(element('span', d.name), element('strong', `Lv.${d.level}`));
+        card.append(element('span', translated('districts', d.name)), element('strong', `Lv.${d.level}`));
         grid.append(card);
     }
     sec.append(grid);
@@ -1929,7 +2113,10 @@ function buildDistrictsSection(districts) {
 async function openClanDetailDialog(tag) {
     showBannerError('');
     try {
-        const detail = await api(`/search/clans/${encodeURIComponent(tag)}`);
+        const tab = activeTab;
+        const path = tab === 'clan_history' ? '/search/history/clans' : '/search/clans';
+        const detail = await api(`${path}/${encodeURIComponent(tag)}`);
+        if (activeTab !== tab) return;
         activeClanDetail = detail;
         renderClanDetailBody();
         openDialog('clan-detail-dialog');
@@ -1946,6 +2133,11 @@ function renderClanDetailBody() {
     byId('cd-tag').textContent = clan.tag;
 
     const root = element('div');
+    if (!clan.updated_at && activeTab === 'clan_history') {
+        root.append(element('p', '这条旧记录只保存了部落名称和标签。', 'muted'), copyTagButton(clan.tag));
+        byId('cd-body').replaceChildren(root);
+        return;
+    }
 
     // Profile Banner
     const banner = element('div', null, 'cs-profile-banner');
@@ -1969,6 +2161,7 @@ function renderClanDetailBody() {
             element('span', `负 ${clan.war_losses}`, 'cs-pill lose'),
         );
     }
+    appendClanMeta(badges, clan);
     idCol.append(nameRow, badges);
     title.append(idCol);
 
@@ -2000,9 +2193,10 @@ function renderClanDetailBody() {
     }
 
     const sec = element('section', null, 'cs-section');
-    const sHead = buildSectionHead('部落成员完整数据', members.length);
+    const sHead = buildSectionHead(members.some(m => m.partial) ? '部落成员' : '部落成员完整数据', members.length);
     if (!members.length) {
-        sHead.append(element('span', '请先点击「更新部落与成员」同步', 'muted'));
+        const message = activeTab === 'clan_history' ? '暂无本地成员资料' : '请先点击「更新部落与成员」同步';
+        sHead.append(element('span', message, 'muted'));
     }
     sec.append(sHead);
 
@@ -2355,6 +2549,7 @@ function openColumnPicker(scope, title, onSave, {chartOnly = false, initial = nu
         },
         {title: '家乡英雄', items: (catalog?.heroes || []).map(x => ({key: `heroes.${x.key}`, label: x.label, icon: icons.heroes?.[x.key]}))},
         {title: '家乡兵种与攻城机器', items: (catalog?.troops || []).map(x => ({key: `troops.${x.key}`, label: x.label, icon: icons.troops?.[x.key]}))},
+        {title: '超级兵种', items: (catalog?.super_troops || []).map(x => ({key: `super_troops.${x.key}`, label: x.label, icon: icons.super_troops?.[x.key]}))},
         {title: '法术', items: (catalog?.spells || []).map(x => ({key: `spells.${x.key}`, label: x.label, icon: icons.spells?.[x.key]}))},
         {title: '战宠', items: (catalog?.pets || []).map(x => ({key: `pets.${x.key}`, label: x.label, icon: icons.pets?.[x.key]}))},
         {title: '英雄装备', items: (catalog?.equipments || []).map(x => ({key: `equipments.${x.key}`, label: x.label, icon: icons.equipments?.[x.key]}))},
@@ -2553,7 +2748,7 @@ async function runTrends() {
         byId('trends-empty').hidden = hasDates;
         byId('trend-export-csv').disabled = !hasDates;
         if (!hasDates) {
-            byId('trends-empty-text').textContent = '所选玩家与时间范围内暂无历史快照数据。请先点击「更新数据」或「全部更新快照」记录当日快照。';
+            byId('trends-empty-text').textContent = '所选玩家与时间范围内暂无历史快照数据。请点击「更新数据」，或在「更新设置」中点击「全部更新快照」。';
             return;
         }
         for (const chart of res.charts) {
@@ -2567,27 +2762,40 @@ async function runTrends() {
 }
 
 // ---------- Config Tab ----------
+function savedScheduleMode() {
+    if (!appState?.auto_daily_sync) return 'off';
+    return appState.daily_sync_time ? 'timed' : 'open';
+}
+
 function renderConfigTab() {
     if (!appState) return;
-    const {auth, counts, last_sync_at, auto_daily_sync} = appState;
-    const badge = byId('cfg-status-badge');
+    const {auth, counts, last_sync_at} = appState;
+    const badge = byId('cs-auth-pill');
     const meta = byId('cfg-status-meta');
     if (auth.configured) {
-        badge.textContent = auth.mode === 'developer' ? '开发者账号已绑定' : 'API Token 已绑定';
-        badge.className = 'badge online';
-        const parts = [`当前凭证：${auth.hint}`, `来源：${auth.source === 'saved' ? '本机保存' : '环境变量'}`];
+        badge.textContent = '已配置';
+        badge.className = 'badge online cs-auth-status';
+        const parts = [auth.mode === 'developer' ? '开发者账号' : 'API Token', auth.hint, auth.source === 'saved' ? '本机保存' : '环境变量'];
         if (auth.active_ip) parts.push(`出口 IP：${auth.active_ip}`);
         meta.textContent = parts.join(' · ');
         meta.className = 'cs-status-strip is-ok';
     } else {
         badge.textContent = '未配置';
-        badge.className = 'badge warn';
-        meta.textContent = '请填写 developer.clashofclans.com 开发者账号密码，或粘贴官方 Bearer API Token。';
+        badge.className = 'badge warn cs-auth-status';
+        meta.textContent = '绑定开发者账号或 API Token 后即可更新数据。';
         meta.className = 'cs-status-strip';
     }
     byId('cfg-clear').hidden = !auth.bound;
-    byId('cfg-auto-sync').checked = Boolean(auto_daily_sync);
-    byId('cfg-last-sync').textContent = last_sync_at ? `上次全量快照：${last_sync_at}` : '尚未执行过全量快照';
+    if (!scheduleDirty) {
+        byId('cfg-schedule-form').elements.mode.value = savedScheduleMode();
+        byId('cfg-sync-time').value = appState.daily_sync_time || '08:00';
+        renderSchedule();
+    }
+    byId('cfg-last-sync').textContent = last_sync_at
+        ? `上次全量更新成功 · ${last_sync_at}`
+        : appState.last_sync_attempt_at
+            ? `尚无成功的全量快照 · 上次尝试 ${appState.last_sync_attempt_at}`
+            : '尚未完成全量更新';
 
     const dbGrid = byId('cfg-db-stats');
     dbGrid.replaceChildren();
@@ -2601,6 +2809,54 @@ function renderConfigTab() {
         const card = element('div', null, 'cs-db-tile');
         card.append(element('span', t.label), element('strong', t.val));
         dbGrid.append(card);
+    }
+}
+
+function renderSchedule() {
+    const mode = byId('cfg-schedule-form').elements.mode.value;
+    const timed = mode === 'timed';
+    byId('cfg-time-field').hidden = !timed;
+    byId('cfg-sync-time').disabled = !timed;
+    const needsRestart = timed && appState?.daily_sync_time === undefined;
+    byId('cfg-schedule-save').disabled = !scheduleDirty || needsRestart;
+    const help = byId('cfg-schedule-help');
+    if (needsRestart) {
+        help.textContent = '请重启本机控制台服务并刷新页面，以启用每日定时更新。';
+    } else if (timed) {
+        help.textContent = '每天按本机时间更新所有分组和关注部落。请保持控制台运行，浏览器可关闭。';
+    } else if (mode === 'open') {
+        help.textContent = '每天首次打开数据查询页时，自动更新所有玩家分组和关注部落。';
+    } else {
+        help.textContent = '关闭自动更新后，仍可手动更新全部快照、单个分组或关注部落。';
+    }
+    const status = byId('cfg-schedule-status');
+    if (scheduleDirty) status.textContent = needsRestart ? '' : '尚未保存';
+    else if (mode === 'off') status.textContent = '自动更新已关闭';
+    else if (!appState.auth.configured) status.textContent = '请先配置 API 凭证';
+    else if (!appState.counts.clans && !groupsList.some(g => g.count)) status.textContent = '请先添加玩家或部落';
+    else if (timed) status.textContent = `下次更新 ${appState.next_sync_at}`;
+    else status.textContent = appState.last_sync_date === appState.today ? '今日已完成全量更新' : '自动更新已启用';
+}
+
+async function saveSchedule(evt) {
+    evt.preventDefault();
+    const mode = byId('cfg-schedule-form').elements.mode.value;
+    const body = {auto_daily_sync: mode !== 'off'};
+    if (mode === 'timed') body.daily_sync_time = byId('cfg-sync-time').value;
+    else if (mode === 'open' && appState?.daily_sync_time) body.daily_sync_time = '';
+    showBannerError('');
+    byId('cfg-schedule-save').disabled = true;
+    byId('cfg-sync-mode').disabled = true;
+    byId('cfg-sync-time').disabled = true;
+    try {
+        const st = await api('/search/settings', 'PATCH', body);
+        scheduleDirty = false;
+        renderState(st);
+    } catch (err) {
+        showBannerError(err.message);
+        renderSchedule();
+    } finally {
+        byId('cfg-sync-mode').disabled = false;
     }
 }
 
@@ -2671,7 +2927,10 @@ async function startSync(scope) {
 
 // ---------- Wire Events & Bootstrap ----------
 function bindEvents() {
-    window.addEventListener('hashchange', setTabFromHash);
+    window.addEventListener('hashchange', () => {
+        setTabFromHash();
+        if (activeTab === 'config') loadState();
+    });
 
     byId('cs-error-close').addEventListener('click', () => showBannerError(''));
 
@@ -2703,7 +2962,7 @@ function bindEvents() {
 
     // Players toolbar & empty state buttons
     byId('players-search').addEventListener('input', () => {
-        if (isGroupTab(activeTab)) renderPlayersTable(activeTab);
+        if (isPlayerTab(activeTab)) renderPlayersTable(activeTab);
     });
     const openAddPlayer = () => openPlayerForm('add', activeTab);
     const openImportPlayers = () => {
@@ -2737,7 +2996,7 @@ function bindEvents() {
         location.hash = '#trends';
     });
     byId('players-clear-pick').addEventListener('click', () => {
-        if (isGroupTab(activeTab)) {
+        if (isPlayerTab(activeTab)) {
             playerPicked[activeTab].clear();
             renderPlayersTable(activeTab);
         }
@@ -2791,8 +3050,8 @@ function bindEvents() {
     byId('btn-update-clans').addEventListener('click', () => startSync('clans'));
     byId('btn-clan-wars').addEventListener('click', () => {
         const tags = clanPicked.size ? [...clanPicked] : clansCache.map(c => c.tag);
-        if (!tags.length) { showBannerError('请先添加关注部落。'); return; }
-        openWarDialogForClans(tags, '关注部落 · 当前对战');
+        if (!tags.length) { showBannerError('暂无可查询的部落。'); return; }
+        openWarDialogForClans(tags, activeTab === 'clan_history' ? '历史部落 · 当前对战' : '关注部落 · 当前对战');
     });
     byId('clans-clear-pick').addEventListener('click', () => {
         clanPicked.clear();
@@ -2808,7 +3067,7 @@ function bindEvents() {
         if (colPickerContext.chartOnly) {
             saveTrendMetrics(['trophies', 'war_stars', 'home_heroes_sum']);
         } else {
-            saveColumns(colPickerContext.scope, defaultColumnsFor(colPickerContext.scope));
+            try { localStorage.removeItem(STORAGE_COL_PREFIX + colPickerContext.scope); } catch {}
         }
         closeDialog('columns-dialog');
         colPickerContext.onSave?.();
@@ -2852,6 +3111,7 @@ function bindEvents() {
     });
 
     // Config controls
+    bindSyncLogs();
     for (const btn of document.querySelectorAll('[data-auth-mode]')) {
         btn.addEventListener('click', () => setAuthModeUI(btn.dataset.authMode));
     }
@@ -2866,14 +3126,18 @@ function bindEvents() {
         }
     });
     byId('cfg-test-form').addEventListener('submit', runConnectionTest);
-    byId('cfg-auto-sync').addEventListener('change', async evt => {
-        try {
-            const st = await api('/search/settings', 'PATCH', {auto_daily_sync: evt.target.checked});
-            renderState(st);
-        } catch (err) {
-            showBannerError(err.message);
-        }
+    byId('cfg-schedule-form').addEventListener('input', () => {
+        if (!appState) return;
+        const savedMode = savedScheduleMode();
+        scheduleDirty = byId('cfg-schedule-form').elements.mode.value !== savedMode
+            || (savedMode === 'timed' && byId('cfg-sync-time').value !== appState.daily_sync_time);
+        renderSchedule();
     });
+    byId('cfg-schedule-form').addEventListener('submit', saveSchedule);
+    // A scheduled job may start while the page is idle.
+    setInterval(() => {
+        if (activeTab === 'config' && !document.hidden && appState?.next_sync_at && !pollTimer) loadState();
+    }, 15000);
 }
 
 async function init() {
@@ -2884,6 +3148,7 @@ async function init() {
     try {
         catalog = await api('/search/catalog');
         await loadState(true);
+        await importRecentLookups();
     } catch (err) {
         showBannerError(err.message);
     }

@@ -22,6 +22,7 @@ from autoclash.runner.capture import read_manifest
 from autoclash.runner.manager import Manager
 from autoclash.vision.army_catalog import army_catalog_payload, get_army_unit_icon_path
 from autoclash.vision.clan_games_catalog import clan_games_catalog_payload, get_task_icon_path
+from autoclash.search.catalog import APK_ICON_FOLDERS, APK_ICONS_DIR
 from autoclash.search.client import ClashApiClient
 from autoclash.search.service import SearchService
 from autoclash.search.store import SearchStore
@@ -61,6 +62,7 @@ async def lifespan(app):
         )
         app.state.discovery = asyncio.Lock()
         try:
+            app.state.search.start_scheduler()
             yield
         finally:
             await app.state.search.close()
@@ -598,5 +600,10 @@ async def events(request: Request, run_id: str, cursor: int = 0):
 
     return StreamingResponse(stream(cursor), media_type='text/event-stream')
 
+
+# Serve only the exported image folders, keeping the APK and translation data private.
+for folder in APK_ICON_FOLDERS:
+    if (APK_ICONS_DIR / folder).is_dir():
+        app.mount(f'/search_icons/apk/{folder}', StaticFiles(directory=APK_ICONS_DIR / folder))
 
 app.mount('/', StaticFiles(directory=STATIC, html=True), name='console')

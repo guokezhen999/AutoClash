@@ -1,0 +1,231 @@
+"""Exercise the search router with an in-memory workbench and no external HTTP."""
+
+import asyncio
+import json
+import unittest
+from unittest.mock import AsyncMock, patch
+from urllib.parse import urlencode
+
+from fastapi import FastAPI
+
+from autoclash.search.client import ClashApiClient
+from autoclash.search.errors import ClashApiError, ClashAuthError, ClashNotFoundError
+from autoclash.search.service import SearchService
+from autoclash.search.store import SearchStore
+from autoclash.web.search import router
+from autoclash.web.store import Store
+
+
+class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.app = FastAPI()
+        self.app.include_router(router)
+        self.client = ClashApiClient()
+        self.client.save_credentials(mode='token', token='test-only')
+        self.service = SearchService(SearchStore(':memory:'), self.client)
+        self.app.state.search = self.service
+        self.addAsyncCleanup(self.service.close)
+
+    async def request(self, method, path, body=None, *, status=200, **query):
+        # Send the request through FastAPI validation and router dependencies.
+        async def receive():
+            return {'type': 'http.request', 'body': json.dumps(body).encode(), 'more_body': False}
+
+        messages = []
+
+        async def send(message):
+            messages.append(message)
+
+        await self.app({
+            'type': 'http', 'http_version': '1.1', 'method': method, 'scheme': 'http',
+            'path': '/api/search' + path, 'query_string': urlencode(query).encode(),
+            'headers': [(b'content-type', b'application/json')],
+        }, receive, send)
+        self.assertEqual(messages[0]['status'], status, messages)
+        return json.loads(b''.join(m['body'] for m in messages[1:]))
+
+    async def test_error_mapping_and_validation(self):
+        for exc, status in (
+            (ClashNotFoundError('missing'), 404), (ClashAuthError('auth'), 401),
+            (ClashApiError('upstream'), 502), (ValueError('invalid'), 422), (RuntimeError('busy'), 409),
+        ):
+            with self.subTest(status=status):
+                self.client.get_player = AsyncMock(side_effect=exc)
+                response = await self.request('GET', '/lookup/player', status=status, tag='#AAA')
+                self.assertEqual(response, {'detail': str(exc)})
+        await self.request('GET', '/players/unknown', status=404)
+        await self.request('GET', '/lookup/player', status=422)
+        await self.request('POST', '/groups', {'name': 'team', 'extra': 1}, status=422)
+        await self.request('GET', '/asset', status=400, url='https://example.org/icon.png')
+        await self.request('GET', '/workbench/devices', status=503)
+
+    async def test_player_history_keeps_all_successes_without_creating_subscriptions(self):
+        self.client.get_player = AsyncMock(side_effect=[
+            *({'tag': f'#AA{i}', 'name': str(i)} for i in range(8)),
+            {'tag': '#AA0', 'name': 'renamed', 'trophies': 321, 'townHallLevel': 14,
+             'heroes': [{'name': 'King', 'level': 50}]},
+            ClashNotFoundError('missing'),
+        ])
+        for tag in [*(f'AA{i}' for i in range(8)), 'aa0']:
+            await self.request('GET', '/lookup/player', tag=tag)
+        await self.request('GET', '/lookup/player', tag='ZZZ', status=404)
+        players = (await self.request('GET', '/history/players'))['players']
+        self.assertEqual(len(players), 8)
+        self.assertEqual(players[0]['payload']['heroes']['King']['level'], 50)
+        self.assertEqual(self.client.get_player.await_count, 10)
+        self.assertEqual([p['tag'] for p in players], ['#AA0', *(f'#AA{i}' for i in range(7, 0, -1))])
+        self.assertEqual((players[0]['name'], players[0]['trophies'], players[0]['town_hall']), ('renamed', 321, 14))
+        self.assertFalse(self.service.store.has_sync_targets())
+        counts = (await self.request('GET', '/state'))['counts']
+        self.assertEqual((counts['history'], counts['snapshots']), (8, 0))
+
+    async def test_import_recent_players_only_fills_missing_history(self):
+        self.client.get_player = AsyncMock(return_value={'tag': '#AAA', 'name': 'current'})
+        await self.request('GET', '/lookup/player', tag='AAA')
+        recent = {'players': [{'tag': 'aaa', 'name': 'old'}, {'tag': '#BBB', 'name': 'browser'}]}
+        for _ in range(2):
+            await self.request('POST', '/history/players/import', recent)
+        first, second = (await self.request('GET', '/history/players'))['players']
+        self.assertEqual((first['name'], second['name'], second['updated_at']), ('current', 'browser', None))
+        self.client.get_player.assert_awaited_once()
+
+    async def test_clan_history_shares_profiles_without_automatic_follow_or_live_detail(self):
+        store = self.service.store
+        raw = {'tag': '#CCC', 'name': 'Clan', 'clanLevel': 10, 'memberList': [{'tag': '#AAA', 'name': 'Alice'}]}
+        self.client.get_clan = AsyncMock(return_value=raw)
+        await self.request('GET', '/lookup/clan', tag='ccc')
+        self.assertFalse(store.has_sync_targets())
+        self.assertEqual(store.db.execute('SELECT count(*) FROM clan_snapshots').fetchone()[0], 0)
+        followed = await self.request('POST', '/clans', {'tag': 'CCC', 'fetch_now': False}, status=201)
+        self.assertEqual(followed['clan']['level'], 10)
+        self.client.get_clan.return_value = {**raw, 'clanLevel': 11}
+        await self.request('GET', '/lookup/clan', tag='CCC')
+        self.assertEqual(store.list_clans()[0]['level'], 11)
+        await self.request('DELETE', '/clans/#CCC')
+        await self.request('POST', '/history/clans/import', {'clans': [
+            {'tag': 'CCC', 'name': 'old'}, {'tag': 'DDD', 'name': 'browser'},
+        ]})
+        first, second = (await self.request('GET', '/history/clans'))['clans']
+        self.assertEqual((first['name'], second['name']), ('Clan', 'browser'))
+        self.assertFalse(first['followed'])
+        detail = await self.request('GET', '/history/clans/#CCC')
+        self.assertEqual(detail['members'][0]['name'], 'Alice')
+        self.assertEqual(self.client.get_clan.await_count, 2)
+        self.assertFalse(store.has_sync_targets())
+        self.assertNotEqual(store.add_clan('CCC')['id'], followed['clan']['id'])
+
+    async def test_sync_logs_filter_and_page_completed_runs(self):
+        self.assertEqual((await self.request('GET', '/sync/logs'))['logs'], [])
+        await self.request('GET', '/sync/logs', page=0, status=422)
+        self.service.store.add_player('my_player', '#AAA')
+        player = {'tag': '#AAA', 'name': 'Alice'}
+        self.client.get_player = AsyncMock(side_effect=[ClashApiError('offline')] + [player] * 6)
+        for _ in range(7):
+            await self.request('POST', '/sync', {'scope': 'my_player'}, status=202)
+            await self.service.task
+        first = await self.request('GET', '/sync/logs')
+        self.assertEqual((first['total'], first['pages'], len(first['logs'])), (7, 2, 6))
+        self.assertEqual(first['logs'][0]['id'], self.service.job['id'])
+        self.assertEqual(first['logs'][0]['updated_players'], 1)
+        second = await self.request('GET', '/sync/logs', page=2)
+        issues = await self.request('GET', '/sync/logs', issues_only='true')
+        self.assertEqual(issues['total'], 1)
+        self.assertEqual(issues['logs'], second['logs'])
+        failure, = issues['logs']
+        self.assertEqual((failure['trigger'], failure['result']), ('manual', 'failed'))
+        self.assertEqual(failure['errors'], [{'tag': '#AAA', 'error': 'offline'}])
+        self.assertNotIn('test-only', json.dumps(issues))
+
+    async def test_player_edit_and_trends(self):
+        self.client.get_player = AsyncMock(return_value={'tag': '#AAA', 'name': 'Alice', 'trophies': 123})
+        path = '/players/my_player'
+        created = await self.request('POST', path, {'tag': 'aaa', 'note': 'first'}, status=201)
+        self.assertEqual(created['player']['note'], 'first')
+        changed = await self.request('PUT', path + '/#AAA', {'note': 'second'})
+        self.assertEqual(changed['player']['note'], 'second')
+        self.client.get_player.assert_awaited_once()
+        players = await self.request('GET', path)
+        self.assertEqual(players['players'][0]['tag'], '#AAA')
+        dates = await self.request('GET', '/trends/dates', group_type='my_player')
+        trends = await self.request('POST', '/trends', {
+            'group_type': 'my_player', 'tags': ['#AAA'], 'metrics': ['trophies'],
+            'start_date': dates['dates'][0], 'end_date': dates['dates'][0],
+        })
+        self.assertEqual(trends['charts'][0]['series'][0]['values'], [123])
+
+    async def test_workbench_latest_scan_and_import(self):
+        workbench = Store(':memory:')
+        self.addCleanup(workbench.db.close)
+        self.app.state.store = workbench
+        workbench.db.executescript("""
+            INSERT INTO devices(serial, model, scan_id) VALUES ('B', NULL, NULL), ('A', 'Phone', 'now');
+            INSERT INTO accounts(serial, display_name, tag, scan_id, position) VALUES
+                ('A','old','OLD','old',0), ('A','new',' bbb ','now',2),
+                ('A','saved','aaa','now',1), ('A','bad','?','now',3), ('A','blank',NULL,'now',4);
+        """)
+        self.service.store.add_player('my_player', '#AAA')
+        statements = []
+        workbench.db.set_trace_callback(statements.append)
+        response = await self.request('GET', '/workbench/devices')
+        self.assertEqual(len(statements), 1)
+        phone, empty = response['devices']
+        self.assertEqual((phone['model'], empty['model'], empty['accounts']), ('Phone', 'B', []))
+        self.assertEqual((phone['account_count'], phone['valid_count'], phone['new_count']), (4, 2, 1))
+        self.assertEqual([a['tag'] for a in phone['accounts']], ['#AAA', '#BBB', '?', ''])
+        self.assertTrue(phone['accounts'][0]['already_in_group'])
+        result = await self.request('POST', '/players/my_player/import-workbench', {
+            'items': [{'tag': '#AAA'}, {'tag': '#BBB', 'note': 'new'}],
+        })
+        self.assertEqual(result, {'selected': 2, 'added': 1, 'skipped': 1})
+        self.assertEqual(self.service.store.get_player('my_player', '#BBB')['note'], 'new')
+        await self.request('GET', '/workbench/devices', group='missing', status=404)
+
+
+class ClientAuthTest(unittest.IsolatedAsyncioTestCase):
+    async def test_developer_login_shared_across_concurrent_requests(self):
+        client = ClashApiClient()
+        client.save_credentials(mode='developer', email='test@example.org', password='test')
+        with patch.object(client.auth, '_login_developer_sync', return_value=('test-key', '192.0.2.1')) as login:
+            tokens = await asyncio.gather(*(client.auth.ensure_token() for _ in range(5)))
+        self.assertEqual(tokens, ['test-key'] * 5)
+        login.assert_called_once()
+        self.assertEqual(client.auth_state()['active_ip'], '192.0.2.1')
+
+    async def test_concurrent_rejections_reuse_refreshed_token(self):
+        client = ClashApiClient()
+        client.save_credentials(mode='developer', email='test@example.org', password='test')
+        with patch.object(client.auth, '_login_developer_sync', side_effect=[('old', 'ip1'), ('new', 'ip2')]) as login:
+            self.assertEqual(await client.auth.ensure_token(), 'old')
+            tokens = await asyncio.gather(*(client.auth.ensure_token(rejected_token='old') for _ in range(5)))
+        self.assertEqual(tokens, ['new'] * 5)
+        self.assertEqual(login.call_count, 2)
+
+    async def test_password_change_while_logging_in_discards_old_session(self):
+        client = ClashApiClient()
+        client.save_credentials(mode='developer', email='test@example.org', password='old')
+
+        async def switch_credentials(*args):
+            client.save_credentials(mode='developer', email='other@example.org', password='new')
+            return 'stale', 'ip1'
+
+        with patch('autoclash.search.auth.asyncio.to_thread', side_effect=switch_credentials):
+            with self.assertRaises(ClashAuthError):
+                await client.auth.ensure_token()
+        self.assertFalse(client.auth_state()['has_active_token'])
+        self.assertIsNone(client.auth_state()['active_ip'])
+
+    async def test_only_developer_credentials_refresh_after_auth_error(self):
+        client = ClashApiClient()
+        client.save_credentials(mode='developer', email='test@example.org', password='test')
+        with (
+            patch.object(client.auth, '_login_developer_sync', side_effect=[('first', 'ip1'), ('second', 'ip2')]),
+            patch.object(client, '_api_request_sync', side_effect=[ClashAuthError('expired'), {'tag': '#AAA'}]) as api,
+        ):
+            self.assertEqual(await client.get_player('#AAA'), {'tag': '#AAA'})
+            self.assertEqual([c.args[2] for c in api.call_args_list], ['first', 'second'])
+
+        client.save_credentials(mode='token', token='manual')
+        with patch.object(client, '_api_request_sync', side_effect=ClashAuthError('expired')) as api:
+            with self.assertRaises(ClashAuthError):
+                await client.get_player('#AAA')
+            api.assert_called_once()

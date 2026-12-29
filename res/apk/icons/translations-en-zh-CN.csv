@@ -1,0 +1,643 @@
+﻿类别,英文名,APK 简体中文,项目标签（catalog.py）,核对结果,TID,APK 逻辑表
+英雄,Barbarian King,野蛮人之王,野蛮人之王,一致,TID_BARBARIAN_KING,heroes.csv
+英雄,Archer Queen,弓箭女皇,弓箭女皇,一致,TID_ARCHER_QUEEN,heroes.csv
+英雄,Minion Prince,亡灵王子,亡灵王子,一致,TID_MINION_HERO,heroes.csv
+英雄,Grand Warden,大守护者,大守护者,一致,TID_GRAND_WARDEN,heroes.csv
+英雄,Royal Champion,飞盾战神,飞盾战神,一致,TID_HERO_ROYAL_CHAMPION,heroes.csv
+英雄,Dragon Duke,飞龙公爵,飞龙公爵,一致,TID_DRAGON_DUKE,heroes.csv
+兵种与攻城机器,Barbarian,野蛮人,野蛮人,一致,TID_BARBARIAN,characters.csv
+兵种与攻城机器,Archer,弓箭手,弓箭手,一致,TID_ARCHER,characters.csv
+兵种与攻城机器,Goblin,哥布林,哥布林,一致,TID_GOBLIN,characters.csv
+兵种与攻城机器,Giant,巨人,巨人,一致,TID_GIANT,characters.csv
+兵种与攻城机器,Wall Breaker,炸弹人,炸弹人,一致,TID_WALL_BREAKER,characters.csv
+兵种与攻城机器,Balloon,气球兵,气球兵,一致,TID_GOBLIN_BALLOON,characters.csv
+兵种与攻城机器,Wizard,法师,法师,一致,TID_WIZARD,characters.csv
+兵种与攻城机器,Healer,天使,天使,一致,TID_HEALER,characters.csv
+兵种与攻城机器,Dragon,飞龙,飞龙,一致,TID_DRAGON,characters.csv
+兵种与攻城机器,P.E.K.K.A,皮卡超人,皮卡超人,一致,TID_PEKKA,characters.csv
+兵种与攻城机器,Baby Dragon,飞龙宝宝,飞龙宝宝,一致,TID_BABY_DRAGON,characters.csv
+兵种与攻城机器,Miner,掘地矿工,掘地矿工,一致,TID_MINER,characters.csv
+兵种与攻城机器,Electro Dragon,雷电飞龙,雷电飞龙,一致,TID_LIGHTNINGDRAGON,characters.csv
+兵种与攻城机器,Yeti,大雪怪,大雪怪,一致,TID_CHARACTER_YETI,characters.csv
+兵种与攻城机器,Dragon Rider,龙骑士,龙骑士,一致,TID_CHARACTER_MECHA_DRAGON,characters.csv
+兵种与攻城机器,Electro Titan,雷霆泰坦,雷霆泰坦,一致,TID_CHARACTER_ELECTRO_TITAN,characters.csv
+兵种与攻城机器,Root Rider,根蔓骑士,根蔓骑士,一致,TID_CHARACTER_TREANT,characters.csv
+兵种与攻城机器,Thrower,巨矛投手,投矛手,用词不同,TID_CHARACTER_THROWER,characters.csv
+兵种与攻城机器,Meteor Golem,陨石戈仑,陨石戈仑,一致,TID_METEOR_GOLEM,characters.csv
+兵种与攻城机器,Minion,亡灵,亡灵,一致,TID_GARGOYLE,characters.csv
+兵种与攻城机器,Hog Rider,野猪骑士,野猪骑士,一致,TID_BOARRIDER,characters.csv
+兵种与攻城机器,Valkyrie,瓦基丽武神,瓦基丽武神,一致,TID_WARRIORGIRL,characters.csv
+兵种与攻城机器,Golem,戈仑石人,戈仑石人,一致,TID_GOLEM,characters.csv
+兵种与攻城机器,Witch,女巫,女巫,一致,TID_WARLOCK,characters.csv
+兵种与攻城机器,Lava Hound,熔岩猎犬,熔岩猎犬,一致,TID_AD_SEEKER,characters.csv
+兵种与攻城机器,Bowler,巨石投手,巨石投手,一致,TID_BOWLER,characters.csv
+兵种与攻城机器,Ice Golem,戈仑冰人,戈仑冰人,一致,TID_ICEGOLEM,characters.csv
+兵种与攻城机器,Headhunter,英雄猎手,英雄猎手,一致,TID_CHARACTER_HEADHUNTER,characters.csv
+兵种与攻城机器,Apprentice Warden,守护者学徒,守护者学徒,一致,TID_CHARACTER_APPRENTICE_WARDEN,characters.csv
+兵种与攻城机器,Druid,德鲁伊,德鲁伊,一致,TID_CHARACTER_SHAPESHIFTER_DRUID,characters.csv
+兵种与攻城机器,Furnace,烈焰熔炉,熔炉,用词不同,TID_CHARACTER_FURNACE,characters.csv
+兵种与攻城机器,Wall Wrecker,攻城战车,攻城战车,一致,TID_SIEGE_MACHINE_RAM,characters.csv
+兵种与攻城机器,Battle Blimp,攻城飞艇,攻城飞艇,一致,TID_SIEGE_MACHINE_FLYER,characters.csv
+兵种与攻城机器,Stone Slammer,攻城气球,攻城气球,一致,TID_SIEGE_MACHINE_BALLOON,characters.csv
+兵种与攻城机器,Siege Barracks,攻城训练营,攻城训练营,一致,TID_SIEGE_MACHINE_CARRIER,characters.csv
+兵种与攻城机器,Log Launcher,攻城滚木车,攻城滚木车,一致,TID_SIEGE_MACHINE_LOG_LAUNCHER,characters.csv
+兵种与攻城机器,Flame Flinger,攻城烈焰车,攻城烈焰车,一致,TID_CHARACTER_SIEGE_MACHINE_CATAPULT,characters.csv
+兵种与攻城机器,Battle Drill,攻城钻机,攻城钻机,一致,TID_CHARACTER_SIEGE_BATTLE_DRILL,characters.csv
+兵种与攻城机器,Troop Launcher,部队发射器,部队发射器,一致,TID_CHARACTER_SIEGE_MACHINE_TROOP_CATAPULT,characters.csv
+兵种与攻城机器,Sky Wagon,空中战车,空中战车,一致,TID_SIEGE_MACHINE_AIR_TROOP_LAUNCHER,characters.csv
+英雄装备,Barbarian Puppet,野蛮人木偶,野蛮人人偶,用词不同,TID_GEAR_TITLE_BARBARIAN_CROWN,character_items.csv
+英雄装备,Rage Vial,狂暴药水瓶,狂暴药水瓶,一致,TID_GEAR_TITLE_IRON_FIST,character_items.csv
+英雄装备,Earthquake Boots,地震金靴,地震战靴,用词不同,TID_GEAR_EARTHQUAKE_BOOTS,character_items.csv
+英雄装备,Vampstache,治疗胡须,吸血胡须,用词不同,TID_GEAR_VAMPSTACHE,character_items.csv
+英雄装备,Giant Gauntlet,巨型手套,巨人手套,用词不同,TID_GEAR_GIANT_GAUNTLET,character_items.csv
+英雄装备,Spiky Ball,尖刺足球,尖刺足球,一致,TID_GEAR_TITLE_FOOTBALL,character_items.csv
+英雄装备,Snake Bracelet,灵蛇手镯,灵蛇手镯,一致,TID_GEAR_TITLE_SNAKE_ARMOR,character_items.csv
+英雄装备,Stick Horse,木棍马驹,木马杖,用词不同,TID_GEAR_TITLE_STICK_HORSE,character_items.csv
+英雄装备,Archer Puppet,弓箭手木偶,弓箭手人偶,用词不同,TID_GEAR_TITLE_ARCHER_CROWN,character_items.csv
+英雄装备,Invisibility Vial,隐形药水瓶,隐形药水瓶,一致,TID_GEAR_TITLE_ROYAL_CLOAK,character_items.csv
+英雄装备,Giant Arrow,巨型箭矢,巨型箭矢,一致,TID_GEAR_GIANT_ARROW,character_items.csv
+英雄装备,Healer Puppet,天使木偶,天使人偶,用词不同,TID_GEAR_HEALER_JAR,character_items.csv
+英雄装备,Frozen Arrow,冰封箭矢,冰冻箭矢,用词不同,TID_GEAR_FROZEN_ARROW,character_items.csv
+英雄装备,Magic Mirror,克隆魔镜,魔镜,用词不同,TID_GEAR_TITLE_CLONING_CLOAK,character_items.csv
+英雄装备,Action Figure,动作人偶,动作手办,用词不同,TID_GEAR_ACTION_FIGURE,character_items.csv
+英雄装备,Henchmen Puppet,护卫玩偶,跟班人偶,用词不同,TID_GEAR_TITLE_MINION_BODYGUARDS,character_items.csv
+英雄装备,Dark Orb,暗黑魔球,暗黑法球,用词不同,TID_GEAR_TITLE_DARK_ORB,character_items.csv
+英雄装备,Metal Pants,铁甲短裤,金属短裤,用词不同,TID_GEAR_TITLE_STONE_AMULET,character_items.csv
+英雄装备,Noble Iron,贵族哑铃,贵族铁哑铃,用词不同,TID_GEAR_TITLE_TURBO_START,character_items.csv
+英雄装备,Dark Crown,暗黑皇冠,暗黑王冠,用词不同,TID_GEAR_DARK_CROWN,character_items.csv
+英雄装备,Meteor Staff,陨石法杖,陨石法杖,一致,TID_GEAR_METEOR_WAND,character_items.csv
+英雄装备,Eternal Tome,永恒书卷,永恒书卷,一致,TID_GEAR_TITLE_ETERNAL_TOME,character_items.csv
+英雄装备,Life Gem,生命宝石,生命宝石,一致,TID_GEAR_TITLE_LIFE_GEM,character_items.csv
+英雄装备,Rage Gem,狂暴宝石,狂暴宝石,一致,TID_GEAR_ANGRY_TOME,character_items.csv
+英雄装备,Healing Tome,治疗书卷,治疗书卷,一致,TID_GEAR_HEALING_TOME,character_items.csv
+英雄装备,Fireball,巨大火球,大火球,用词不同,TID_GEAR_FIRE_IN_A_CAN,character_items.csv
+英雄装备,Lavaloon Puppet,熔岩气球玩偶,熔岩气球人偶,用词不同,TID_GEAR_LAVALOON_PUPPET,character_items.csv
+英雄装备,Heroic Torch,英雄火炬,英雄火炬,一致,TID_GEAR_TITLE_HEROIC_TORCH,character_items.csv
+英雄装备,Seeking Shield,寻踪飞盾,飞盾寻踪,用词不同,TID_GEAR_TITLE_SEEKING_SHIELD,character_items.csv
+英雄装备,Royal Gem,皇家宝石,皇家宝石,一致,TID_GEAR_PROTECTIVE_CLOAK,character_items.csv
+英雄装备,Hog Rider Puppet,野猪骑士木偶,野猪骑士人偶,用词不同,TID_GEAR_HOG_TOTEM,character_items.csv
+英雄装备,Haste Vial,急速药水瓶,急速药水瓶,一致,TID_GEAR_TITLE_HASTE_VIAL,character_items.csv
+英雄装备,Rocket Spear,火箭飞矛,火箭长矛,用词不同,TID_GEAR_ROCKET_SPEAR,character_items.csv
+英雄装备,Electro Boots,雷电战靴,雷电战靴,一致,TID_GEAR_ELECTRO_SHIELD,character_items.csv
+英雄装备,Electro Fangs,雷电獠牙,雷电獠牙,一致,TID_GEAR_TITLE_ELECTRO_ATTACK,character_items.csv
+英雄装备,Fire Heart,烈焰之心,烈焰之心,一致,TID_GEAR_TITLE_FIRE_HEART,character_items.csv
+英雄装备,Stun Blaster,爆震器,震荡冲击炮,用词不同,TID_GEAR_TITLE_STUN_BLAST,character_items.csv
+英雄装备,Flame Blower,助燃器,喷火器,用词不同,TID_GEAR_TITLE_FLAME_BREATH,character_items.csv
+英雄装备,Revenge Deck,反击卡组,复仇卡组,用词不同,TID_GEAR_DRAGON_REFLECTOR,character_items.csv
+英雄装备,Blizzard Axe,暴雪战斧,暴雪战斧,一致,TID_GEAR_TITLE_BLIZZARD_AXE,character_items.csv
+超级兵种,Ice Hound,寒冰猎犬,,无对应项目标签,TID_ICE_HOUND,characters.csv
+超级兵种,Inferno Dragon,地狱飞龙,,无对应项目标签,TID_CHARACTER_INFERNO_DRAGON,characters.csv
+超级兵种,Rocket Balloon,火箭气球兵,,无对应项目标签,TID_CHARACTER_HASTY_BALLOON,characters.csv
+超级兵种,Sneaky Goblin,隐秘哥布林,,无对应项目标签,TID_CHARACTER_ELITE_GOBLIN,characters.csv
+超级兵种,Super Archer,超级弓箭手,,无对应项目标签,TID_CHARACTER_MAGIC_ARCHER,characters.csv
+超级兵种,Super Barbarian,超级野蛮人,,无对应项目标签,TID_CHARACTER_ELITE_BARBARIAN,characters.csv
+超级兵种,Super Bowler,超级巨石投手,,无对应项目标签,TID_SUPER_BOWLER,characters.csv
+超级兵种,Super Dragon,超级飞龙,,无对应项目标签,TID_SUPER_DRAGON,characters.csv
+超级兵种,Super Giant,超级巨人,,无对应项目标签,TID_CHARACTER_ELITE_GIANT,characters.csv
+超级兵种,Super Hog Rider,超级野猪骑士,,无对应项目标签,TID_CHARACTER_SUPER_HOG_RIDER,characters.csv
+超级兵种,Super Miner,超级矿工,,无对应项目标签,TID_SUPER_MINER,characters.csv
+超级兵种,Super Minion,超级亡灵,,无对应项目标签,TID_SUPER_MINION,characters.csv
+超级兵种,Super Valkyrie,超级瓦基丽武神,,无对应项目标签,TID_CHARACTER_SUPER_VALKYRIE,characters.csv
+超级兵种,Super Wall Breaker,超级炸弹人,,无对应项目标签,TID_CHARACTER_ELITE_WALLBREAKER,characters.csv
+超级兵种,Super Witch,超级女巫,,无对应项目标签,TID_CHARACTER_SUPER_WITCH,characters.csv
+超级兵种,Super Wizard,超级法师,,无对应项目标签,TID_SUPER_WIZARD,characters.csv
+超级兵种,Super Yeti,超级大雪怪,,无对应项目标签,TID_CHARACTER_SUPER_YETI,characters.csv
+夜世界英雄,Battle Machine,战争机器,战争机器,一致,TID_WARMACHINE,heroes.csv
+夜世界英雄,Battle Copter,战斗直升机,战斗直升机,一致,TID_HERO_BATTLE_COPTER,heroes.csv
+夜世界兵种,Raged Barbarian,狂暴野蛮人,狂暴野蛮人,一致,TID_RAGED_BARBARIAN,characters.csv
+夜世界兵种,Sneaky Archer,隐秘弓箭手,隐秘弓箭手,一致,TID_SNEAKY_ARCHER,characters.csv
+夜世界兵种,Boxer Giant,巨人拳击手,巨人拳击手,一致,TID_IRONFIST_GIANT,characters.csv
+夜世界兵种,Beta Minion,异变亡灵,异变亡灵,一致,TID_TOXIC_MINION,characters.csv
+夜世界兵种,Bomber,炸弹兵,炸弹兵,一致,TID_BOMBER,characters.csv
+夜世界兵种,Baby Dragon,飞龙宝宝,飞龙宝宝(夜),用词不同,TID_BABY_DRAGON2,characters.csv
+夜世界兵种,Cannon Cart,加农炮战车,加农炮战车,一致,TID_MOVING_CANNON,characters.csv
+夜世界兵种,Night Witch,暗夜女巫,暗夜女巫,一致,TID_DARK_WITCH,characters.csv
+夜世界兵种,Drop Ship,骷髅气球,骷髅气球,一致,TID_BALLOON_CARRIER,characters.csv
+夜世界兵种,Power P.E.K.K.A,雷霆皮卡,超级皮卡,用词不同,TID_SUPER_CHARGED_PEKKA,characters.csv
+夜世界兵种,Hog Glider,野猪飞骑,野猪飞骑,一致,TID_HOG_GLIDER,characters.csv
+夜世界兵种,Electrofire Wizard,电火法师,电火法师,一致,TID_ELECTROFIRE_WIZARD,characters.csv
+战宠,L.A.S.S.I,莱希,莱希,一致,TID_PET_MELEEJUMPER,pets.csv
+战宠,Electro Owl,闪枭,闪枭,一致,TID_PET_RANGEDATTACKER,pets.csv
+战宠,Mighty Yak,大牦,大牦,一致,TID_PET_WALLBUSTER,pets.csv
+战宠,Unicorn,独角,独角,一致,TID_PET_HEALER,pets.csv
+战宠,Frosty,冰牙,冰牙,一致,TID_PET_FROSTY,pets.csv
+战宠,Diggy,地兽,地兽,一致,TID_PET_DIGGY,pets.csv
+战宠,Poison Lizard,猛蜥,猛毒蜥蜴,用词不同,TID_PET_POISON_LIZARD,pets.csv
+战宠,Phoenix,凤凰,凤凰,一致,TID_PET_PHOENIX,pets.csv
+战宠,Spirit Fox,灵狐,灵狐,一致,TID_PET_SPIRIT_FOX,pets.csv
+战宠,Angry Jelly,愤怒水母,愤怒水母,一致,TID_PET_ANGRY_JELLY,pets.csv
+战宠,Sneezy,阿啾,喷嚏龙,用词不同,TID_PET_SNEEZY,pets.csv
+战宠,Greedy Raven,贪婪渡鸦,贪婪渡鸦,一致,TID_PET_RAVEN,pets.csv
+法术,Lightning Spell,雷电法术,雷电法术,一致,TID_LIGHTNING_STORM,spells.csv
+法术,Healing Spell,疗伤法术,疗伤法术,一致,TID_HEALING_WAVE,spells.csv
+法术,Rage Spell,狂暴法术,狂暴法术,一致,TID_HASTE,spells.csv
+法术,Jump Spell,弹跳法术,弹跳法术,一致,TID_JUMP_SPELL,spells.csv
+法术,Freeze Spell,冰冻法术,冰冻法术,一致,TID_FREEZE_SPELL,spells.csv
+法术,Clone Spell,镜像法术,镜像法术,一致,TID_DUPLICATE_SPELL,spells.csv
+法术,Invisibility Spell,隐形法术,隐形法术,一致,TID_INVISIBILITY_SPELL,spells.csv
+法术,Recall Spell,回溯法术,回归法术,用词不同,TID_SPELL_RECALL,spells.csv
+法术,Revive Spell,复苏法术,复苏法术,一致,TID_SPELL_REVIVE,spells.csv
+法术,Totem Spell,图腾法术,图腾法术,一致,TID_TOTEM_SPELL,spells.csv
+法术,Poison Spell,伤害药水法术,毒药法术,用词不同,TID_POISON_CLOUD,spells.csv
+法术,Earthquake Spell,地震法术,地震法术,一致,TID_EARTHQUAKE,spells.csv
+法术,Haste Spell,急速法术,急速法术,一致,TID_SPEEDUP,spells.csv
+法术,Skeleton Spell,骷髅法术,骷髅法术,一致,TID_CREATE_SKELETONS_SPELL,spells.csv
+法术,Bat Spell,蝙蝠法术,蝙蝠法术,一致,TID_SPELL_BATS,spells.csv
+法术,Overgrowth Spell,疯狂蔓生法术,蔓生法术,用词不同,TID_SPELL_OVERGROWTH,spells.csv
+法术,Ice Block Spell,冰障法术,冰块法术,用词不同,TID_ICE_BLOCK_SPELL,spells.csv
+玩家联赛,Unranked,未进入联赛,,无对应项目标签,TID_LEAGUE_TIER_UNRANKED,league_tiers.csv
+玩家联赛,Skeleton League 1,骷髅兵联赛1,,无对应项目标签,TID_LEAGUE_TIER_1_RANK_3,league_tiers.csv
+玩家联赛,Skeleton League 2,骷髅兵联赛2,,无对应项目标签,TID_LEAGUE_TIER_1_RANK_2,league_tiers.csv
+玩家联赛,Skeleton League 3,骷髅兵联赛3,,无对应项目标签,TID_LEAGUE_TIER_1_RANK_1,league_tiers.csv
+玩家联赛,Barbarian League 4,野蛮人联赛4,,无对应项目标签,TID_LEAGUE_TIER_2_RANK_3,league_tiers.csv
+玩家联赛,Barbarian League 5,野蛮人联赛5,,无对应项目标签,TID_LEAGUE_TIER_2_RANK_2,league_tiers.csv
+玩家联赛,Barbarian League 6,野蛮人联赛6,,无对应项目标签,TID_LEAGUE_TIER_2_RANK_1,league_tiers.csv
+玩家联赛,Archer League 7,弓箭手联赛7,,无对应项目标签,TID_LEAGUE_TIER_3_RANK_3,league_tiers.csv
+玩家联赛,Archer League 8,弓箭手联赛8,,无对应项目标签,TID_LEAGUE_TIER_3_RANK_2,league_tiers.csv
+玩家联赛,Archer League 9,弓箭手联赛9,,无对应项目标签,TID_LEAGUE_TIER_3_RANK_1,league_tiers.csv
+玩家联赛,Wizard League 10,法师联赛10,,无对应项目标签,TID_LEAGUE_TIER_4_RANK_3,league_tiers.csv
+玩家联赛,Wizard League 11,法师联赛11,,无对应项目标签,TID_LEAGUE_TIER_4_RANK_2,league_tiers.csv
+玩家联赛,Wizard League 12,法师联赛12,,无对应项目标签,TID_LEAGUE_TIER_4_RANK_1,league_tiers.csv
+玩家联赛,Valkyrie League 13,瓦基丽武神联赛13,,无对应项目标签,TID_LEAGUE_TIER_5_RANK_3,league_tiers.csv
+玩家联赛,Valkyrie League 14,瓦基丽武神联赛14,,无对应项目标签,TID_LEAGUE_TIER_5_RANK_2,league_tiers.csv
+玩家联赛,Valkyrie League 15,瓦基丽武神联赛15,,无对应项目标签,TID_LEAGUE_TIER_5_RANK_1,league_tiers.csv
+玩家联赛,Witch League 16,女巫联赛16,,无对应项目标签,TID_LEAGUE_TIER_6_RANK_3,league_tiers.csv
+玩家联赛,Witch League 17,女巫联赛17,,无对应项目标签,TID_LEAGUE_TIER_6_RANK_2,league_tiers.csv
+玩家联赛,Witch League 18,女巫联赛18,,无对应项目标签,TID_LEAGUE_TIER_6_RANK_1,league_tiers.csv
+玩家联赛,Golem League 19,戈仑石人联赛19,,无对应项目标签,TID_LEAGUE_TIER_7_RANK_3,league_tiers.csv
+玩家联赛,Golem League 20,戈仑石人联赛20,,无对应项目标签,TID_LEAGUE_TIER_7_RANK_2,league_tiers.csv
+玩家联赛,Golem League 21,戈仑石人联赛21,,无对应项目标签,TID_LEAGUE_TIER_7_RANK_1,league_tiers.csv
+玩家联赛,P.E.K.K.A League 22,皮卡超人联赛22,,无对应项目标签,TID_LEAGUE_TIER_8_RANK_3,league_tiers.csv
+玩家联赛,P.E.K.K.A League 23,皮卡超人联赛23,,无对应项目标签,TID_LEAGUE_TIER_8_RANK_2,league_tiers.csv
+玩家联赛,P.E.K.K.A League 24,皮卡超人联赛24,,无对应项目标签,TID_LEAGUE_TIER_8_RANK_1,league_tiers.csv
+玩家联赛,Titan League 25,泰坦联赛25,,无对应项目标签,TID_LEAGUE_TIER_9_RANK_3,league_tiers.csv
+玩家联赛,Titan League 26,泰坦联赛26,,无对应项目标签,TID_LEAGUE_TIER_9_RANK_2,league_tiers.csv
+玩家联赛,Titan League 27,泰坦联赛27,,无对应项目标签,TID_LEAGUE_TIER_9_RANK_1,league_tiers.csv
+玩家联赛,Dragon League 28,飞龙联赛28,,无对应项目标签,TID_LEAGUE_TIER_10_RANK_3,league_tiers.csv
+玩家联赛,Dragon League 29,飞龙联赛29,,无对应项目标签,TID_LEAGUE_TIER_10_RANK_2,league_tiers.csv
+玩家联赛,Dragon League 30,飞龙联赛30,,无对应项目标签,TID_LEAGUE_TIER_10_RANK_1,league_tiers.csv
+玩家联赛,Electro League 31,雷龙联赛31,,无对应项目标签,TID_LEAGUE_TIER_11_RANK_3,league_tiers.csv
+玩家联赛,Electro League 32,雷龙联赛32,,无对应项目标签,TID_LEAGUE_TIER_11_RANK_2,league_tiers.csv
+玩家联赛,Electro League 33,雷龙联赛33,,无对应项目标签,TID_LEAGUE_TIER_11_RANK_1,league_tiers.csv
+玩家联赛,Legend League III,传奇杯联赛3,,无对应项目标签,TID_LEAGUE_LEGENDARY_RANK_3,league_tiers.csv
+玩家联赛,Legend League II,传奇杯联赛2,,无对应项目标签,TID_LEAGUE_LEGENDARY_RANK_2,league_tiers.csv
+玩家联赛,Legend League I,传奇杯联赛1,,无对应项目标签,TID_LEAGUE_LEGENDARY_RANK_1,league_tiers.csv
+部落战联赛,Unranked,未排名,,无对应项目标签,TID_LEAGUE_UNRANKED,war_leagues.csv
+部落战联赛,Bronze League III,铜杯联赛3,,无对应项目标签,TID_LEAGUE_BRONZE3,war_leagues.csv
+部落战联赛,Bronze League II,铜杯联赛2,,无对应项目标签,TID_LEAGUE_BRONZE2,war_leagues.csv
+部落战联赛,Bronze League I,铜杯联赛1,,无对应项目标签,TID_LEAGUE_BRONZE1,war_leagues.csv
+部落战联赛,Silver League III,银杯联赛3,,无对应项目标签,TID_LEAGUE_SILVER3,war_leagues.csv
+部落战联赛,Silver League II,银杯联赛2,,无对应项目标签,TID_LEAGUE_SILVER2,war_leagues.csv
+部落战联赛,Silver League I,银杯联赛1,,无对应项目标签,TID_LEAGUE_SILVER1,war_leagues.csv
+部落战联赛,Gold League III,金杯联赛3,,无对应项目标签,TID_LEAGUE_GOLD3,war_leagues.csv
+部落战联赛,Gold League II,金杯联赛2,,无对应项目标签,TID_LEAGUE_GOLD2,war_leagues.csv
+部落战联赛,Gold League I,金杯联赛1,,无对应项目标签,TID_LEAGUE_GOLD1,war_leagues.csv
+部落战联赛,Crystal League III,水晶杯联赛3,,无对应项目标签,TID_LEAGUE_CRYSTAL3,war_leagues.csv
+部落战联赛,Crystal League II,水晶杯联赛2,,无对应项目标签,TID_LEAGUE_CRYSTAL2,war_leagues.csv
+部落战联赛,Crystal League I,水晶杯联赛1,,无对应项目标签,TID_LEAGUE_CRYSTAL1,war_leagues.csv
+部落战联赛,Master League III,大师杯联赛3,,无对应项目标签,TID_LEAGUE_MASTER3,war_leagues.csv
+部落战联赛,Master League II,大师杯联赛2,,无对应项目标签,TID_LEAGUE_MASTER2,war_leagues.csv
+部落战联赛,Master League I,大师杯联赛1,,无对应项目标签,TID_LEAGUE_MASTER1,war_leagues.csv
+部落战联赛,Champion League III,冠军杯联赛3,,无对应项目标签,TID_LEAGUE_CHAMPION3,war_leagues.csv
+部落战联赛,Champion League II,冠军杯联赛2,,无对应项目标签,TID_LEAGUE_CHAMPION2,war_leagues.csv
+部落战联赛,Champion League I,冠军杯联赛1,,无对应项目标签,TID_LEAGUE_CHAMPION1,war_leagues.csv
+部落战联赛,Titan League III,泰坦杯联赛3,,无对应项目标签,TID_LEAGUE_HERO3,war_leagues.csv
+部落战联赛,Titan League II,泰坦杯联赛2,,无对应项目标签,TID_LEAGUE_HERO2,war_leagues.csv
+部落战联赛,Titan League I,泰坦杯联赛1,,无对应项目标签,TID_LEAGUE_HERO1,war_leagues.csv
+部落战联赛,Legend League,传奇杯联赛,,无对应项目标签,TID_LEAGUE_LEGENDARY,war_leagues.csv
+成就,Bigger Coffers,储金罐达人,圣水瓶等级,项目成就标签,TID_ACHIEVEMENT_GOLDSTORAGE_TITLE,achievements.csv
+成就,Get those Goblins!,消灭哥布林！,,无对应项目标签,TID_ACHIEVEMENT_NPC_STARS_TITLE,achievements.csv
+成就,Bigger & Better,更大，更好,大本营等级,项目成就标签,TID_ACHIEVEMENT_TOWN_HALL_TITLE,achievements.csv
+成就,Nice and Tidy,清爽整洁,挖树,项目成就标签,TID_ACHIEVEMENT_CLEAR_OBSTACLES_TITLE,achievements.csv
+成就,Discover New Troops,新兵集结,,无对应项目标签,TID_ACHIEVEMENT_UNIT_UNLOCK_TITLE,achievements.csv
+成就,Gold Grab,抓金手,抢夺金币,项目成就标签,TID_ACHIEVEMENT_LOOT_GOLD_TITLE,achievements.csv
+成就,Elixir Escapade,圣水大亨,抢夺圣水,项目成就标签,TID_ACHIEVEMENT_LOOT_ELIXIR_TITLE,achievements.csv
+成就,Sweet Victory!,战无不胜！,最高杯段,项目成就标签,TID_ACHIEVEMENT_VICTORY_POINTS_TITLE,achievements.csv
+成就,Empire Builder,强国缔造者,重建城堡,项目成就标签,TID_ACHIEVEMENT_CASTLE_TITLE,achievements.csv
+成就,Wall Buster,拆墙达人,摧毁城墙,项目成就标签,TID_ACHIEVEMENT_DESTROY_WALLS_TITLE,achievements.csv
+成就,Humiliator,攻城拔寨,摧毁大本,项目成就标签,TID_ACHIEVEMENT_DESTROY_TOWNHALL_TITLE,achievements.csv
+成就,Union Buster,工棚破坏者,建筑小屋,项目成就标签,TID_ACHIEVEMENT_DESTROY_BUILDER_TITLE,achievements.csv
+成就,Conqueror,常胜将军,进攻胜利,项目成就标签,TID_ACHIEVEMENT_PVP_ATTACKS_TITLE,achievements.csv
+成就,Unbreakable,固若金汤,防守胜利,项目成就标签,TID_ACHIEVEMENT_PVP_DEFENSES_TITLE,achievements.csv
+成就,Friend in Need,患难之交,捐兵总数,项目成就标签,TID_ACHIEVEMENT_DONATE_UNITS_TITLE,achievements.csv
+成就,Mortar Mauler,迫击炮破坏达人,迫击炮,项目成就标签,TID_ACHIEVEMENT_DESTROY_MORTARS_TITLE,achievements.csv
+成就,Heroic Heist,暗黑重油大亨,抢夺黑油,项目成就标签,TID_ACHIEVEMENT_LOOT_DARK_ELIXIR_TITLE,achievements.csv
+成就,League All-Star,联赛明星,,无对应项目标签,TID_ACHIEVEMENT_LEAGUE_TITLE,achievements.csv
+成就,X-Bow Exterminator,连弩终结者,X连弩,项目成就标签,TID_ACHIEVEMENT_DESTROY_XBOW_TITLE,achievements.csv
+成就,Firefighter,灭火英雄,地狱之塔,项目成就标签,TID_ACHIEVEMENT_DESTROY_INFERNO_TITLE,achievements.csv
+成就,War Hero,战争英雄,部落战星,项目成就标签,TID_ACHIEVEMENT_WAR_STARS_TITLE,achievements.csv
+成就,Clan War Wealth,部落对战大富翁,城堡金币,项目成就标签,TID_ACHIEVEMENT_WAR_LOOT_TITLE,achievements.csv
+成就,Anti-Artillery,火炮破坏者,天鹰火炮,项目成就标签,TID_ACHIEVEMENT_DESTROY_ARTILLERY_TITLE,achievements.csv
+成就,Sharing is caring,分享即关爱,捐法术数,项目成就标签,TID_ACHIEVEMENT_SPELL_DONATION_TITLE,achievements.csv
+成就,Keep Your Account Safe!,村庄守护者,绑定 Supercell ID,项目成就标签,TID_ACHIEVEMENT_ACCOUNT_BOUND_TITLE,achievements.csv
+成就,Master Engineering,精英工程师,建筑大师大本等级,项目成就标签,TID_ACHIEVEMENT_TOWN_HALL2_TITLE,achievements.csv
+成就,Next Generation Model,全面进化,,无对应项目标签,TID_ACHIEVEMENT_UNIT_UNLOCK2_TITLE,achievements.csv
+成就,Un-Build It,奇袭大本营,建筑大师大本,项目成就标签,TID_ACHIEVEMENT_DESTROY_TOWNHALL2_TITLE,achievements.csv
+成就,Champion Builder,冠军建筑大师,夜世界杯段,项目成就标签,TID_ACHIEVEMENT_VS_BATTLE_TROPHIES_TITLE,achievements.csv
+成就,High Gear,改装专家,改装建筑,项目成就标签,TID_ACHIEVEMENT_GEAR_UP_TITLE,achievements.csv
+成就,Hidden Treasures,隐藏的宝藏,重建时光钟楼,项目成就标签,TID_ACHIEVEMENT_REPAIR_BUILDING_TITLE,achievements.csv
+成就,Games Champion,竞赛冠军,竞赛积分,项目成就标签,TID_ACHIEVEMENT_CLAN_GAMES_POINTS_TITLE,achievements.csv
+成就,Get those other Goblins!,消灭更多哥布林！,,无对应项目标签,TID_ACHIEVEMENT_NPC_STARS_MORE_TITLE,achievements.csv
+成就,Dragon Slayer,屠龙勇士,,无对应项目标签,TID_ACHIEVEMENT_DRAGON_SLAYER_TITLE,achievements.csv
+成就,War League Legend,叱咤部落对战联赛,联赛星,项目成就标签,TID_ACHIEVEMENT_WL_STARS_TITLE,achievements.csv
+成就,Well Seasoned,月度挑战达人,月度挑战,项目成就标签,TID_ACHIEVEMENT_SEASON_CHALLENGE_POINTS_TITLE,achievements.csv
+成就,Shattered and Scattered,碎石金刚,投石炮,项目成就标签,TID_ACHIEVEMENT_DESTROY_SCATTERSHOT_TITLE,achievements.csv
+成就,Not So Easy This Time,迎难而上,摧毁大本武器,项目成就标签,TID_ACHIEVEMENT_DESTROY_WEAPONISED_TH_TITLE,achievements.csv
+成就,Bust This!,爆裂出击,武器小屋,项目成就标签,TID_ACHIEVEMENT_DESTROY_WEAPONISED_BUILDERS_TITLE,achievements.csv
+成就,Superb Work,超能出击,超级兵,项目成就标签,TID_ACHIEVEMENT_ACTIVATE_SUPER_TROOP_TITLE,achievements.csv
+成就,Siege Sharer,攻城增援,攻城机器,项目成就标签,TID_ACHIEVEMENT_DONATE_SIEGES_TITLE,achievements.csv
+成就,Aggressive Capitalism,都城大发展,都城掠夺,项目成就标签,TID_ACHIEVEMENT_LOOT_CAPITAL_TITLE,achievements.csv
+成就,Most Valuable Clanmate,最有价值部落成员,都城贡献,项目成就标签,TID_ACHIEVEMENT_DONATE_CAPITAL_TITLE,achievements.csv
+成就,Get even more Goblins!,消灭超多哥布林！,单人模式,项目成就标签,TID_ACHIEVEMENT_NPC_STARS3_TITLE,achievements.csv
+成就,Counterspell,法术反制,法术塔,项目成就标签,TID_ACHIEVEMENT_DESTROY_SPELL_TOWER_TITLE,achievements.csv
+成就,Monolith Masher,擎天巨柱粉碎机,擎天柱,项目成就标签,TID_ACHIEVEMENT_DESTROY_MONOLITH_TITLE,achievements.csv
+成就,Ungrateful Child,叛逆小孩,,无对应项目标签,TID_ACHIEVEMENT_PEKKA_SLAYER_TITLE,achievements.csv
+成就,Supercharger,超级充能达人,,无对应项目标签,TID_ACHIEVEMENT_MINI_LEVEL_TITLE,achievements.csv
+成就,Multi-Archer Tower Terminator,多人箭塔终结者,多管箭塔,项目成就标签,TID_ACHIEVEMENT_DESTROY_MULTI_ARCHER_TITLE,achievements.csv
+成就,Ricochet Cannon Crusher,跳弹加农炮破碎机,弹跳加农炮,项目成就标签,TID_ACHIEVEMENT_DESTROY_RICOCHET_CANNON_TITLE,achievements.csv
+成就,Firespitter Finisher,火焰喷射器毁灭者,喷火塔,项目成就标签,TID_ACHIEVEMENT_DESTROY_FIRESPITTER_TITLE,achievements.csv
+成就,Multi-Gear Tower Trampler,复合机械塔破坏者,复合防御塔,项目成就标签,TID_ACHIEVEMENT_DESTROY_MULTI_GEAR_TOWER_TITLE,achievements.csv
+成就,Crafting Connoisseur,精工行家,,无对应项目标签,TID_ACHIEVEMENT_SEASONAL_DEFENSE_TITLE,achievements.csv
+成就,Crafter’s Nightmare,精工噩梦,,无对应项目标签,TID_ACHIEVEMENT_DESTROY_SEASONAL_DEFENSE_TITLE,achievements.csv
+成就,League Follower,联赛参与者,,无对应项目标签,TID_ACHIEVEMENT_RANKED_TITLE_1,achievements.csv
+成就,League Enthusiast,联赛爱好者,,无对应项目标签,TID_ACHIEVEMENT_RANKED_TITLE_2,achievements.csv
+成就,League Superfan,联赛铁粉,,无对应项目标签,TID_ACHIEVEMENT_RANKED_TITLE_3,achievements.csv
+成就,League Fanatic,联赛狂人,,无对应项目标签,TID_ACHIEVEMENT_RANKED_TITLE_4,achievements.csv
+成就,League Master,联赛大师,,无对应项目标签,TID_ACHIEVEMENT_RANKED_TITLE_5,achievements.csv
+成就,Spoils of War,,部落战奖励,未匹配英文名,,
+玩家标签,Clan Wars,部落对战,,无对应项目标签,TID_CLAN_TAG_CLAN_WARS,player_tags.csv
+玩家标签,Clan War League,部落对战联赛,,无对应项目标签,TID_CLAN_TAG_CLAN_WAR_LEAGUE,player_tags.csv
+玩家标签,Trophy Pushing,冲杯,,无对应项目标签,TID_CLAN_TAG_TROPHY_PUSHING,player_tags.csv
+玩家标签,Friendly Wars,部落友谊战,,无对应项目标签,TID_CLAN_TAG_FRIENDLY_WARS,player_tags.csv
+玩家标签,Clan Games,部落竞赛,,无对应项目标签,TID_CLAN_TAG_CLAN_GAMES,player_tags.csv
+玩家标签,Builder Base,建筑大师基地,,无对应项目标签,TID_CLAN_TAG_BUILDER_BASE,player_tags.csv
+玩家标签,Base Designing,阵型设计,,无对应项目标签,TID_CLAN_TAG_BASE_DESIGNING,player_tags.csv
+玩家标签,Farming,打资源,,无对应项目标签,TID_CLAN_TAG_FARMING,player_tags.csv
+玩家标签,Active Donator,捐兵活跃,,无对应项目标签,TID_CLAN_TAG_ACTIVE_DONATOR,player_tags.csv
+玩家标签,Active Daily,日常活跃,,无对应项目标签,TID_CLAN_TAG_ACTIVE_DAILY,player_tags.csv
+玩家标签,Hungry Learner,求教学,,无对应项目标签,TID_CLAN_TAG_HUNGRY_LEARNER,player_tags.csv
+玩家标签,Friendly,友好,,无对应项目标签,TID_CLAN_TAG_FRIENDLY,player_tags.csv
+玩家标签,Talkative,发言踊跃,,无对应项目标签,TID_CLAN_TAG_TALKATIVE,player_tags.csv
+玩家标签,Teacher,老带新,,无对应项目标签,TID_CLAN_TAG_TEACHER,player_tags.csv
+玩家标签,Competitive,实力强劲,,无对应项目标签,TID_CLAN_TAG_COMPETITIVE,player_tags.csv
+玩家标签,Veteran,多年玩家,,无对应项目标签,TID_CLAN_TAG_VETERAN,player_tags.csv
+玩家标签,Newbie,新手,,无对应项目标签,TID_CLAN_TAG_NEWBIE,player_tags.csv
+玩家标签,Amateur Attacker,不擅进攻,,无对应项目标签,TID_CLAN_TAG_AMATEUR_ATTACKER,player_tags.csv
+玩家标签,Clan Capital,部落都城,,无对应项目标签,TID_CLAN_TAG_CLAN_CAPITAL,player_tags.csv
+部落标签,Clan Wars,部落对战,,无对应项目标签,TID_CLAN_TAG_CLAN_WARS,clan_tags.csv
+部落标签,Clan War League,部落对战联赛,,无对应项目标签,TID_CLAN_TAG_CLAN_WAR_LEAGUE,clan_tags.csv
+部落标签,Trophy Pushing,冲杯,,无对应项目标签,TID_CLAN_TAG_TROPHY_PUSHING,clan_tags.csv
+部落标签,Friendly Wars,部落友谊战,,无对应项目标签,TID_CLAN_TAG_FRIENDLY_WARS,clan_tags.csv
+部落标签,Clan Games,部落竞赛,,无对应项目标签,TID_CLAN_TAG_CLAN_GAMES,clan_tags.csv
+部落标签,Builder Base,建筑大师基地,,无对应项目标签,TID_CLAN_TAG_BUILDER_BASE,clan_tags.csv
+部落标签,Base Designing,阵型设计,,无对应项目标签,TID_CLAN_TAG_BASE_DESIGNING,clan_tags.csv
+部落标签,International,国际化,,无对应项目标签,TID_CLAN_TAG_INTERNATIONAL,clan_tags.csv
+部落标签,Farming,打资源,,无对应项目标签,TID_CLAN_TAG_FARMING,clan_tags.csv
+部落标签,Donations,捐兵,,无对应项目标签,TID_CLAN_TAG_DONATIONS,clan_tags.csv
+部落标签,Friendly,友好,,无对应项目标签,TID_CLAN_TAG_FRIENDLY,clan_tags.csv
+部落标签,Talkative,发言踊跃,,无对应项目标签,TID_CLAN_TAG_TALKATIVE,clan_tags.csv
+部落标签,Underdog,潜力股,,无对应项目标签,TID_CLAN_TAG_UNDERDOG,clan_tags.csv
+部落标签,Relaxed,休闲,,无对应项目标签,TID_CLAN_TAG_RELAXED,clan_tags.csv
+部落标签,Competitive,实力强劲,,无对应项目标签,TID_CLAN_TAG_COMPETITIVE,clan_tags.csv
+部落标签,Newbie Friendly,欢迎新手,,无对应项目标签,TID_CLAN_TAG_NEWBIE_FRIENDLY,clan_tags.csv
+部落标签,Clan Capital,部落都城,,无对应项目标签,TID_CLAN_TAG_CLAN_CAPITAL,clan_tags.csv
+都城子城区,Capital Peak,都城之巅,,无对应项目标签,TID_DISTRICT_CAPITAL_PEAK,capital_districts.csv
+都城子城区,Barbarian Camp,野蛮人兵营,,无对应项目标签,TID_DISTRICT_BARBARIAN_CAMP,capital_districts.csv
+都城子城区,Wizard Valley,法师山谷,,无对应项目标签,TID_DISTRICT_WIZARD_VALLEY,capital_districts.csv
+都城子城区,Balloon Lagoon,气球环礁,,无对应项目标签,TID_DISTRICT_BALLOON_LAGOON,capital_districts.csv
+都城子城区,Builder's Workshop,建筑工人工坊,,无对应项目标签,TID_DISTRICT_BUILDERS_WORKSHOP,capital_districts.csv
+都城子城区,Dragon Cliffs,飞龙悬崖,,无对应项目标签,TID_DISTRICT_DRAGON_CLIFFS,capital_districts.csv
+都城子城区,Golem Quarry,戈仑石场,,无对应项目标签,TID_DISTRICT_GOLEM_QUARRY,capital_districts.csv
+都城子城区,Skeleton Park,骷髅公园,,无对应项目标签,TID_DISTRICT_SKULL_YARD,capital_districts.csv
+都城子城区,Goblin Mines,哥布林矿井,,无对应项目标签,TID_DISTRICT_GOBLIN_MINES,capital_districts.csv
+都城联赛,Unranked,未排名,,无对应项目标签,TID_LEAGUE_UNRANKED,capital_leagues.csv
+都城联赛,Bronze League III,铜杯联赛3,,无对应项目标签,TID_LEAGUE_BRONZE3,capital_leagues.csv
+都城联赛,Bronze League II,铜杯联赛2,,无对应项目标签,TID_LEAGUE_BRONZE2,capital_leagues.csv
+都城联赛,Bronze League I,铜杯联赛1,,无对应项目标签,TID_LEAGUE_BRONZE1,capital_leagues.csv
+都城联赛,Silver League III,银杯联赛3,,无对应项目标签,TID_LEAGUE_SILVER3,capital_leagues.csv
+都城联赛,Silver League II,银杯联赛2,,无对应项目标签,TID_LEAGUE_SILVER2,capital_leagues.csv
+都城联赛,Silver League I,银杯联赛1,,无对应项目标签,TID_LEAGUE_SILVER1,capital_leagues.csv
+都城联赛,Gold League III,金杯联赛3,,无对应项目标签,TID_LEAGUE_GOLD3,capital_leagues.csv
+都城联赛,Gold League II,金杯联赛2,,无对应项目标签,TID_LEAGUE_GOLD2,capital_leagues.csv
+都城联赛,Gold League I,金杯联赛1,,无对应项目标签,TID_LEAGUE_GOLD1,capital_leagues.csv
+都城联赛,Crystal League III,水晶杯联赛3,,无对应项目标签,TID_LEAGUE_CRYSTAL3,capital_leagues.csv
+都城联赛,Crystal League II,水晶杯联赛2,,无对应项目标签,TID_LEAGUE_CRYSTAL2,capital_leagues.csv
+都城联赛,Crystal League I,水晶杯联赛1,,无对应项目标签,TID_LEAGUE_CRYSTAL1,capital_leagues.csv
+都城联赛,Master League III,大师杯联赛3,,无对应项目标签,TID_LEAGUE_MASTER3,capital_leagues.csv
+都城联赛,Master League II,大师杯联赛2,,无对应项目标签,TID_LEAGUE_MASTER2,capital_leagues.csv
+都城联赛,Master League I,大师杯联赛1,,无对应项目标签,TID_LEAGUE_MASTER1,capital_leagues.csv
+都城联赛,Champion League III,冠军杯联赛3,,无对应项目标签,TID_LEAGUE_CHAMPION3,capital_leagues.csv
+都城联赛,Champion League II,冠军杯联赛2,,无对应项目标签,TID_LEAGUE_CHAMPION2,capital_leagues.csv
+都城联赛,Champion League I,冠军杯联赛1,,无对应项目标签,TID_LEAGUE_CHAMPION1,capital_leagues.csv
+都城联赛,Titan League III,泰坦杯联赛3,,无对应项目标签,TID_LEAGUE_HERO3,capital_leagues.csv
+都城联赛,Titan League II,泰坦杯联赛2,,无对应项目标签,TID_LEAGUE_HERO2,capital_leagues.csv
+都城联赛,Titan League I,泰坦杯联赛1,,无对应项目标签,TID_LEAGUE_HERO1,capital_leagues.csv
+都城联赛,Legend League,传奇杯联赛,,无对应项目标签,TID_LEAGUE_LEGENDARY,capital_leagues.csv
+夜世界联赛,Wood League V,木头联赛5,,无对应项目标签,TID_LEAGUE_WOOD5,leagues2.csv
+夜世界联赛,Wood League IV,木头联赛4,,无对应项目标签,TID_LEAGUE_WOOD4,leagues2.csv
+夜世界联赛,Wood League III,木头联赛3,,无对应项目标签,TID_LEAGUE_WOOD3,leagues2.csv
+夜世界联赛,Wood League II,木头联赛2,,无对应项目标签,TID_LEAGUE_WOOD2,leagues2.csv
+夜世界联赛,Wood League I,木头联赛1,,无对应项目标签,TID_LEAGUE_WOOD1,leagues2.csv
+夜世界联赛,Clay League V,黏土联赛5,,无对应项目标签,TID_LEAGUE_CLAY5,leagues2.csv
+夜世界联赛,Clay League IV,黏土联赛4,,无对应项目标签,TID_LEAGUE_CLAY4,leagues2.csv
+夜世界联赛,Clay League III,黏土联赛3,,无对应项目标签,TID_LEAGUE_CLAY3,leagues2.csv
+夜世界联赛,Clay League II,黏土联赛2,,无对应项目标签,TID_LEAGUE_CLAY2,leagues2.csv
+夜世界联赛,Clay League I,黏土联赛1,,无对应项目标签,TID_LEAGUE_CLAY1,leagues2.csv
+夜世界联赛,Stone League V,石头联赛5,,无对应项目标签,TID_LEAGUE_STONE5,leagues2.csv
+夜世界联赛,Stone League IV,石头联赛4,,无对应项目标签,TID_LEAGUE_STONE4,leagues2.csv
+夜世界联赛,Stone League III,石头联赛3,,无对应项目标签,TID_LEAGUE_STONE3,leagues2.csv
+夜世界联赛,Stone League II,石头联赛2,,无对应项目标签,TID_LEAGUE_STONE2,leagues2.csv
+夜世界联赛,Stone League I,石头联赛1,,无对应项目标签,TID_LEAGUE_STONE1,leagues2.csv
+夜世界联赛,Copper League V,红铜联赛5,,无对应项目标签,TID_LEAGUE_COPPER5,leagues2.csv
+夜世界联赛,Copper League IV,红铜联赛4,,无对应项目标签,TID_LEAGUE_COPPER4,leagues2.csv
+夜世界联赛,Copper League III,红铜联赛3,,无对应项目标签,TID_LEAGUE_COPPER3,leagues2.csv
+夜世界联赛,Copper League II,红铜联赛2,,无对应项目标签,TID_LEAGUE_COPPER2,leagues2.csv
+夜世界联赛,Copper League I,红铜联赛1,,无对应项目标签,TID_LEAGUE_COPPER1,leagues2.csv
+夜世界联赛,Brass League III,黄铜联赛3,,无对应项目标签,TID_LEAGUE_BRASS3,leagues2.csv
+夜世界联赛,Brass League II,黄铜联赛2,,无对应项目标签,TID_LEAGUE_BRASS2,leagues2.csv
+夜世界联赛,Brass League I,黄铜联赛1,,无对应项目标签,TID_LEAGUE_BRASS1,leagues2.csv
+夜世界联赛,Iron League III,精铁联赛3,,无对应项目标签,TID_LEAGUE_IRON3,leagues2.csv
+夜世界联赛,Iron League II,精铁联赛2,,无对应项目标签,TID_LEAGUE_IRON2,leagues2.csv
+夜世界联赛,Iron League I,精铁联赛1,,无对应项目标签,TID_LEAGUE_IRON1,leagues2.csv
+夜世界联赛,Steel League III,坚钢联赛3,,无对应项目标签,TID_LEAGUE_STEEL3,leagues2.csv
+夜世界联赛,Steel League II,坚钢联赛2,,无对应项目标签,TID_LEAGUE_STEEL2,leagues2.csv
+夜世界联赛,Steel League I,坚钢联赛1,,无对应项目标签,TID_LEAGUE_STEEL1,leagues2.csv
+夜世界联赛,Titanium League III,钛金联赛3,,无对应项目标签,TID_LEAGUE_TITANIUM3,leagues2.csv
+夜世界联赛,Titanium League II,钛金联赛2,,无对应项目标签,TID_LEAGUE_TITANIUM2,leagues2.csv
+夜世界联赛,Titanium League I,钛金联赛1,,无对应项目标签,TID_LEAGUE_TITANIUM1,leagues2.csv
+夜世界联赛,Platinum League III,铂金联赛3,,无对应项目标签,TID_LEAGUE_PLATINUM3,leagues2.csv
+夜世界联赛,Platinum League II,铂金联赛2,,无对应项目标签,TID_LEAGUE_PLATINUM2,leagues2.csv
+夜世界联赛,Platinum League I,铂金联赛1,,无对应项目标签,TID_LEAGUE_PLATINUM1,leagues2.csv
+夜世界联赛,Emerald League III,绿宝石联赛3,,无对应项目标签,TID_LEAGUE_EMERALD3,leagues2.csv
+夜世界联赛,Emerald League II,绿宝石联赛2,,无对应项目标签,TID_LEAGUE_EMERALD2,leagues2.csv
+夜世界联赛,Emerald League I,绿宝石联赛1,,无对应项目标签,TID_LEAGUE_EMERALD1,leagues2.csv
+夜世界联赛,Ruby League III,红宝石联赛3,,无对应项目标签,TID_LEAGUE_RUBY3,leagues2.csv
+夜世界联赛,Ruby League II,红宝石联赛2,,无对应项目标签,TID_LEAGUE_RUBY2,leagues2.csv
+夜世界联赛,Ruby League I,红宝石联赛1,,无对应项目标签,TID_LEAGUE_RUBY1,leagues2.csv
+夜世界联赛,Diamond League,钻石联赛,,无对应项目标签,TID_LEAGUE_DIAMOND,leagues2.csv
+装备（图标清单外）,Monolith Arrow,擎天箭矢,,无对应项目标签,TID_GEAR_MONOLITH_ARROW,character_items.csv
+装备（图标清单外）,Trap Shield,,,简中为空,TID_GEAR_TITLE_TRAP_SHIELD,character_items.csv
+装备（图标清单外）,Frost Flake,冷冽冰晶,,无对应项目标签,TID_GEAR_FROST_CHARM,character_items.csv
+装备（图标清单外）,Rocket Backpack,火箭背包,,无对应项目标签,TID_GEAR_TITLE_DEADLY_DASH,character_items.csv
+装备（图标清单外）,Portal Pendant,传送吊坠,,无对应项目标签,TID_GEAR_TITLE_COSMIC_PORTAL,character_items.csv
+装备（图标清单外）,Shield Brooch,护盾胸针,,无对应项目标签,TID_GEAR_TITLE_SHIELD_BROOCH,character_items.csv
+地区,Europe,欧洲,,无对应项目标签,TID_REGION_EUROPE,regions.csv
+地区,North America,北美洲,,无对应项目标签,TID_REGION_NORTH_AMERICA,regions.csv
+地区,South America,南美洲,,无对应项目标签,TID_REGION_SOUTH_AMERICA,regions.csv
+地区,Asia,亚洲,,无对应项目标签,TID_REGION_ASIA,regions.csv
+地区,Australia,澳大利亚,,无对应项目标签,TID_REGION_AUSTRALIA,regions.csv
+地区,Africa,非洲,,无对应项目标签,TID_REGION_AFRICA,regions.csv
+地区,International,全球,,无对应项目标签,TID_REGION_INT,regions.csv
+地区,Afghanistan,阿富汗,,无对应项目标签,TID_REGION_AFGHANISTAN,regions.csv
+地区,Åland Islands,奥兰群岛,,无对应项目标签,TID_REGION_LAND_ISLANDS,regions.csv
+地区,Albania,阿尔巴尼亚,,无对应项目标签,TID_REGION_ALBANIA,regions.csv
+地区,Algeria,阿尔及利亚,,无对应项目标签,TID_REGION_ALGERIA,regions.csv
+地区,American Samoa,美属萨摩亚,,无对应项目标签,TID_REGION_AMERICAN_SAMOA,regions.csv
+地区,Andorra,安道尔,,无对应项目标签,TID_REGION_ANDORRA,regions.csv
+地区,Angola,安哥拉,,无对应项目标签,TID_REGION_ANGOLA,regions.csv
+地区,Anguilla,安圭拉岛,,无对应项目标签,TID_REGION_ANGUILLA,regions.csv
+地区,Antarctica,南极洲,,无对应项目标签,TID_REGION_ANTARCTICA,regions.csv
+地区,Antigua and Barbuda,安提瓜和巴布达,,无对应项目标签,TID_REGION_ANTIGUA_AND_BARBUDA,regions.csv
+地区,Argentina,阿根廷,,无对应项目标签,TID_REGION_ARGENTINA,regions.csv
+地区,Armenia,亚美尼亚,,无对应项目标签,TID_REGION_ARMENIA,regions.csv
+地区,Aruba,阿鲁巴岛,,无对应项目标签,TID_REGION_ARUBA,regions.csv
+地区,Ascension Island,阿森松岛,,无对应项目标签,TID_REGION_ASCENSION_ISLAND,regions.csv
+地区,Austria,奥地利,,无对应项目标签,TID_REGION_AUSTRIA,regions.csv
+地区,Azerbaijan,阿塞拜疆,,无对应项目标签,TID_REGION_AZERBAIJAN,regions.csv
+地区,Bahamas,巴哈马群岛,,无对应项目标签,TID_REGION_BAHAMAS,regions.csv
+地区,Bahrain,巴林岛,,无对应项目标签,TID_REGION_BAHRAIN,regions.csv
+地区,Bangladesh,孟加拉国,,无对应项目标签,TID_REGION_BANGLADESH,regions.csv
+地区,Barbados,巴巴多斯,,无对应项目标签,TID_REGION_BARBADOS,regions.csv
+地区,Belarus,白俄罗斯,,无对应项目标签,TID_REGION_BELARUS,regions.csv
+地区,Belgium,比利时,,无对应项目标签,TID_REGION_BELGIUM,regions.csv
+地区,Belize,伯利兹城,,无对应项目标签,TID_REGION_BELIZE,regions.csv
+地区,Benin,贝宁,,无对应项目标签,TID_REGION_BENIN,regions.csv
+地区,Bermuda,百慕大群岛,,无对应项目标签,TID_REGION_BERMUDA,regions.csv
+地区,Bhutan,不丹,,无对应项目标签,TID_REGION_BHUTAN,regions.csv
+地区,Bolivia,玻利维亚,,无对应项目标签,TID_REGION_BOLIVIA,regions.csv
+地区,Bosnia and Herzegovina,波黑,,无对应项目标签,TID_REGION_BOSNIA_AND_HERZEGOVINA,regions.csv
+地区,Botswana,博茨瓦纳,,无对应项目标签,TID_REGION_BOTSWANA,regions.csv
+地区,Bouvet Island,布维岛,,无对应项目标签,TID_REGION_BOUVET_ISLAND,regions.csv
+地区,Brazil,巴西,,无对应项目标签,TID_REGION_BRAZIL,regions.csv
+地区,British Indian Ocean Territory,英属印度洋领地,,无对应项目标签,TID_REGION_BRITISH_INDIAN_OCEAN_TERRITORY,regions.csv
+地区,British Virgin Islands,英属维尔京群岛,,无对应项目标签,TID_REGION_BRITISH_VIRGIN_ISLANDS,regions.csv
+地区,Brunei,文莱,,无对应项目标签,TID_REGION_BRUNEI,regions.csv
+地区,Bulgaria,保加利亚,,无对应项目标签,TID_REGION_BULGARIA,regions.csv
+地区,Burkina Faso,布基纳法索,,无对应项目标签,TID_REGION_BURKINA_FASO,regions.csv
+地区,Burundi,布隆迪,,无对应项目标签,TID_REGION_BURUNDI,regions.csv
+地区,Cambodia,柬埔寨,,无对应项目标签,TID_REGION_CAMBODIA,regions.csv
+地区,Cameroon,喀麦隆,,无对应项目标签,TID_REGION_CAMEROON,regions.csv
+地区,Canada,加拿大,,无对应项目标签,TID_REGION_CANADA,regions.csv
+地区,Canary Islands,加那利群岛,,无对应项目标签,TID_REGION_CANARY_ISLANDS,regions.csv
+地区,Cape Verde,佛得角,,无对应项目标签,TID_REGION_CAPE_VERDE,regions.csv
+地区,Caribbean Netherlands,荷兰加勒比区,,无对应项目标签,TID_REGION_CARIBBEAN_NETHERLANDS,regions.csv
+地区,Cayman Islands,开曼群岛,,无对应项目标签,TID_REGION_CAYMAN_ISLANDS,regions.csv
+地区,Central African Republic,中非共和国,,无对应项目标签,TID_REGION_CENTRAL_AFRICAN_REPUBLIC,regions.csv
+地区,Ceuta and Melilla,休达和梅利利亚,,无对应项目标签,TID_REGION_CEUTA_AND_MELILLA,regions.csv
+地区,Chad,乍得,,无对应项目标签,TID_REGION_CHAD,regions.csv
+地区,Chile,智利,,无对应项目标签,TID_REGION_CHILE,regions.csv
+地区,China,中国,,无对应项目标签,TID_REGION_CHINA,regions.csv
+地区,Christmas Island,圣诞岛,,无对应项目标签,TID_REGION_CHRISTMAS_ISLAND,regions.csv
+地区,Cocos (Keeling) Islands,科科斯（基林）群岛,,无对应项目标签,TID_REGION_COCOS_KEELING_ISLANDS,regions.csv
+地区,Colombia,哥伦比亚,,无对应项目标签,TID_REGION_COLOMBIA,regions.csv
+地区,Comoros,科摩罗,,无对应项目标签,TID_REGION_COMOROS,regions.csv
+地区,Congo (DRC),刚果民主共和国,,无对应项目标签,TID_REGION_CONGO_DRC,regions.csv
+地区,Congo (Republic),刚果共和国,,无对应项目标签,TID_REGION_CONGO_REPUBLIC,regions.csv
+地区,Cook Islands,库克群岛,,无对应项目标签,TID_REGION_COOK_ISLANDS,regions.csv
+地区,Costa Rica,哥斯达黎加,,无对应项目标签,TID_REGION_COSTA_RICA,regions.csv
+地区,Côte d’Ivoire,科特迪瓦,,无对应项目标签,TID_REGION_C_TE_D_IVOIRE,regions.csv
+地区,Croatia,克罗地亚,,无对应项目标签,TID_REGION_CROATIA,regions.csv
+地区,Cuba,古巴,,无对应项目标签,TID_REGION_CUBA,regions.csv
+地区,Curaçao,库拉索岛,,无对应项目标签,TID_REGION_CURA_AO,regions.csv
+地区,Cyprus,塞浦路斯,,无对应项目标签,TID_REGION_CYPRUS,regions.csv
+地区,Czech Republic,捷克共和国,,无对应项目标签,TID_REGION_CZECH_REPUBLIC,regions.csv
+地区,Denmark,丹麦,,无对应项目标签,TID_REGION_DENMARK,regions.csv
+地区,Diego Garcia,迪戈加西亚岛,,无对应项目标签,TID_REGION_DIEGO_GARCIA,regions.csv
+地区,Djibouti,吉布提,,无对应项目标签,TID_REGION_DJIBOUTI,regions.csv
+地区,Dominica,多米尼加岛,,无对应项目标签,TID_REGION_DOMINICA,regions.csv
+地区,Dominican Republic,多米尼加共和国,,无对应项目标签,TID_REGION_DOMINICAN_REPUBLIC,regions.csv
+地区,Ecuador,厄瓜多尔,,无对应项目标签,TID_REGION_ECUADOR,regions.csv
+地区,Egypt,埃及,,无对应项目标签,TID_REGION_EGYPT,regions.csv
+地区,El Salvador,萨尔瓦多,,无对应项目标签,TID_REGION_EL_SALVADOR,regions.csv
+地区,Equatorial Guinea,赤道几内亚,,无对应项目标签,TID_REGION_EQUATORIAL_GUINEA,regions.csv
+地区,Eritrea,厄立特里亚,,无对应项目标签,TID_REGION_ERITREA,regions.csv
+地区,Estonia,爱沙尼亚,,无对应项目标签,TID_REGION_ESTONIA,regions.csv
+地区,Ethiopia,埃塞俄比亚,,无对应项目标签,TID_REGION_ETHIOPIA,regions.csv
+地区,Falkland Islands,福克兰群岛,,无对应项目标签,TID_REGION_FALKLAND_ISLANDS,regions.csv
+地区,Faroe Islands,法罗群岛,,无对应项目标签,TID_REGION_FAROE_ISLANDS,regions.csv
+地区,Fiji,斐济,,无对应项目标签,TID_REGION_FIJI,regions.csv
+地区,Finland,芬兰,,无对应项目标签,TID_REGION_FINLAND,regions.csv
+地区,France,法国,,无对应项目标签,TID_REGION_FRANCE,regions.csv
+地区,French Guiana,法属圭亚那,,无对应项目标签,TID_REGION_FRENCH_GUIANA,regions.csv
+地区,French Polynesia,法属玻里尼西亚,,无对应项目标签,TID_REGION_FRENCH_POLYNESIA,regions.csv
+地区,French Southern Territories,法属南半球领地,,无对应项目标签,TID_REGION_FRENCH_SOUTHERN_TERRITORIES,regions.csv
+地区,Gabon,加蓬,,无对应项目标签,TID_REGION_GABON,regions.csv
+地区,Gambia,冈比亚,,无对应项目标签,TID_REGION_GAMBIA,regions.csv
+地区,Georgia,格鲁吉亚,,无对应项目标签,TID_REGION_GEORGIA,regions.csv
+地区,Germany,德国,,无对应项目标签,TID_REGION_GERMANY,regions.csv
+地区,Ghana,加纳,,无对应项目标签,TID_REGION_GHANA,regions.csv
+地区,Gibraltar,直布罗陀,,无对应项目标签,TID_REGION_GIBRALTAR,regions.csv
+地区,Greece,希腊,,无对应项目标签,TID_REGION_GREECE,regions.csv
+地区,Greenland,格陵兰,,无对应项目标签,TID_REGION_GREENLAND,regions.csv
+地区,Grenada,格林纳达,,无对应项目标签,TID_REGION_GRENADA,regions.csv
+地区,Guadeloupe,瓜德罗普岛,,无对应项目标签,TID_REGION_GUADELOUPE,regions.csv
+地区,Guam,关岛,,无对应项目标签,TID_REGION_GUAM,regions.csv
+地区,Guatemala,危地马拉,,无对应项目标签,TID_REGION_GUATEMALA,regions.csv
+地区,Guernsey,根西岛,,无对应项目标签,TID_REGION_GUERNSEY,regions.csv
+地区,Guinea,几内亚,,无对应项目标签,TID_REGION_GUINEA,regions.csv
+地区,Guinea-Bissau,几内亚比绍,,无对应项目标签,TID_REGION_GUINEA_BISSAU,regions.csv
+地区,Guyana,圭亚那,,无对应项目标签,TID_REGION_GUYANA,regions.csv
+地区,Haiti,海地,,无对应项目标签,TID_REGION_HAITI,regions.csv
+地区,Heard & McDonald Islands,赫德和麦克唐纳群岛,,无对应项目标签,TID_REGION_HEARD_MCDONALD_ISLANDS,regions.csv
+地区,Honduras,洪都拉斯,,无对应项目标签,TID_REGION_HONDURAS,regions.csv
+地区,Hong Kong,中国香港,,无对应项目标签,TID_REGION_HONG_KONG,regions.csv
+地区,Hungary,匈牙利,,无对应项目标签,TID_REGION_HUNGARY,regions.csv
+地区,Iceland,冰岛,,无对应项目标签,TID_REGION_ICELAND,regions.csv
+地区,India,印度,,无对应项目标签,TID_REGION_INDIA,regions.csv
+地区,Indonesia,印度尼西亚,,无对应项目标签,TID_REGION_INDONESIA,regions.csv
+地区,Iran,伊朗,,无对应项目标签,TID_REGION_IRAN,regions.csv
+地区,Iraq,伊拉克,,无对应项目标签,TID_REGION_IRAQ,regions.csv
+地区,Ireland,爱尔兰,,无对应项目标签,TID_REGION_IRELAND,regions.csv
+地区,Isle of Man,马恩岛,,无对应项目标签,TID_REGION_ISLE_OF_MAN,regions.csv
+地区,Israel,以色列,,无对应项目标签,TID_REGION_ISRAEL,regions.csv
+地区,Italy,意大利,,无对应项目标签,TID_REGION_ITALY,regions.csv
+地区,Jamaica,牙买加,,无对应项目标签,TID_REGION_JAMAICA,regions.csv
+地区,Japan,日本,,无对应项目标签,TID_REGION_JAPAN,regions.csv
+地区,Jersey,泽西岛,,无对应项目标签,TID_REGION_JERSEY,regions.csv
+地区,Jordan,约旦,,无对应项目标签,TID_REGION_JORDAN,regions.csv
+地区,Kazakhstan,哈萨克斯坦,,无对应项目标签,TID_REGION_KAZAKHSTAN,regions.csv
+地区,Kenya,肯尼亚,,无对应项目标签,TID_REGION_KENYA,regions.csv
+地区,Kiribati,基里巴斯,,无对应项目标签,TID_REGION_KIRIBATI,regions.csv
+地区,Kosovo,科索沃,,无对应项目标签,TID_REGION_KOSOVO,regions.csv
+地区,Kuwait,科威特,,无对应项目标签,TID_REGION_KUWAIT,regions.csv
+地区,Kyrgyzstan,吉尔吉斯斯坦,,无对应项目标签,TID_REGION_KYRGYZSTAN,regions.csv
+地区,Laos,老挝,,无对应项目标签,TID_REGION_LAOS,regions.csv
+地区,Latvia,拉脱维亚,,无对应项目标签,TID_REGION_LATVIA,regions.csv
+地区,Lebanon,黎巴嫩,,无对应项目标签,TID_REGION_LEBANON,regions.csv
+地区,Lesotho,莱索托,,无对应项目标签,TID_REGION_LESOTHO,regions.csv
+地区,Liberia,利比里亚,,无对应项目标签,TID_REGION_LIBERIA,regions.csv
+地区,Libya,利比亚,,无对应项目标签,TID_REGION_LIBYA,regions.csv
+地区,Liechtenstein,列支敦斯登,,无对应项目标签,TID_REGION_LIECHTENSTEIN,regions.csv
+地区,Lithuania,立陶宛,,无对应项目标签,TID_REGION_LITHUANIA,regions.csv
+地区,Luxembourg,卢森堡,,无对应项目标签,TID_REGION_LUXEMBOURG,regions.csv
+地区,Macau,中国澳门,,无对应项目标签,TID_REGION_MACAU,regions.csv
+地区,North Macedonia,北马其顿,,无对应项目标签,TID_REGION_NORTH_MACEDONIA,regions.csv
+地区,Madagascar,马达加斯加,,无对应项目标签,TID_REGION_MADAGASCAR,regions.csv
+地区,Malawi,马拉维,,无对应项目标签,TID_REGION_MALAWI,regions.csv
+地区,Malaysia,马来西亚,,无对应项目标签,TID_REGION_MALAYSIA,regions.csv
+地区,Maldives,马尔代夫,,无对应项目标签,TID_REGION_MALDIVES,regions.csv
+地区,Mali,马里,,无对应项目标签,TID_REGION_MALI,regions.csv
+地区,Malta,马耳他,,无对应项目标签,TID_REGION_MALTA,regions.csv
+地区,Marshall Islands,马绍尔群岛,,无对应项目标签,TID_REGION_MARSHALL_ISLANDS,regions.csv
+地区,Martinique,马提尼克,,无对应项目标签,TID_REGION_MARTINIQUE,regions.csv
+地区,Mauritania,毛里塔尼亚,,无对应项目标签,TID_REGION_MAURITANIA,regions.csv
+地区,Mauritius,毛里求斯,,无对应项目标签,TID_REGION_MAURITIUS,regions.csv
+地区,Mayotte,马约特岛,,无对应项目标签,TID_REGION_MAYOTTE,regions.csv
+地区,Mexico,墨西哥,,无对应项目标签,TID_REGION_MEXICO,regions.csv
+地区,Micronesia,密克罗尼西亚,,无对应项目标签,TID_REGION_MICRONESIA,regions.csv
+地区,Moldova,摩尔多瓦,,无对应项目标签,TID_REGION_MOLDOVA,regions.csv
+地区,Monaco,摩纳哥,,无对应项目标签,TID_REGION_MONACO,regions.csv
+地区,Mongolia,蒙古,,无对应项目标签,TID_REGION_MONGOLIA,regions.csv
+地区,Montenegro,黑山,,无对应项目标签,TID_REGION_MONTENEGRO,regions.csv
+地区,Montserrat,蒙特色拉特岛,,无对应项目标签,TID_REGION_MONTSERRAT,regions.csv
+地区,Morocco,摩洛哥,,无对应项目标签,TID_REGION_MOROCCO,regions.csv
+地区,Mozambique,莫桑比克,,无对应项目标签,TID_REGION_MOZAMBIQUE,regions.csv
+地区,Myanmar (Burma),缅甸,,无对应项目标签,TID_REGION_MYANMAR_BURMA,regions.csv
+地区,Namibia,纳米比亚,,无对应项目标签,TID_REGION_NAMIBIA,regions.csv
+地区,Nauru,瑙鲁,,无对应项目标签,TID_REGION_NAURU,regions.csv
+地区,Nepal,尼泊尔,,无对应项目标签,TID_REGION_NEPAL,regions.csv
+地区,Netherlands,荷兰,,无对应项目标签,TID_REGION_NETHERLANDS,regions.csv
+地区,New Caledonia,新喀里多尼亚,,无对应项目标签,TID_REGION_NEW_CALEDONIA,regions.csv
+地区,New Zealand,新西兰,,无对应项目标签,TID_REGION_NEW_ZEALAND,regions.csv
+地区,Nicaragua,尼加拉瓜,,无对应项目标签,TID_REGION_NICARAGUA,regions.csv
+地区,Niger,尼日尔,,无对应项目标签,TID_REGION_NIGER,regions.csv
+地区,Nigeria,尼日利亚,,无对应项目标签,TID_REGION_NIGERIA,regions.csv
+地区,Niue,纽埃,,无对应项目标签,TID_REGION_NIUE,regions.csv
+地区,Norfolk Island,诺福克岛,,无对应项目标签,TID_REGION_NORFOLK_ISLAND,regions.csv
+地区,North Korea,朝鲜,,无对应项目标签,TID_REGION_NORTH_KOREA,regions.csv
+地区,Northern Mariana Islands,北马里亚纳群岛,,无对应项目标签,TID_REGION_NORTHERN_MARIANA_ISLANDS,regions.csv
+地区,Norway,挪威,,无对应项目标签,TID_REGION_NORWAY,regions.csv
+地区,Oman,阿曼,,无对应项目标签,TID_REGION_OMAN,regions.csv
+地区,Pakistan,巴基斯坦,,无对应项目标签,TID_REGION_PAKISTAN,regions.csv
+地区,Palau,帕劳群岛,,无对应项目标签,TID_REGION_PALAU,regions.csv
+地区,Palestine,巴勒斯坦,,无对应项目标签,TID_REGION_PALESTINE,regions.csv
+地区,Panama,巴拿马,,无对应项目标签,TID_REGION_PANAMA,regions.csv
+地区,Papua New Guinea,巴布新几内亚,,无对应项目标签,TID_REGION_PAPUA_NEW_GUINEA,regions.csv
+地区,Paraguay,巴拉圭,,无对应项目标签,TID_REGION_PARAGUAY,regions.csv
+地区,Peru,秘鲁,,无对应项目标签,TID_REGION_PERU,regions.csv
+地区,Philippines,菲律宾,,无对应项目标签,TID_REGION_PHILIPPINES,regions.csv
+地区,Pitcairn Islands,皮特凯恩群岛,,无对应项目标签,TID_REGION_PITCAIRN_ISLANDS,regions.csv
+地区,Poland,波兰,,无对应项目标签,TID_REGION_POLAND,regions.csv
+地区,Portugal,葡萄牙,,无对应项目标签,TID_REGION_PORTUGAL,regions.csv
+地区,Puerto Rico,波多黎各,,无对应项目标签,TID_REGION_PUERTO_RICO,regions.csv
+地区,Qatar,卡塔尔,,无对应项目标签,TID_REGION_QATAR,regions.csv
+地区,Réunion,留尼旺,,无对应项目标签,TID_REGION_R_UNION,regions.csv
+地区,Romania,罗马尼亚,,无对应项目标签,TID_REGION_ROMANIA,regions.csv
+地区,Russia,俄罗斯,,无对应项目标签,TID_REGION_RUSSIA,regions.csv
+地区,Rwanda,卢旺达,,无对应项目标签,TID_REGION_RWANDA,regions.csv
+地区,Saint Barthélemy,圣巴托洛缪岛,,无对应项目标签,TID_REGION_SAINT_BARTH_LEMY,regions.csv
+地区,Saint Helena,圣赫勒拿,,无对应项目标签,TID_REGION_SAINT_HELENA,regions.csv
+地区,Saint Kitts and Nevis,圣基茨和尼维斯,,无对应项目标签,TID_REGION_SAINT_KITTS_AND_NEVIS,regions.csv
+地区,Saint Lucia,圣露西亚岛,,无对应项目标签,TID_REGION_SAINT_LUCIA,regions.csv
+地区,Saint Martin,圣马丁岛,,无对应项目标签,TID_REGION_SAINT_MARTIN,regions.csv
+地区,Saint Pierre and Miquelon,圣皮埃尔和密克隆群岛,,无对应项目标签,TID_REGION_SAINT_PIERRE_AND_MIQUELON,regions.csv
+地区,Samoa,萨摩亚,,无对应项目标签,TID_REGION_SAMOA,regions.csv
+地区,San Marino,圣马力诺,,无对应项目标签,TID_REGION_SAN_MARINO,regions.csv
+地区,São Tomé and Príncipe,圣多美和普林西比,,无对应项目标签,TID_REGION_S_O_TOM_AND_PR_NCIPE,regions.csv
+地区,Saudi Arabia,沙特阿拉伯,,无对应项目标签,TID_REGION_SAUDI_ARABIA,regions.csv
+地区,Senegal,塞内加尔,,无对应项目标签,TID_REGION_SENEGAL,regions.csv
+地区,Serbia,塞尔维亚,,无对应项目标签,TID_REGION_SERBIA,regions.csv
+地区,Seychelles,塞舌尔,,无对应项目标签,TID_REGION_SEYCHELLES,regions.csv
+地区,Sierra Leone,塞拉利昂,,无对应项目标签,TID_REGION_SIERRA_LEONE,regions.csv
+地区,Singapore,新加坡,,无对应项目标签,TID_REGION_SINGAPORE,regions.csv
+地区,Sint Maarten,荷属圣马丁,,无对应项目标签,TID_REGION_SINT_MAARTEN,regions.csv
+地区,Slovakia,斯洛伐克,,无对应项目标签,TID_REGION_SLOVAKIA,regions.csv
+地区,Slovenia,斯洛文尼亚,,无对应项目标签,TID_REGION_SLOVENIA,regions.csv
+地区,Solomon Islands,所罗门群岛,,无对应项目标签,TID_REGION_SOLOMON_ISLANDS,regions.csv
+地区,Somalia,索马里,,无对应项目标签,TID_REGION_SOMALIA,regions.csv
+地区,South Africa,南非,,无对应项目标签,TID_REGION_SOUTH_AFRICA,regions.csv
+地区,South Korea,韩国,,无对应项目标签,TID_REGION_SOUTH_KOREA,regions.csv
+地区,South Sudan,南苏丹,,无对应项目标签,TID_REGION_SOUTH_SUDAN,regions.csv
+地区,Spain,西班牙,,无对应项目标签,TID_REGION_SPAIN,regions.csv
+地区,Sri Lanka,斯里兰卡,,无对应项目标签,TID_REGION_SRI_LANKA,regions.csv
+地区,St. Vincent & Grenadines,圣文森特和格林纳丁斯,,无对应项目标签,TID_REGION_ST_VINCENT_GRENADINES,regions.csv
+地区,Sudan,苏丹,,无对应项目标签,TID_REGION_SUDAN,regions.csv
+地区,Suriname,苏里南,,无对应项目标签,TID_REGION_SURINAME,regions.csv
+地区,Svalbard and Jan Mayen,斯瓦尔巴和扬马延,,无对应项目标签,TID_REGION_SVALBARD_AND_JAN_MAYEN,regions.csv
+地区,Eswatini,斯威士兰,,无对应项目标签,TID_REGION_SWAZILAND,regions.csv
+地区,Sweden,瑞典,,无对应项目标签,TID_REGION_SWEDEN,regions.csv
+地区,Switzerland,瑞士,,无对应项目标签,TID_REGION_SWITZERLAND,regions.csv
+地区,Syria,叙利亚,,无对应项目标签,TID_REGION_SYRIA,regions.csv
+地区,Taiwan,中国台湾,,无对应项目标签,TID_REGION_TAIWAN,regions.csv
+地区,Tajikistan,塔吉克斯坦,,无对应项目标签,TID_REGION_TAJIKISTAN,regions.csv
+地区,Tanzania,坦桑尼亚,,无对应项目标签,TID_REGION_TANZANIA,regions.csv
+地区,Thailand,泰国,,无对应项目标签,TID_REGION_THAILAND,regions.csv
+地区,Timor-Leste,东帝汶,,无对应项目标签,TID_REGION_TIMOR_LESTE,regions.csv
+地区,Togo,多哥,,无对应项目标签,TID_REGION_TOGO,regions.csv
+地区,Tokelau,托克劳群岛,,无对应项目标签,TID_REGION_TOKELAU,regions.csv
+地区,Tonga,汤加,,无对应项目标签,TID_REGION_TONGA,regions.csv
+地区,Trinidad and Tobago,特立黎达和多巴哥,,无对应项目标签,TID_REGION_TRINIDAD_AND_TOBAGO,regions.csv
+地区,Tristan da Cunha,特里斯坦-达库尼亚群岛,,无对应项目标签,TID_REGION_TRISTAN_DA_CUNHA,regions.csv
+地区,Tunisia,突尼斯,,无对应项目标签,TID_REGION_TUNISIA,regions.csv
+地区,Türkiye,土耳其,,无对应项目标签,TID_REGION_T_RKIYE,regions.csv
+地区,Turkmenistan,土库曼斯坦,,无对应项目标签,TID_REGION_TURKMENISTAN,regions.csv
+地区,Turks and Caicos Islands,特克斯和凯科斯群岛,,无对应项目标签,TID_REGION_TURKS_AND_CAICOS_ISLANDS,regions.csv
+地区,Tuvalu,图瓦卢,,无对应项目标签,TID_REGION_TUVALU,regions.csv
+地区,U.S. Outlying Islands,美国本土外岛屿,,无对应项目标签,TID_REGION_U_S_OUTLYING_ISLANDS,regions.csv
+地区,U.S. Virgin Islands,美属维尔京群岛,,无对应项目标签,TID_REGION_U_S_VIRGIN_ISLANDS,regions.csv
+地区,Uganda,乌干达,,无对应项目标签,TID_REGION_UGANDA,regions.csv
+地区,Ukraine,乌克兰,,无对应项目标签,TID_REGION_UKRAINE,regions.csv
+地区,United Arab Emirates,阿联酋,,无对应项目标签,TID_REGION_UNITED_ARAB_EMIRATES,regions.csv
+地区,United Kingdom,英国,,无对应项目标签,TID_REGION_UNITED_KINGDOM,regions.csv
+地区,United States,美国,,无对应项目标签,TID_REGION_UNITED_STATES,regions.csv
+地区,Uruguay,乌拉圭,,无对应项目标签,TID_REGION_URUGUAY,regions.csv
+地区,Uzbekistan,乌兹别克斯坦,,无对应项目标签,TID_REGION_UZBEKISTAN,regions.csv
+地区,Vanuatu,瓦努阿图,,无对应项目标签,TID_REGION_VANUATU,regions.csv
+地区,Vatican City,梵蒂冈城,,无对应项目标签,TID_REGION_VATICAN_CITY,regions.csv
+地区,Venezuela,委内瑞拉,,无对应项目标签,TID_REGION_VENEZUELA,regions.csv
+地区,Vietnam,越南,,无对应项目标签,TID_REGION_VIETNAM,regions.csv
+地区,Wallis and Futuna,瓦利斯群岛和富图纳群岛,,无对应项目标签,TID_REGION_WALLIS_AND_FUTUNA,regions.csv
+地区,Western Sahara,西撒哈拉,,无对应项目标签,TID_REGION_WESTERN_SAHARA,regions.csv
+地区,Yemen,也门,,无对应项目标签,TID_REGION_YEMEN,regions.csv
+地区,Zambia,赞比亚,,无对应项目标签,TID_REGION_ZAMBIA,regions.csv
+地区,Zimbabwe,津巴布韦,,无对应项目标签,TID_REGION_ZIMBABWE,regions.csv

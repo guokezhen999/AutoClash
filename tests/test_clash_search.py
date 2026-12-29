@@ -1,12 +1,16 @@
 import asyncio
+import json
 import os
 import stat
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from autoclash.search.catalog import (
+    APK_ICON_FOLDERS,
+    APK_ICONS_DIR,
     catalog_payload,
     extract_metric_value,
     normalize_clan_payload,
@@ -187,6 +191,107 @@ class CatalogAndClientTest(unittest.TestCase):
         self.assertTrue(any(h['key'] == 'Dragon Duke' for h in cat['heroes']))
         self.assertTrue(any(p_item['key'] == 'Sneezy' for p_item in cat['pets']))
 
+    def test_apk_catalog_covers_all_exported_icons_and_equipment_owners(self):
+        cat = catalog_payload()
+        icons = cat['icons']
+        manifest = json.loads((APK_ICONS_DIR / 'manifest.json').read_text(encoding='utf-8'))
+        urls = {url for group in icons.values() for url in group.values() if url.startswith('/search_icons/apk/')}
+        self.assertEqual(urls, {f"/search_icons/apk/{item['file']}" for item in manifest['items']})
+        owners = {
+            item['key']: group['hero']
+            for group in cat['equipment_by_hero'] for item in group['items']
+        }
+        for item in manifest['items']:
+            self.assertIn(item['file'].split('/')[0], APK_ICON_FOLDERS)
+            if 'allowed_heroes' in item:
+                self.assertIn(owners[item['name']], item['allowed_heroes'])
+        for category in ('heroes', 'troops', 'pets', 'spells', 'equipments', 'builder_heroes',
+                         'builder_troops', 'super_troops'):
+            self.assertEqual(set(icons[category]), {entry['key'] for entry in cat[category]})
+            for entry in cat[category]:
+                self.assertRegex(entry['label'], r'[一-鿿]')
+        self.assertNotEqual(icons['troops']['Baby Dragon'], icons['builder_troops']['Baby Dragon'])
+        self.assertIn('19', icons['town_hall'])
+        self.assertIn('1', icons['builder_hall'])
+
+    def test_localized_display_keeps_api_keys_and_league_categories_separate(self):
+        cat = catalog_payload()
+        translations = cat['translations']
+        self.assertEqual(translations['league_tier']['Unranked'], '未进入联赛')
+        self.assertEqual(translations['war_league']['Unranked'], '未排名')
+        self.assertEqual(translations['locations']['International'], '全球')
+        self.assertEqual(translations['clan_labels']['International'], '国际化')
+        self.assertEqual(translations['districts']['Capital Peak'], '都城之巅')
+        achievements = {entry['key']: entry['label'] for entry in cat['achievements']}
+        self.assertEqual(achievements['Gold Grab'], '抓金手')
+        self.assertEqual(achievements['Spoils of War'], '部落战奖励')
+        player = normalize_player_payload({
+            **SAMPLE_PLAYER_RAW, 'builderBaseLeague': {'name': 'Wood League V'},
+            'troops': [{'name': 'P.E.K.K.A', 'level': 7}, {'name': 'L.A.S.S.I', 'level': 3}],
+        })
+        self.assertEqual(translations['league_tier'][player['league_name']], '飞龙联赛28')
+        self.assertEqual(translations['builder_league'][player['payload']['builder_league']], '木头联赛5')
+        self.assertEqual(extract_metric_value(player, 'troops.P.E.K.K.A'), 7)
+        self.assertEqual(extract_metric_value(player, 'pets.L.A.S.S.I'), 3)
+
+    def test_normalize_legend_statistics_and_ranked_league(self):
+        raw = {
+            **SAMPLE_PLAYER_RAW,
+            'leagueTier': {
+                'id': 105000036,
+                'name': 'Legend League I',
+                'iconUrls': {'small': 'https://api-assets.clashofclans.com/leaguetiers/125/legend1.png'},
+            },
+            'currentLeagueGroupTag': '#0',
+            'currentLeagueSeasonId': 1798434000,
+            'previousLeagueGroupTag': '#99P8RLY',
+            'previousLeagueSeasonId': 1797829200,
+            'legendStatistics': {
+                'legendTrophies': 7237,
+                'currentSeason': {'rank': 1, 'trophies': 5435},
+                'previousSeason': {'id': '2026-11-30', 'rank': 12, 'trophies': 5901},
+                'bestSeason': {'id': '2026-02-23', 'rank': 93, 'trophies': 5832},
+                'previousBuilderBaseSeason': {'id': '2026-11', 'rank': 420, 'trophies': 5600},
+                'bestBuilderBaseSeason': {'id': '2024-11', 'rank': 15809, 'trophies': 5212},
+            },
+        }
+        p = normalize_player_payload(raw)
+        self.assertEqual(p['legend_trophies'], 7237)
+        self.assertEqual(p['league_name'], 'Legend League I')
+        self.assertEqual(p['payload']['legend_statistics'], {
+            'legend_trophies': 7237,
+            'current_season': {'rank': 1, 'trophies': 5435},
+            'previous_season': {'id': '2026-11-30', 'rank': 12, 'trophies': 5901},
+            'best_season': {'id': '2026-02-23', 'rank': 93, 'trophies': 5832},
+            'previous_builder_base_season': {'id': '2026-11', 'rank': 420, 'trophies': 5600},
+            'best_builder_base_season': {'id': '2024-11', 'rank': 15809, 'trophies': 5212},
+        })
+        self.assertEqual(p['payload']['ranked_league'], {
+            'tier_id': 105000036,
+            'tier_name': 'Legend League I',
+            'current_season_id': 1798434000,
+            'previous_group_tag': '#99P8RLY',
+            'previous_season_id': 1797829200,
+        })
+        self.assertEqual(extract_metric_value(p, 'legend_statistics.legend_trophies'), 7237)
+        self.assertEqual(extract_metric_value(p, 'legend_statistics.current_season.rank'), 1)
+        self.assertEqual(extract_metric_value(p, 'legend_statistics.current_season.trophies'), 5435)
+        self.assertEqual(extract_metric_value(p, 'legend_statistics.best_season.rank'), 93)
+        self.assertEqual(extract_metric_value(p, 'legend_statistics.best_builder_base_season.trophies'), 5212)
+        self.assertIsNone(extract_metric_value(p, 'legend_statistics.best_season.id'))
+
+        # Non-legend player returns None cleanly without polluting trend values with 0.
+        plain = normalize_player_payload(SAMPLE_PLAYER_RAW)
+        self.assertIsNone(plain['payload']['legend_statistics'])
+        self.assertIsNone(extract_metric_value(plain, 'legend_statistics.current_season.rank'))
+        self.assertIsNone(extract_metric_value(plain, 'legend_statistics.current_season.trophies'))
+        self.assertEqual(plain['payload']['ranked_league'], {'tier_id': 105000028, 'tier_name': 'Dragon League 28'})
+
+        cat = catalog_payload()
+        legend_keys = [f['key'] for f in cat['legend_statistics_fields']]
+        self.assertIn('current_season.rank', legend_keys)
+        self.assertIn('best_season.trophies', legend_keys)
+
     def test_credentials_persistence_and_permissions(self):
         with tempfile.TemporaryDirectory() as tmp:
             cred_path = Path(tmp) / 'creds.json'
@@ -256,6 +361,25 @@ class StoreAndServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(trends['charts'][1]['series'][0]['values'], [1800, 1810])
         self.assertEqual(trends['charts'][2]['series'][0]['values'], [23, 23])
 
+        # Legend season nested metrics work across daily snapshots (None when not in Legend).
+        p3 = normalize_player_payload({
+            **SAMPLE_PLAYER_RAW,
+            'legendStatistics': {
+                'legendTrophies': 7237,
+                'currentSeason': {'rank': 42, 'trophies': 5510},
+                'bestSeason': {'id': '2026-02-23', 'rank': 12, 'trophies': 5900},
+            },
+        })
+        self.store.upsert_player_data('my_player', p3, record_snapshot=True, snapshot_date='2026-12-27')
+        legend_trends = self.store.player_trends(
+            'my_player',
+            ['#QRYU2892P'],
+            ['legend_statistics.current_season.trophies', 'legend_statistics.current_season.rank'],
+        )
+        self.assertEqual(legend_trends['dates'], ['2026-12-25', '2026-12-26', '2026-12-27'])
+        self.assertEqual(legend_trends['charts'][0]['series'][0]['values'], [None, None, 5510])
+        self.assertEqual(legend_trends['charts'][1]['series'][0]['values'], [None, None, 42])
+
         # Edit player & verify private fields updated
         edited = self.service.edit_player('my_player', '#QRYU2892P', email='new@example.com', note='改备注')
         self.assertEqual(edited['email'], 'new@example.com')
@@ -295,6 +419,84 @@ class StoreAndServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.store.get_group(custom_key))
         with self.assertRaises(KeyError):
             self.store.list_players(custom_key)
+
+    async def test_timed_sync_is_persistent_and_independent_of_opening_page(self):
+        self.store.add_player('my_player', '#QRYU2892P')
+        now = datetime(2026, 12, 29, 8, 59)
+        with (
+            patch('autoclash.search.service._local_minute', return_value=now) as clock,
+            patch.object(self.client, 'get_player', AsyncMock(return_value=SAMPLE_PLAYER_RAW)) as fetch,
+        ):
+            state = self.service.set_auto_daily_sync(True, '09:00')
+            self.assertEqual(state['next_sync_at'], '2026-12-29 09:00')
+            self.assertFalse(self.service.maybe_auto_daily_sync())
+            self.assertFalse(self.service.maybe_auto_daily_sync(scheduled=True))
+
+            # Manual snapshots before the scheduled time do not cancel the scheduled run.
+            self.service.start_sync('all')
+            clock.return_value = now + timedelta(minutes=1)
+            self.assertFalse(self.service.maybe_auto_daily_sync(scheduled=True))
+            await self.service.task
+            self.assertTrue(self.service.maybe_auto_daily_sync(scheduled=True))
+            await self.service.task
+            self.assertEqual(fetch.await_count, 2)
+            self.assertFalse(self.service.maybe_auto_daily_sync(scheduled=True))
+
+            await self.service.close()
+            reopened = SearchService(SearchStore(self.store.path), self.client)
+            self.addAsyncCleanup(reopened.close)
+            self.assertEqual(reopened.state()['next_sync_at'], '2026-12-30 09:00')
+            self.assertFalse(reopened.maybe_auto_daily_sync(scheduled=True))
+            clock.return_value = datetime(2027, 1, 1, 10, 30)
+            reopened.start_scheduler()
+            await asyncio.sleep(0)
+            await reopened.task
+            self.assertEqual(fetch.await_count, 3)
+            self.assertEqual(reopened.state()['next_sync_at'], '2027-01-02 09:00')
+            await reopened.close()
+            self.assertTrue(reopened.scheduler.cancelled())
+
+    async def test_schedule_changes_take_effect_without_restart(self):
+        self.store.add_player('my_player', '#QRYU2892P')
+        with (
+            patch('autoclash.search.service._local_minute', return_value=datetime(2026, 12, 29, 12)) as clock,
+            patch.object(self.client, 'get_player', AsyncMock(return_value=SAMPLE_PLAYER_RAW)) as fetch,
+        ):
+            self.service.set_auto_daily_sync(True, '12:30')
+            self.service.set_auto_daily_sync(True, '13:00')
+            clock.return_value = datetime(2026, 12, 29, 12, 30)
+            self.assertFalse(self.service.maybe_auto_daily_sync(scheduled=True))
+            self.service.set_auto_daily_sync(True, '12:30')
+            await self.service.task
+            self.service.set_auto_daily_sync(False)
+            state = self.service.set_auto_daily_sync(True, '12:30')
+            self.assertEqual(state['next_sync_at'], '2026-12-30 12:30')
+            self.assertFalse(self.service.busy)
+            fetch.assert_awaited_once()
+
+    async def test_auto_sync_modes_and_time_validation(self):
+        self.assertEqual(self.service.state()['daily_sync_time'], '')
+        self.assertFalse(self.service.maybe_auto_daily_sync(scheduled=True))
+        for invalid in ('9:00', '24:00', '12:60', '01:02:03', 'abc'):
+            with self.assertRaises(ValueError):
+                self.service.set_auto_daily_sync(True, invalid)
+        with patch('autoclash.search.service._local_minute', return_value=datetime(2026, 12, 29, 12)) as clock:
+            state = self.service.set_auto_daily_sync(True, '00:00')
+            self.assertEqual(state['next_sync_at'], '2026-12-30 00:00')
+            clock.return_value = datetime(2026, 12, 30)
+            self.assertFalse(self.service.maybe_auto_daily_sync(scheduled=True))  # empty
+            self.store.add_player('my_player', '#QRYU2892P')
+            with patch.object(self.client, 'auth_state', return_value={'configured': False}):
+                self.assertFalse(self.service.maybe_auto_daily_sync(scheduled=True))
+            state = self.service.set_auto_daily_sync(False)
+            self.assertIsNone(state['next_sync_at'])
+            self.assertFalse(self.service.maybe_auto_daily_sync(scheduled=True))
+            self.assertFalse(self.service.maybe_auto_daily_sync())
+            self.service.set_auto_daily_sync(True, '')
+            with patch.object(self.client, 'get_player', AsyncMock(return_value=SAMPLE_PLAYER_RAW)):
+                self.assertTrue(self.service.maybe_auto_daily_sync())
+                await self.service.task
+                self.assertFalse(self.service.maybe_auto_daily_sync())
 
     async def test_sync_all_and_war_tracking(self):
         self.store.add_player('my_player', '#QRYU2892P')

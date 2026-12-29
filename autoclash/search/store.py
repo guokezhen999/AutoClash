@@ -1,4 +1,4 @@
-"""Fresh SQLite storage for ClashSearch data, daily snapshots, clan members, and war logs."""
+"""SQLite storage for shared player profiles, group memberships, snapshots and clan history."""
 
 from __future__ import annotations
 
@@ -7,10 +7,51 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
 from uuid import uuid4
 
-from autoclash.search.catalog import DEFAULT_PLAYER_GROUPS, extract_metric_value, normalize_tag
+from autoclash.search.normalize import extract_metric_value, normalize_tag
+from autoclash.search.schema import PROFILE_FIELDS, SNAPSHOT_FIELDS, SNAPSHOT_METRICS, initialize, payload_id
+
+SYNC_LOG_LIMIT = 100
+
+_GROUP_PLAYERS = f"""
+    SELECT m.*, p.updated_at, d.payload_json, {', '.join('p.' + field for field in PROFILE_FIELDS)}
+    FROM player_group_members m JOIN players p ON p.tag=m.tag
+    LEFT JOIN player_payloads d ON d.id=p.payload_id
+"""
+_CLANS = 'SELECT c.*, f.id AS follow_id FROM clans c LEFT JOIN clan_follows f ON f.tag=c.tag'
+_CLAN_HISTORY = "c.updated_at IS NOT NULL OR c.name != ''"
+_CLAN_PLAYERS = f"""
+    SELECT m.clan_tag, m.tag, p.updated_at, d.payload_json,
+           {', '.join('p.' + field for field in PROFILE_FIELDS if field != 'clan_tag')}
+    FROM clan_members m JOIN players p ON p.tag=m.tag
+    LEFT JOIN player_payloads d ON d.id=p.payload_id
+"""
+
+
+def _upsert_sql(table: str, keys: tuple[str, ...], fields: tuple[str, ...]) -> str:
+    """Build write statements once from the schema's fixed column lists."""
+    columns = (*keys, *fields)
+    return (
+        f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join(':' + c for c in columns)}) "
+        f"ON CONFLICT ({', '.join(keys)}) DO UPDATE SET "
+        + ', '.join(f'{field}=excluded.{field}' for field in fields)
+    )
+
+
+_SAVE_PROFILE = _upsert_sql('players', ('tag',), (*PROFILE_FIELDS, 'payload_id', 'updated_at'))
+_HISTORY_FIELDS = ('name', 'clan_name', 'clan_tag', 'town_hall', 'trophies', 'updated_at')
+_SAVE_HISTORY = _upsert_sql('player_history', ('tag',), _HISTORY_FIELDS)
+_HISTORY_PLAYERS = f"""
+    SELECT h.*, d.payload_json, {', '.join('p.' + f for f in PROFILE_FIELDS if f not in _HISTORY_FIELDS)}
+    FROM player_history h
+    LEFT JOIN players p ON p.tag=h.tag AND p.updated_at IS NOT NULL
+    LEFT JOIN player_payloads d ON d.id=p.payload_id
+    ORDER BY h.updated_at DESC, h.tag
+"""
+_SAVE_SNAPSHOT = _upsert_sql(
+    'player_snapshots', ('group_type', 'tag', 'snapshot_date'), (*SNAPSHOT_FIELDS, 'payload_id', 'recorded_at'),
+)
 
 
 def _now_iso() -> str:
@@ -39,6 +80,10 @@ def _row_to_clan(row: sqlite3.Row) -> dict[str, Any]:
     except ValueError:
         data['payload'] = {}
     data['public_war_log'] = bool(data.get('public_war_log'))
+    follow_id = data.pop('follow_id')
+    data['followed'] = follow_id is not None
+    if follow_id is not None:
+        data['id'] = follow_id
     return data
 
 
@@ -51,202 +96,11 @@ class SearchStore:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.row_factory = sqlite3.Row
-        self.db.execute('PRAGMA foreign_keys = ON')
-        self.db.executescript('''
-            CREATE TABLE IF NOT EXISTS player_groups (
-                key TEXT PRIMARY KEY,
-                name TEXT NOT NULL UNIQUE,
-                is_system INTEGER NOT NULL DEFAULT 0,
-                position INTEGER NOT NULL DEFAULT 0,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS players (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                tag TEXT NOT NULL,
-                group_type TEXT NOT NULL,
-                name TEXT NOT NULL DEFAULT '',
-                exp_level INTEGER NOT NULL DEFAULT 0,
-                town_hall INTEGER NOT NULL DEFAULT 0,
-                town_hall_weapon INTEGER NOT NULL DEFAULT 0,
-                builder_hall INTEGER NOT NULL DEFAULT 0,
-                clan_name TEXT,
-                clan_tag TEXT,
-                clan_badge_url TEXT,
-                role TEXT,
-                war_stars INTEGER NOT NULL DEFAULT 0,
-                trophies INTEGER NOT NULL DEFAULT 0,
-                best_trophies INTEGER NOT NULL DEFAULT 0,
-                legend_trophies INTEGER NOT NULL DEFAULT 0,
-                league_name TEXT NOT NULL DEFAULT '',
-                league_icon_url TEXT,
-                builder_base_trophies INTEGER NOT NULL DEFAULT 0,
-                best_builder_base_trophies INTEGER NOT NULL DEFAULT 0,
-                donations INTEGER NOT NULL DEFAULT 0,
-                received INTEGER NOT NULL DEFAULT 0,
-                attack_wins INTEGER NOT NULL DEFAULT 0,
-                defense_wins INTEGER NOT NULL DEFAULT 0,
-                capital_gold INTEGER NOT NULL DEFAULT 0,
-                home_heroes_sum INTEGER NOT NULL DEFAULT 0,
-                builder_heroes_sum INTEGER NOT NULL DEFAULT 0,
-                email TEXT,
-                bind_date TEXT,
-                note TEXT,
-                payload_json TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL,
-                updated_at TEXT,
-                UNIQUE(tag, group_type)
-            );
-            CREATE INDEX IF NOT EXISTS idx_players_group ON players(group_type, id);
-
-            CREATE TABLE IF NOT EXISTS clans (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                tag TEXT NOT NULL UNIQUE,
-                name TEXT NOT NULL DEFAULT '',
-                level INTEGER NOT NULL DEFAULT 0,
-                member_count INTEGER NOT NULL DEFAULT 0,
-                war_league TEXT NOT NULL DEFAULT '',
-                points INTEGER NOT NULL DEFAULT 0,
-                builder_base_points INTEGER NOT NULL DEFAULT 0,
-                capital_peak_level INTEGER NOT NULL DEFAULT 0,
-                capital_points INTEGER NOT NULL DEFAULT 0,
-                war_frequency TEXT NOT NULL DEFAULT '',
-                war_win_streak INTEGER NOT NULL DEFAULT 0,
-                war_wins INTEGER NOT NULL DEFAULT 0,
-                war_losses INTEGER NOT NULL DEFAULT 0,
-                war_ties INTEGER NOT NULL DEFAULT 0,
-                location TEXT NOT NULL DEFAULT '',
-                clan_type TEXT NOT NULL DEFAULT '',
-                required_trophies INTEGER NOT NULL DEFAULT 0,
-                required_builder_base_trophies INTEGER NOT NULL DEFAULT 0,
-                required_townhall INTEGER NOT NULL DEFAULT 0,
-                public_war_log INTEGER NOT NULL DEFAULT 0,
-                description TEXT NOT NULL DEFAULT '',
-                badge_url TEXT,
-                payload_json TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL,
-                updated_at TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS clan_members (
-                clan_tag TEXT NOT NULL,
-                tag TEXT NOT NULL,
-                name TEXT NOT NULL DEFAULT '',
-                exp_level INTEGER NOT NULL DEFAULT 0,
-                town_hall INTEGER NOT NULL DEFAULT 0,
-                town_hall_weapon INTEGER NOT NULL DEFAULT 0,
-                builder_hall INTEGER NOT NULL DEFAULT 0,
-                clan_name TEXT,
-                clan_badge_url TEXT,
-                role TEXT,
-                war_stars INTEGER NOT NULL DEFAULT 0,
-                trophies INTEGER NOT NULL DEFAULT 0,
-                best_trophies INTEGER NOT NULL DEFAULT 0,
-                legend_trophies INTEGER NOT NULL DEFAULT 0,
-                league_name TEXT NOT NULL DEFAULT '',
-                league_icon_url TEXT,
-                builder_base_trophies INTEGER NOT NULL DEFAULT 0,
-                best_builder_base_trophies INTEGER NOT NULL DEFAULT 0,
-                donations INTEGER NOT NULL DEFAULT 0,
-                received INTEGER NOT NULL DEFAULT 0,
-                attack_wins INTEGER NOT NULL DEFAULT 0,
-                defense_wins INTEGER NOT NULL DEFAULT 0,
-                capital_gold INTEGER NOT NULL DEFAULT 0,
-                home_heroes_sum INTEGER NOT NULL DEFAULT 0,
-                builder_heroes_sum INTEGER NOT NULL DEFAULT 0,
-                payload_json TEXT NOT NULL DEFAULT '{}',
-                updated_at TEXT NOT NULL,
-                PRIMARY KEY(clan_tag, tag)
-            );
-            CREATE INDEX IF NOT EXISTS idx_clan_members_clan ON clan_members(clan_tag);
-
-            CREATE TABLE IF NOT EXISTS player_snapshots (
-                tag TEXT NOT NULL,
-                group_type TEXT NOT NULL,
-                snapshot_date TEXT NOT NULL,
-                name TEXT NOT NULL DEFAULT '',
-                exp_level INTEGER NOT NULL DEFAULT 0,
-                town_hall INTEGER NOT NULL DEFAULT 0,
-                town_hall_weapon INTEGER NOT NULL DEFAULT 0,
-                builder_hall INTEGER NOT NULL DEFAULT 0,
-                clan_name TEXT,
-                clan_tag TEXT,
-                war_stars INTEGER NOT NULL DEFAULT 0,
-                trophies INTEGER NOT NULL DEFAULT 0,
-                best_trophies INTEGER NOT NULL DEFAULT 0,
-                legend_trophies INTEGER NOT NULL DEFAULT 0,
-                builder_base_trophies INTEGER NOT NULL DEFAULT 0,
-                best_builder_base_trophies INTEGER NOT NULL DEFAULT 0,
-                donations INTEGER NOT NULL DEFAULT 0,
-                received INTEGER NOT NULL DEFAULT 0,
-                attack_wins INTEGER NOT NULL DEFAULT 0,
-                defense_wins INTEGER NOT NULL DEFAULT 0,
-                capital_gold INTEGER NOT NULL DEFAULT 0,
-                home_heroes_sum INTEGER NOT NULL DEFAULT 0,
-                builder_heroes_sum INTEGER NOT NULL DEFAULT 0,
-                payload_json TEXT NOT NULL DEFAULT '{}',
-                recorded_at TEXT NOT NULL,
-                PRIMARY KEY(tag, group_type, snapshot_date)
-            );
-            CREATE INDEX IF NOT EXISTS idx_player_snapshots_lookup
-                ON player_snapshots(group_type, tag, snapshot_date);
-
-            CREATE TABLE IF NOT EXISTS clan_snapshots (
-                tag TEXT NOT NULL,
-                snapshot_date TEXT NOT NULL,
-                name TEXT NOT NULL DEFAULT '',
-                level INTEGER NOT NULL DEFAULT 0,
-                member_count INTEGER NOT NULL DEFAULT 0,
-                points INTEGER NOT NULL DEFAULT 0,
-                builder_base_points INTEGER NOT NULL DEFAULT 0,
-                capital_peak_level INTEGER NOT NULL DEFAULT 0,
-                capital_points INTEGER NOT NULL DEFAULT 0,
-                war_win_streak INTEGER NOT NULL DEFAULT 0,
-                war_wins INTEGER NOT NULL DEFAULT 0,
-                war_losses INTEGER NOT NULL DEFAULT 0,
-                war_ties INTEGER NOT NULL DEFAULT 0,
-                payload_json TEXT NOT NULL DEFAULT '{}',
-                recorded_at TEXT NOT NULL,
-                PRIMARY KEY(tag, snapshot_date)
-            );
-
-            CREATE TABLE IF NOT EXISTS war_logs (
-                clan_tag TEXT NOT NULL,
-                end_time TEXT NOT NULL,
-                end_date TEXT NOT NULL DEFAULT '',
-                clan_name TEXT NOT NULL DEFAULT '',
-                clan_level INTEGER NOT NULL DEFAULT 0,
-                clan_badge_url TEXT,
-                opponent_name TEXT NOT NULL DEFAULT '',
-                opponent_tag TEXT NOT NULL DEFAULT '',
-                opponent_level INTEGER NOT NULL DEFAULT 0,
-                opponent_badge_url TEXT,
-                result TEXT NOT NULL DEFAULT '',
-                team_size INTEGER NOT NULL DEFAULT 0,
-                attacks_per_member INTEGER NOT NULL DEFAULT 2,
-                attacks INTEGER NOT NULL DEFAULT 0,
-                stars INTEGER NOT NULL DEFAULT 0,
-                destruction REAL NOT NULL DEFAULT 0,
-                opponent_stars INTEGER NOT NULL DEFAULT 0,
-                opponent_destruction REAL NOT NULL DEFAULT 0,
-                exp_earned INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY(clan_tag, end_time)
-            );
-            CREATE INDEX IF NOT EXISTS idx_war_logs_clan_end ON war_logs(clan_tag, end_time DESC);
-
-            CREATE TABLE IF NOT EXISTS meta (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            );
-        ''')
-        now = _now_iso()
-        with self.db:
-            for pos, (key, name) in enumerate(DEFAULT_PLAYER_GROUPS):
-                self.db.execute(
-                    '''INSERT OR IGNORE INTO player_groups(key, name, is_system, position, created_at)
-                       VALUES (?, ?, 1, ?, ?)''',
-                    (key, name, pos, now),
-                )
+        try:
+            initialize(self.db, self.path)
+        except BaseException:
+            self.db.close()
+            raise
 
     def close(self) -> None:
         self.db.close()
@@ -263,7 +117,7 @@ class SearchStore:
             '''SELECT g.key, g.name, g.is_system, g.position, g.created_at,
                       COUNT(p.id) AS player_count
                FROM player_groups g
-               LEFT JOIN players p ON p.group_type = g.key
+               LEFT JOIN player_group_members p ON p.group_type = g.key
                GROUP BY g.key
                ORDER BY g.position ASC, g.created_at ASC'''
         ).fetchall()
@@ -282,7 +136,7 @@ class SearchStore:
         row = self.db.execute(
             '''SELECT g.key, g.name, g.is_system, g.position, COUNT(p.id) AS player_count
                FROM player_groups g
-               LEFT JOIN players p ON p.group_type = g.key
+               LEFT JOIN player_group_members p ON p.group_type = g.key
                WHERE g.key=?
                GROUP BY g.key''',
             (key,),
@@ -344,8 +198,6 @@ class SearchStore:
         if group['is_system']:
             raise ValueError('系统内置分组不允许删除')
         with self.db:
-            self.db.execute('DELETE FROM players WHERE group_type=?', (key,))
-            self.db.execute('DELETE FROM player_snapshots WHERE group_type=?', (key,))
             self.db.execute('DELETE FROM player_groups WHERE key=?', (key,))
 
     # ---------- Meta ----------
@@ -354,27 +206,82 @@ class SearchStore:
         return row['value'] if row else default
 
     def set_meta(self, key: str, value: str) -> None:
+        self.set_meta_values({key: value})
+
+    def set_meta_values(self, values: dict[str, str]) -> None:
         with self.db:
-            self.db.execute(
+            self.db.executemany(
                 'INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                (key, value),
+                values.items(),
             )
+
+    # ---------- Completed refreshes ----------
+    def record_sync(self, job: dict[str, Any]) -> int:
+        # Keep large failed batches bounded without losing the total failure count.
+        record = {**job, 'error_count': len(job['errors']), 'errors': job['errors'][:50]}
+        with self.db:
+            row = self.db.execute(
+                'INSERT INTO sync_logs(result, details) VALUES (?, ?)',
+                (job['result'], json.dumps(record, ensure_ascii=False)),
+            )
+            self.db.execute('DELETE FROM sync_logs WHERE id <= ?', (row.lastrowid - SYNC_LOG_LIMIT,))
+        return row.lastrowid
+
+    def sync_logs(self, *, issues_only: bool = False, page: int = 1) -> dict[str, Any]:
+        where = "WHERE result != 'success'" if issues_only else ''
+        total = self.db.execute(f'SELECT COUNT(*) FROM sync_logs {where}').fetchone()[0]
+        size = 6
+        pages = max(1, (total + size - 1) // size)
+        page = min(page, pages)
+        rows = self.db.execute(
+            f'SELECT id, details FROM sync_logs {where} ORDER BY id DESC LIMIT ? OFFSET ?',
+            (size, (page - 1) * size),
+        )
+        return {'logs': [dict(json.loads(r['details']), id=r['id']) for r in rows],
+                'total': total, 'page': page, 'pages': pages}
 
     # ---------- Summary counts ----------
     def counts(self) -> dict[str, int]:
         counts: dict[str, int] = {}
         for g in self.list_groups():
             counts[g['key']] = g['count']
-        counts['clans'] = self.db.execute('SELECT COUNT(*) FROM clans').fetchone()[0]
+        counts['clans'] = self.db.execute('SELECT COUNT(*) FROM clan_follows').fetchone()[0]
+        counts['clan_history'] = self.db.execute(f'SELECT COUNT(*) FROM clans c WHERE {_CLAN_HISTORY}').fetchone()[0]
+        counts['history'] = self.db.execute('SELECT COUNT(*) FROM player_history').fetchone()[0]
         counts['snapshots'] = self.db.execute('SELECT COUNT(*) FROM player_snapshots').fetchone()[0]
         counts['war_logs'] = self.db.execute('SELECT COUNT(*) FROM war_logs').fetchone()[0]
         return counts
+
+    # ---------- Player history ----------
+    def record_player_lookup(self, player: dict[str, Any]) -> None:
+        with self.db:
+            self._save_profile(player, _now_iso())
+
+    def import_recent_players(self, players: list[dict[str, str]]) -> None:
+        # Old browser entries have neither a timestamp nor detailed stats.
+        with self.db:
+            self.db.executemany(
+                'INSERT OR IGNORE INTO player_history(tag, name) VALUES (?, ?)',
+                ((normalize_tag(p['tag']), p['name']) for p in players),
+            )
+
+    def player_history(self) -> list[dict[str, Any]]:
+        groups: dict[str, list[str]] = {}
+        for tag, group in self.db.execute('SELECT tag, group_type FROM player_group_members'):
+            groups.setdefault(tag, []).append(group)
+        players = []
+        for row in self.db.execute(_HISTORY_PLAYERS):
+            player = _row_to_player(row)
+            player['in_groups'] = groups.get(player['tag'], [])
+            player['partial'] = row['payload_json'] is None
+            players.append(player)
+        return players
 
     # ---------- Players ----------
     def list_players(self, group_type: str) -> list[dict[str, Any]]:
         self._validate_group(group_type)
         rows = self.db.execute(
-            'SELECT * FROM players WHERE group_type=? ORDER BY id ASC',
+            _GROUP_PLAYERS + ' WHERE m.group_type=? ORDER BY m.id',
             (group_type,),
         ).fetchall()
         return [_row_to_player(row) for row in rows]
@@ -383,14 +290,21 @@ class SearchStore:
         self._validate_group(group_type)
         clean = normalize_tag(tag)
         row = self.db.execute(
-            'SELECT * FROM players WHERE group_type=? AND tag=?',
+            _GROUP_PLAYERS + ' WHERE m.group_type=? AND m.tag=?',
             (group_type, clean),
         ).fetchone()
         return _row_to_player(row) if row else None
 
+    def player_tags(self, group_type: str) -> set[str]:
+        self._validate_group(group_type)
+        rows = self.db.execute('SELECT tag FROM player_group_members WHERE group_type=?', (group_type,))
+        return {row['tag'] for row in rows}
+
     def player_groups_for_tag(self, tag: str) -> list[str]:
         clean = normalize_tag(tag)
-        rows = self.db.execute('SELECT group_type FROM players WHERE tag=?', (clean,)).fetchall()
+        rows = self.db.execute(
+            'SELECT group_type FROM player_group_members WHERE tag=? ORDER BY group_type', (clean,),
+        )
         return [r['group_type'] for r in rows]
 
     def add_player(
@@ -409,8 +323,9 @@ class SearchStore:
         clean_note = (note or '').strip() or None
         try:
             with self.db:
+                self.db.execute('INSERT OR IGNORE INTO players(tag) VALUES (?)', (clean,))
                 self.db.execute(
-                    '''INSERT INTO players(tag, group_type, email, bind_date, note, created_at)
+                    '''INSERT INTO player_group_members(tag, group_type, email, bind_date, note, created_at)
                        VALUES (?, ?, ?, ?, ?, ?)''',
                     (clean, group_type, clean_email, clean_date, clean_note, _now_iso()),
                 )
@@ -419,32 +334,7 @@ class SearchStore:
         return self.get_player(group_type, clean)  # type: ignore[return-value]
 
     def add_players_bulk(self, group_type: str, tags: list[str]) -> dict[str, int]:
-        self._validate_group(group_type)
-        now = _now_iso()
-        added = 0
-        skipped = 0
-        seen: set[str] = set()
-        with self.db:
-            for raw in tags:
-                try:
-                    clean = normalize_tag(raw)
-                except ValueError:
-                    skipped += 1
-                    continue
-                if clean in seen:
-                    skipped += 1
-                    continue
-                seen.add(clean)
-                cur = self.db.execute(
-                    '''INSERT OR IGNORE INTO players(tag, group_type, created_at)
-                       VALUES (?, ?, ?)''',
-                    (clean, group_type, now),
-                )
-                if cur.rowcount:
-                    added += 1
-                else:
-                    skipped += 1
-        return {'added': added, 'skipped': skipped}
+        return self.add_players_bulk_items(group_type, [{'tag': tag} for tag in tags])
 
     def add_players_bulk_items(self, group_type: str, items: list[dict[str, Any]]) -> dict[str, int]:
         self._validate_group(group_type)
@@ -465,8 +355,9 @@ class SearchStore:
                     continue
                 seen.add(clean)
                 clean_note = str(item.get('note') or '').strip() or None
+                self.db.execute('INSERT OR IGNORE INTO players(tag) VALUES (?)', (clean,))
                 cur = self.db.execute(
-                    '''INSERT OR IGNORE INTO players(tag, group_type, note, created_at)
+                    '''INSERT OR IGNORE INTO player_group_members(tag, group_type, note, created_at)
                        VALUES (?, ?, ?, ?)''',
                     (clean, group_type, clean_note, now),
                 )
@@ -497,17 +388,21 @@ class SearchStore:
         clean_note = (note or '').strip() or None
         try:
             with self.db:
-                self.db.execute(
-                    '''UPDATE players SET tag=?, email=?, bind_date=?, note=?
-                       WHERE group_type=? AND tag=?''',
-                    (clean_new, clean_email, clean_date, clean_note, group_type, clean_old),
-                )
-                if clean_new != clean_old:
+                if clean_new == clean_old:
                     self.db.execute(
-                        '''UPDATE OR IGNORE player_snapshots SET tag=?
-                           WHERE group_type=? AND tag=?''',
-                        (clean_new, group_type, clean_old),
+                        'UPDATE player_group_members SET email=?, bind_date=?, note=? WHERE id=?',
+                        (clean_email, clean_date, clean_note, existing['id']),
                     )
+                else:
+                    # A tag identifies a different account. Keep history under
+                    # the old tag and invalidate any pending refresh by row ID.
+                    self.db.execute('INSERT OR IGNORE INTO players(tag) VALUES (?)', (clean_new,))
+                    self.db.execute(
+                        '''INSERT INTO player_group_members(tag, group_type, email, bind_date, note, created_at)
+                           VALUES (?, ?, ?, ?, ?, ?)''',
+                        (clean_new, group_type, clean_email, clean_date, clean_note, _now_iso()),
+                    )
+                    self.db.execute('DELETE FROM player_group_members WHERE id=?', (existing['id'],))
         except sqlite3.IntegrityError as exc:
             raise ValueError(f'标签 {clean_new} 已存在于当前分组中') from exc
         return self.get_player(group_type, clean_new)  # type: ignore[return-value]
@@ -516,9 +411,56 @@ class SearchStore:
         self._validate_group(group_type)
         clean = normalize_tag(tag)
         with self.db:
-            cur = self.db.execute('DELETE FROM players WHERE group_type=? AND tag=?', (group_type, clean))
+            cur = self.db.execute('DELETE FROM player_group_members WHERE group_type=? AND tag=?', (group_type, clean))
             if cur.rowcount == 0:
                 raise KeyError(f'未找到玩家 {clean}')
+
+    def has_sync_targets(self) -> bool:
+        row = self.db.execute(
+            'SELECT EXISTS(SELECT 1 FROM player_group_members) OR EXISTS(SELECT 1 FROM clan_follows)'
+        ).fetchone()
+        return bool(row[0])
+
+    def player_targets(self, group: str | None = None) -> list[sqlite3.Row]:
+        if group is None:
+            return self.db.execute('SELECT id, tag, group_type FROM player_group_members ORDER BY id').fetchall()
+        return self.db.execute(
+            'SELECT id, tag, group_type FROM player_group_members WHERE group_type=? ORDER BY id', (group,),
+        ).fetchall()
+
+    def clan_targets(self) -> list[sqlite3.Row]:
+        return self.db.execute('SELECT id, tag FROM clan_follows ORDER BY id').fetchall()
+
+    def follows_clan(self, tag: str, expected_id: int) -> bool:
+        return self.db.execute(
+            'SELECT 1 FROM clan_follows WHERE tag=? AND id=?', (tag, expected_id),
+        ).fetchone() is not None
+
+    def _save_profile(self, player: dict[str, Any], now: str) -> dict[str, Any]:
+        text = json.dumps(player.get('payload') or {}, ensure_ascii=False)
+        values = {**player, 'updated_at': now, 'payload_id': payload_id(self.db, text)}
+        self.db.execute(_SAVE_PROFILE, values)
+        self.db.execute(_SAVE_HISTORY, values)
+        return values
+
+    def refresh_player_groups(
+        self, player: dict[str, Any], targets: list[tuple[str, int]], snapshot_date: str,
+    ) -> int:
+        """Apply one fetched profile to all still-current group subscriptions."""
+        with self.db:
+            current = {(r['group_type'], r['id']) for r in self.db.execute(
+                'SELECT group_type, id FROM player_group_members WHERE tag=?', (player['tag'],),
+            )}
+            groups = [group for group, row_id in targets if (group, row_id) in current]
+            if not groups:
+                return 0
+            now = _now_iso()
+            values = self._save_profile(player, now)
+            self.db.executemany(_SAVE_SNAPSHOT, (
+                {**values, 'group_type': group, 'snapshot_date': snapshot_date, 'recorded_at': now}
+                for group in groups
+            ))
+            return len(groups)
 
     def upsert_player_data(
         self,
@@ -527,106 +469,54 @@ class SearchStore:
         *,
         record_snapshot: bool = True,
         snapshot_date: str | None = None,
-    ) -> dict[str, Any]:
-        self._validate_group(group_type)
+        expected_id: int | None = None,
+    ) -> dict[str, Any] | None:
+        """Guard a refresh by membership ID, independently of the shared profile."""
         now = _now_iso()
-        snap_date = snapshot_date or _today_local()
-        payload_str = json.dumps(normalized.get('payload') or {}, ensure_ascii=False)
         tag = normalized['tag']
-
         with self.db:
-            self.db.execute(
-                '''INSERT INTO players(
-                       tag, group_type, name, exp_level, town_hall, town_hall_weapon, builder_hall,
-                       clan_name, clan_tag, clan_badge_url, role, war_stars, trophies, best_trophies,
-                       legend_trophies, league_name, league_icon_url, builder_base_trophies,
-                       best_builder_base_trophies, donations, received, attack_wins, defense_wins,
-                       capital_gold, home_heroes_sum, builder_heroes_sum, payload_json, created_at, updated_at
-                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                   ON CONFLICT(tag, group_type) DO UPDATE SET
-                       name=excluded.name,
-                       exp_level=excluded.exp_level,
-                       town_hall=excluded.town_hall,
-                       town_hall_weapon=excluded.town_hall_weapon,
-                       builder_hall=excluded.builder_hall,
-                       clan_name=excluded.clan_name,
-                       clan_tag=excluded.clan_tag,
-                       clan_badge_url=excluded.clan_badge_url,
-                       role=excluded.role,
-                       war_stars=excluded.war_stars,
-                       trophies=excluded.trophies,
-                       best_trophies=excluded.best_trophies,
-                       legend_trophies=excluded.legend_trophies,
-                       league_name=excluded.league_name,
-                       league_icon_url=excluded.league_icon_url,
-                       builder_base_trophies=excluded.builder_base_trophies,
-                       best_builder_base_trophies=excluded.best_builder_base_trophies,
-                       donations=excluded.donations,
-                       received=excluded.received,
-                       attack_wins=excluded.attack_wins,
-                       defense_wins=excluded.defense_wins,
-                       capital_gold=excluded.capital_gold,
-                       home_heroes_sum=excluded.home_heroes_sum,
-                       builder_heroes_sum=excluded.builder_heroes_sum,
-                       payload_json=excluded.payload_json,
-                       updated_at=excluded.updated_at''',
-                (
-                    tag, group_type, normalized['name'], normalized['exp_level'],
-                    normalized['town_hall'], normalized['town_hall_weapon'], normalized['builder_hall'],
-                    normalized['clan_name'], normalized['clan_tag'], normalized['clan_badge_url'],
-                    normalized['role'], normalized['war_stars'], normalized['trophies'],
-                    normalized['best_trophies'], normalized['legend_trophies'], normalized['league_name'],
-                    normalized['league_icon_url'], normalized['builder_base_trophies'],
-                    normalized['best_builder_base_trophies'], normalized['donations'], normalized['received'],
-                    normalized['attack_wins'], normalized['defense_wins'], normalized['capital_gold'],
-                    normalized['home_heroes_sum'], normalized['builder_heroes_sum'],
-                    payload_str, now, now,
-                ),
-            )
-            if record_snapshot:
+            if expected_id is None:
+                self._validate_group(group_type)
+                self.db.execute('INSERT OR IGNORE INTO players(tag) VALUES (?)', (tag,))
                 self.db.execute(
-                    '''INSERT INTO player_snapshots(
-                           tag, group_type, snapshot_date, name, exp_level, town_hall, town_hall_weapon,
-                           builder_hall, clan_name, clan_tag, war_stars, trophies, best_trophies,
-                           legend_trophies, builder_base_trophies, best_builder_base_trophies,
-                           donations, received, attack_wins, defense_wins, capital_gold,
-                           home_heroes_sum, builder_heroes_sum, payload_json, recorded_at
-                       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                       ON CONFLICT(tag, group_type, snapshot_date) DO UPDATE SET
-                           name=excluded.name, exp_level=excluded.exp_level, town_hall=excluded.town_hall,
-                           town_hall_weapon=excluded.town_hall_weapon, builder_hall=excluded.builder_hall,
-                           clan_name=excluded.clan_name, clan_tag=excluded.clan_tag,
-                           war_stars=excluded.war_stars, trophies=excluded.trophies,
-                           best_trophies=excluded.best_trophies, legend_trophies=excluded.legend_trophies,
-                           builder_base_trophies=excluded.builder_base_trophies,
-                           best_builder_base_trophies=excluded.best_builder_base_trophies,
-                           donations=excluded.donations, received=excluded.received,
-                           attack_wins=excluded.attack_wins, defense_wins=excluded.defense_wins,
-                           capital_gold=excluded.capital_gold, home_heroes_sum=excluded.home_heroes_sum,
-                           builder_heroes_sum=excluded.builder_heroes_sum,
-                           payload_json=excluded.payload_json, recorded_at=excluded.recorded_at''',
-                    (
-                        tag, group_type, snap_date, normalized['name'], normalized['exp_level'],
-                        normalized['town_hall'], normalized['town_hall_weapon'], normalized['builder_hall'],
-                        normalized['clan_name'], normalized['clan_tag'], normalized['war_stars'],
-                        normalized['trophies'], normalized['best_trophies'], normalized['legend_trophies'],
-                        normalized['builder_base_trophies'], normalized['best_builder_base_trophies'],
-                        normalized['donations'], normalized['received'], normalized['attack_wins'],
-                        normalized['defense_wins'], normalized['capital_gold'],
-                        normalized['home_heroes_sum'], normalized['builder_heroes_sum'],
-                        payload_str, now,
-                    ),
+                    'INSERT OR IGNORE INTO player_group_members(tag, group_type, created_at) VALUES (?, ?, ?)',
+                    (tag, group_type, now),
                 )
-        return self.get_player(group_type, tag)  # type: ignore[return-value]
+            elif not self.db.execute(
+                'SELECT 1 FROM player_group_members WHERE id=? AND group_type=? AND tag=?',
+                (expected_id, group_type, tag),
+            ).fetchone():
+                return None
+            values = self._save_profile(normalized, now)
+            if record_snapshot:
+                self.db.execute(_SAVE_SNAPSHOT, {
+                    **values, 'group_type': group_type, 'snapshot_date': snapshot_date or _today_local(),
+                    'recorded_at': now,
+                })
+        return self.get_player(group_type, tag)
 
     # ---------- Clans & Clan Members ----------
     def list_clans(self) -> list[dict[str, Any]]:
-        rows = self.db.execute('SELECT * FROM clans ORDER BY id ASC').fetchall()
+        rows = self.db.execute(_CLANS + ' WHERE f.id IS NOT NULL ORDER BY f.id')
         return [_row_to_clan(row) for row in rows]
 
-    def get_clan(self, tag: str) -> dict[str, Any] | None:
+    def clan_history(self) -> list[dict[str, Any]]:
+        rows = self.db.execute(_CLANS + f' WHERE {_CLAN_HISTORY} ORDER BY c.updated_at DESC, c.tag')
+        return [_row_to_clan(row) for row in rows]
+
+    def import_recent_clans(self, clans: list[dict[str, str]]) -> None:
+        with self.db:
+            self.db.executemany(
+                '''INSERT INTO clans(tag, name, created_at) VALUES (?, ?, ?)
+                   ON CONFLICT(tag) DO UPDATE SET name=excluded.name
+                   WHERE clans.updated_at IS NULL AND clans.name='' ''',
+                ((normalize_tag(c['tag']), c['name'], _now_iso()) for c in clans),
+            )
+
+    def get_clan(self, tag: str, *, history: bool = False) -> dict[str, Any] | None:
         clean = normalize_tag(tag)
-        row = self.db.execute('SELECT * FROM clans WHERE tag=?', (clean,)).fetchone()
+        where = _CLAN_HISTORY if history else 'f.id IS NOT NULL'
+        row = self.db.execute(_CLANS + f' WHERE c.tag=? AND ({where})', (clean,)).fetchone()
         return _row_to_clan(row) if row else None
 
     def add_clan(self, tag: str) -> dict[str, Any]:
@@ -634,9 +524,10 @@ class SearchStore:
         try:
             with self.db:
                 self.db.execute(
-                    'INSERT INTO clans(tag, created_at) VALUES (?, ?)',
+                    'INSERT OR IGNORE INTO clans(tag, created_at) VALUES (?, ?)',
                     (clean, _now_iso()),
                 )
+                self.db.execute('INSERT INTO clan_follows(tag) VALUES (?)', (clean,))
         except sqlite3.IntegrityError as exc:
             raise ValueError(f'部落 {clean} 已在关注列表中') from exc
         return self.get_clan(clean)  # type: ignore[return-value]
@@ -644,10 +535,11 @@ class SearchStore:
     def delete_clan(self, tag: str) -> None:
         clean = normalize_tag(tag)
         with self.db:
-            cur = self.db.execute('DELETE FROM clans WHERE tag=?', (clean,))
+            cur = self.db.execute('DELETE FROM clan_follows WHERE tag=?', (clean,))
             if cur.rowcount == 0:
                 raise KeyError(f'未找到部落 {clean}')
             self.db.execute('DELETE FROM clan_members WHERE clan_tag=?', (clean,))
+            self.db.execute("DELETE FROM clans WHERE tag=? AND updated_at IS NULL AND name=''", (clean,))
 
     def upsert_clan_data(
         self,
@@ -655,50 +547,45 @@ class SearchStore:
         *,
         record_snapshot: bool = True,
         snapshot_date: str | None = None,
-    ) -> dict[str, Any]:
+        expected_id: int | None = None,
+        lookup_only: bool = False,
+    ) -> dict[str, Any] | None:
+        """A refresh with an expected ID must never insert a deleted or replaced row."""
         now = _now_iso()
         snap_date = snapshot_date or _today_local()
         payload_str = json.dumps(normalized.get('payload') or {}, ensure_ascii=False)
         tag = normalized['tag']
         with self.db:
-            self.db.execute(
-                '''INSERT INTO clans(
-                       tag, name, level, member_count, war_league, points, builder_base_points,
-                       capital_peak_level, capital_points, war_frequency, war_win_streak,
-                       war_wins, war_losses, war_ties, location, clan_type, required_trophies,
-                       required_builder_base_trophies, required_townhall, public_war_log,
-                       description, badge_url, payload_json, created_at, updated_at
-                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                   ON CONFLICT(tag) DO UPDATE SET
-                       name=excluded.name, level=excluded.level, member_count=excluded.member_count,
-                       war_league=excluded.war_league, points=excluded.points,
-                       builder_base_points=excluded.builder_base_points,
-                       capital_peak_level=excluded.capital_peak_level,
-                       capital_points=excluded.capital_points,
-                       war_frequency=excluded.war_frequency,
-                       war_win_streak=excluded.war_win_streak,
-                       war_wins=excluded.war_wins, war_losses=excluded.war_losses,
-                       war_ties=excluded.war_ties, location=excluded.location,
-                       clan_type=excluded.clan_type,
-                       required_trophies=excluded.required_trophies,
-                       required_builder_base_trophies=excluded.required_builder_base_trophies,
-                       required_townhall=excluded.required_townhall,
-                       public_war_log=excluded.public_war_log,
-                       description=excluded.description, badge_url=excluded.badge_url,
-                       payload_json=excluded.payload_json, updated_at=excluded.updated_at''',
-                (
-                    tag, normalized['name'], normalized['level'], normalized['member_count'],
-                    normalized['war_league'], normalized['points'], normalized['builder_base_points'],
-                    normalized['capital_peak_level'], normalized['capital_points'],
-                    normalized['war_frequency'], normalized['war_win_streak'], normalized['war_wins'],
-                    normalized['war_losses'], normalized['war_ties'], normalized['location'],
-                    normalized['clan_type'], normalized['required_trophies'],
-                    normalized['required_builder_base_trophies'], normalized['required_townhall'],
-                    int(bool(normalized['public_war_log'])), normalized['description'],
-                    normalized['badge_url'], payload_str, now, now,
-                ),
+            if expected_id is None:
+                self.db.execute(
+                    'INSERT OR IGNORE INTO clans(tag, created_at) VALUES (?, ?)',
+                    (tag, now),
+                )
+                if not lookup_only:
+                    self.db.execute('INSERT OR IGNORE INTO clan_follows(tag) VALUES (?)', (tag,))
+            changed = self.db.execute(
+                '''UPDATE clans SET
+                       name=:name, level=:level, member_count=:member_count, war_league=:war_league,
+                       points=:points, builder_base_points=:builder_base_points,
+                       capital_peak_level=:capital_peak_level, capital_points=:capital_points,
+                       war_frequency=:war_frequency, war_win_streak=:war_win_streak, war_wins=:war_wins,
+                       war_losses=:war_losses, war_ties=:war_ties, location=:location,
+                       clan_type=:clan_type, required_trophies=:required_trophies,
+                       required_builder_base_trophies=:required_builder_base_trophies,
+                       required_townhall=:required_townhall, public_war_log=:public_war_log,
+                       description=:description, badge_url=:badge_url, payload_json=:payload_json,
+                       updated_at=:updated_at
+                   WHERE tag=:tag AND (:expected_id IS NULL OR EXISTS (
+                       SELECT 1 FROM clan_follows WHERE tag=:tag AND id=:expected_id
+                   ))''',
+                {
+                    **normalized, 'public_war_log': int(bool(normalized['public_war_log'])),
+                    'payload_json': payload_str, 'updated_at': now, 'expected_id': expected_id,
+                },
             )
-            if record_snapshot:
+            if not changed.rowcount:
+                return None
+            if record_snapshot and not lookup_only:
                 self.db.execute(
                     '''INSERT INTO clan_snapshots(
                            tag, snapshot_date, name, level, member_count, points,
@@ -722,42 +609,63 @@ class SearchStore:
                         normalized['war_losses'], normalized['war_ties'], payload_str, now,
                     ),
                 )
-        return self.get_clan(tag)  # type: ignore[return-value]
+        return self.get_clan(tag, history=lookup_only)
 
-    def replace_clan_members(self, clan_tag: str, members: list[dict[str, Any]]) -> None:
+    def replace_clan_members(
+        self, clan_tag: str, members: list[dict[str, Any]], *, roster: list[str] | None = None,
+        saved_tags: set[str] | None = None,
+    ) -> None:
+        """Remove only confirmed departures. Failed lookups retain their previous details."""
         clean_clan = normalize_tag(clan_tag)
         now = _now_iso()
+        tags = roster if roster is not None else [m['tag'] for m in members]
         with self.db:
-            self.db.execute('DELETE FROM clan_members WHERE clan_tag=?', (clean_clan,))
-            for m in members:
-                payload_str = json.dumps(m.get('payload') or {}, ensure_ascii=False)
+            if tags:
+                placeholders = ','.join('?' for _ in tags)
                 self.db.execute(
-                    '''INSERT OR REPLACE INTO clan_members(
-                           clan_tag, tag, name, exp_level, town_hall, town_hall_weapon, builder_hall,
-                           clan_name, clan_badge_url, role, war_stars, trophies, best_trophies,
-                           legend_trophies, league_name, league_icon_url, builder_base_trophies,
-                           best_builder_base_trophies, donations, received, attack_wins, defense_wins,
-                           capital_gold, home_heroes_sum, builder_heroes_sum, payload_json, updated_at
-                       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                    (
-                        clean_clan, m['tag'], m['name'], m['exp_level'], m['town_hall'],
-                        m['town_hall_weapon'], m['builder_hall'], m['clan_name'], m['clan_badge_url'],
-                        m['role'], m['war_stars'], m['trophies'], m['best_trophies'],
-                        m['legend_trophies'], m['league_name'], m['league_icon_url'],
-                        m['builder_base_trophies'], m['best_builder_base_trophies'],
-                        m['donations'], m['received'], m['attack_wins'], m['defense_wins'],
-                        m['capital_gold'], m['home_heroes_sum'], m['builder_heroes_sum'],
-                        payload_str, now,
-                    ),
+                    f'DELETE FROM clan_members WHERE clan_tag=? AND tag NOT IN ({placeholders})',
+                    (clean_clan, *tags),
                 )
+            else:
+                self.db.execute('DELETE FROM clan_members WHERE clan_tag=?', (clean_clan,))
+            for member in members:
+                # The same response can supply a group and a clan. Recheck the
+                # profile in case the last membership disappeared during an await.
+                tag = member['tag']
+                if saved_tags and tag in saved_tags and self.db.execute(
+                    'SELECT 1 FROM players WHERE tag=? AND updated_at IS NOT NULL', (tag,),
+                ).fetchone():
+                    continue
+                self._save_profile(member, now)
+            # If a detail request failed, an existing shared profile is still usable.
+            self.db.executemany(
+                '''INSERT OR IGNORE INTO clan_members(clan_tag, tag)
+                   SELECT ?, tag FROM players WHERE tag=? AND updated_at IS NOT NULL''',
+                ((clean_clan, tag) for tag in tags),
+            )
 
     def list_clan_members(self, clan_tag: str) -> list[dict[str, Any]]:
         clean = normalize_tag(clan_tag)
         rows = self.db.execute(
-            'SELECT * FROM clan_members WHERE clan_tag=? ORDER BY trophies DESC, town_hall DESC',
+            _CLAN_PLAYERS + ' WHERE m.clan_tag=? ORDER BY p.trophies DESC, p.town_hall DESC, m.tag',
             (clean,),
         ).fetchall()
         return [_row_to_player(row) for row in rows]
+
+    def history_clan_members(self, clan: dict[str, Any]) -> list[dict[str, Any]]:
+        """Use the saved roster even when this clan was never followed."""
+        roster = {m['tag']: m for m in clan['payload'].get('member_summary', []) if m.get('tag')}
+        if not roster:
+            return self.list_clan_members(clan['tag']) if clan['member_count'] else []
+        rows = self.db.execute(
+            f'''SELECT p.tag, p.updated_at, d.payload_json, {', '.join('p.' + f for f in PROFILE_FIELDS)}
+                FROM players p JOIN player_payloads d ON d.id=p.payload_id
+                WHERE p.updated_at IS NOT NULL AND p.tag IN ({','.join('?' for _ in roster)})''',
+            tuple(roster),
+        )
+        profiles = {r['tag']: _row_to_player(r) for r in rows}
+        return [profiles.get(tag) or {**member, 'partial': True, 'clan_tag': clan['tag'], 'clan_name': clan['name']}
+                for tag, member in roster.items()]
 
     # ---------- War Logs ----------
     def upsert_war_logs(self, logs: list[dict[str, Any]]) -> int:
@@ -833,57 +741,66 @@ class SearchStore:
         # Lookup current names as fallback
         placeholders = ','.join('?' for _ in clean_tags)
         name_rows = self.db.execute(
-            f'SELECT tag, name FROM players WHERE group_type=? AND tag IN ({placeholders})',
+            f'''SELECT p.tag, p.name FROM player_group_members m JOIN players p ON p.tag=m.tag
+                WHERE m.group_type=? AND m.tag IN ({placeholders})''',
             (group_type, *clean_tags),
         ).fetchall()
         name_map = {r['tag']: r['name'] or r['tag'] for r in name_rows}
 
-        clauses = ['group_type=?', f'tag IN ({placeholders})']
+        clauses = ['s.group_type=?', f's.tag IN ({placeholders})']
         params: list[Any] = [group_type, *clean_tags]
         if start_date:
-            clauses.append('snapshot_date >= ?')
+            clauses.append('s.snapshot_date >= ?')
             params.append(start_date)
         if end_date:
-            clauses.append('snapshot_date <= ?')
+            clauses.append('s.snapshot_date <= ?')
             params.append(end_date)
 
+        # Only schema-defined identifiers enter SQL. Keep unknown metrics as null series.
+        columns = ['s.tag', 's.name', 's.snapshot_date']
+        columns.extend(f's.{key}' for key in SNAPSHOT_METRICS if key in metrics)
+        nested = {metric for metric in metrics if '.' in metric}
+        join = ''
+        if nested:
+            columns.extend(('s.payload_id', 'd.payload_json'))
+            join = 'LEFT JOIN player_payloads d ON d.id=s.payload_id'
         rows = self.db.execute(
-            f'''SELECT * FROM player_snapshots
-                WHERE {' AND '.join(clauses)}
-                ORDER BY snapshot_date ASC''',
+            f'''SELECT {', '.join(columns)} FROM player_snapshots s {join}
+                WHERE {' AND '.join(clauses)} ORDER BY s.snapshot_date''',
             params,
-        ).fetchall()
-
-        by_tag_date: dict[str, dict[str, dict[str, Any]]] = {t: {} for t in clean_tags}
-        all_dates_set: set[str] = set()
+        )
+        # Reused payloads only need decoding once per query. Cache extracted
+        # numbers, not the full JSON or a copy of the deserialized history.
+        dates: set[str] = set()
+        values = {metric: {} for metric in metrics}
+        scalar = set(values).intersection(SNAPSHOT_METRICS)
+        details = {}
         for row in rows:
-            parsed = _row_to_player(row)
-            d = parsed['snapshot_date']
-            t = parsed['tag']
-            all_dates_set.add(d)
-            by_tag_date.setdefault(t, {})[d] = parsed
-            if parsed.get('name'):
-                name_map[t] = parsed['name']
+            key = (row['tag'], row['snapshot_date'])
+            dates.add(row['snapshot_date'])
+            if row['name']:
+                name_map[row['tag']] = row['name']
+            for metric in scalar:
+                values[metric][key] = row[metric]
+            if nested:
+                ref = row['payload_id']
+                if ref not in details:
+                    record = _row_to_player(row)
+                    details[ref] = {metric: extract_metric_value(record, metric) for metric in nested}
+                for metric, value in details[ref].items():
+                    values[metric][key] = value
 
-        all_dates = sorted(all_dates_set)
+        ordered_dates = sorted(dates)
         charts = []
         for metric in metrics:
-            series = []
-            for tag in clean_tags:
-                points = []
-                tag_dates = by_tag_date.get(tag, {})
-                for d in all_dates:
-                    rec = tag_dates.get(d)
-                    val = extract_metric_value(rec, metric) if rec else None
-                    points.append(val)
-                series.append({
-                    'tag': tag,
-                    'name': name_map.get(tag, tag),
-                    'values': points,
-                })
+            points = values[metric]
+            series = [
+                {'tag': tag, 'name': name_map.get(tag, tag),
+                 'values': [points.get((tag, date)) for date in ordered_dates]}
+                for tag in clean_tags
+            ]
             charts.append({'metric': metric, 'series': series})
-
-        return {'dates': all_dates, 'charts': charts}
+        return {'dates': ordered_dates, 'charts': charts}
 
     def list_snapshot_dates(self, group_type: str | None = None) -> list[str]:
         if group_type:

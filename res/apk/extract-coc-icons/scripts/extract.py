@@ -54,7 +54,7 @@ def collect(ui, catalog):
     for group, folder, table, key in GROUPS:
         lookup = {}
         for row in ui.table(table):
-            if not row["IconExportName"] or row["Name"].upper().startswith("UNUSED"):
+            if not row["IconExportName"] or row.get("Deprecated") == "TRUE" or row["Name"].upper().startswith("UNUSED"):
                 continue
             if table == "characters" and row["Name"].startswith("BB ") != (key == "BUILDER_TROOPS"):
                 continue
@@ -94,6 +94,24 @@ def collect(ui, catalog):
             tier=int(row["Tier"] or 0),
         )
 
+    for group, folder, table in [
+        ("夜世界联赛", "builderLeague", "leagues2"),
+        ("都城联赛", "capitalLeague", "capital_leagues"),
+        ("玩家标签", "playerLabels", "player_tags"),
+        ("部落标签", "clanLabels", "clan_tags"),
+    ]:
+        for row in ui.table(table):
+            add(group, folder, table, row, en[row["TID"]])
+
+    # Hall icons are level-specific UI symbols. buildings.csv points to the in-village models.
+    for prefix, name, zh in [("th", "Town Hall", "大本营"), ("bh", "Builder Hall", "建筑大师大本营")]:
+        levels = sorted(int(m[1]) for key in ui.exports if (m := re.fullmatch(rf"{prefix}_lvl(\d+)_icon", key)))
+        for level in levels:
+            items.append(dict(
+                category=zh, name=f"{name} {level}", zh=f"{level}级{zh}", level=level,
+                file=f"halls/{prefix}-{level}.png", export=f"{prefix}_lvl{level}_icon",
+            ))
+
     if len({item["file"].casefold() for item in items}) != len(items):
         raise ValueError("Duplicate output paths in catalog")
     return items
@@ -122,7 +140,7 @@ def generate(apk, folder):
     )
     write_preview(folder, manifest)
     missing = sum(i.get("present_in_project") is False for i in items)
-    print(f"{apk.name} · 素材版本 {version} · {len(items)} 个 PNG · 查询页 army 缺少 {missing} 个")
+    print(f"{apk.name} · 素材版本 {version} · {len(items)} 个 PNG · 旧版静态目录 army 缺少 {missing} 个")
     expected = {name: hero for hero, names in catalog["EQUIPMENT_BY_HERO"] for name in names}
     for item in items:
         if "allowed_heroes" in item and expected[item["name"]] not in item["allowed_heroes"]:

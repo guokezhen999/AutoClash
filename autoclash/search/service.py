@@ -3,31 +3,32 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from autoclash.search.catalog import (
-    catalog_payload,
+from autoclash.search.catalog import catalog_payload
+from autoclash.search.client import ClashApiClient
+from autoclash.search.normalize import (
     normalize_clan_payload,
     normalize_player_payload,
     normalize_tag,
-    normalize_war_log_item,
     normalize_war_payload,
 )
-from autoclash.search.client import ClashApiClient, ClashPrivateLogError
-from autoclash.search.store import SearchStore
+from autoclash.search.scheduler import DailySchedule
+from autoclash.search.store import SYNC_LOG_LIMIT, SearchStore
+from autoclash.search.sync import SyncJob, refresh_war_logs
 
 _TAG_FINDER = re.compile(r'#[0-9A-Za-z]{3,16}')
 
 
 def _today_local() -> str:
-    return datetime.now().astimezone().strftime('%Y-%m-%d')
+    return _local_minute().date().isoformat()
 
 
-def _now_local_str() -> str:
-    return datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S')
+def _local_minute() -> datetime:
+    return datetime.now().replace(second=0, microsecond=0)
 
 
 def parse_bulk_tags(raw_text: str) -> list[str]:
@@ -62,6 +63,8 @@ class SearchService:
         self.store = store
         self.client = client
         self.task: asyncio.Task[None] | None = None
+        self.schedule = DailySchedule(store, lambda: _local_minute())
+        self.scheduler: asyncio.Task[None] | None = None
         self.job: dict[str, Any] | None = None
 
     @property
@@ -69,15 +72,21 @@ class SearchService:
         return self.task is not None and not self.task.done()
 
     def state(self) -> dict[str, Any]:
+        enabled = self.schedule.enabled
+        due = self.schedule.due()
         return {
             'auth': self.client.auth_state(),
             'groups': self.store.list_groups(),
             'counts': self.store.counts(),
             'busy': self.busy,
             'job': self.job,
+            'sync_log_limit': SYNC_LOG_LIMIT,
             'last_sync_date': self.store.get_meta('last_daily_sync_date') or None,
             'last_sync_at': self.store.get_meta('last_daily_sync_at') or None,
-            'auto_daily_sync': self.store.get_meta('auto_daily_sync', '1') == '1',
+            'last_sync_attempt_at': self.store.get_meta('last_daily_sync_attempt_at') or None,
+            'auto_daily_sync': enabled,
+            'daily_sync_time': due.strftime('%H:%M') if due else '',
+            'next_sync_at': due.strftime('%Y-%m-%d %H:%M') if enabled and due else None,
             'today': _today_local(),
         }
 
@@ -107,14 +116,16 @@ class SearchService:
         self.store.delete_group(key)
         return {'deleted': key, 'state': self.state()}
 
-    def set_auto_daily_sync(self, enabled: bool) -> dict[str, Any]:
-        self.store.set_meta('auto_daily_sync', '1' if enabled else '0')
+    def set_auto_daily_sync(self, enabled: bool, daily_sync_time: str | None = None) -> dict[str, Any]:
+        self.schedule.configure(enabled, daily_sync_time)
+        if enabled:
+            self.maybe_auto_daily_sync(scheduled=True)
         return self.state()
 
     # ---------- Auth ----------
     def save_credentials(self, *, mode: str, email: str = '', password: str = '', token: str = '') -> dict[str, Any]:
         if self.busy:
-            raise RuntimeError('当前正在同步数据，请等待完成后再修改 API 配置。')
+            raise RuntimeError('当前正在同步数据，请等待完成后再修改 API 凭证。')
         self.client.save_credentials(mode=mode, email=email, password=password, token=token)
         return self.state()
 
@@ -143,20 +154,37 @@ class SearchService:
     async def lookup_player(self, tag: str) -> dict[str, Any]:
         raw = await self.client.get_player(tag)
         normalized = normalize_player_payload(raw)
+        self.store.record_player_lookup(normalized)
         normalized['in_groups'] = self.store.player_groups_for_tag(normalized['tag'])
         return normalized
 
     async def lookup_clan(self, tag: str) -> dict[str, Any]:
         raw = await self.client.get_clan(tag)
         normalized = normalize_clan_payload(raw)
-        normalized['followed'] = self.store.get_clan(normalized['tag']) is not None
+        saved = self.store.upsert_clan_data(normalized, lookup_only=True)
+        normalized['followed'] = bool(saved and saved['followed'])
         return normalized
 
     async def verify_player_token(self, tag: str, token: str) -> dict[str, Any]:
         valid = await self.client.verify_player_token(tag, token)
         return {'tag': normalize_tag(tag), 'valid': valid}
 
+    async def get_cached_asset(self, url: str) -> Path:
+        return await self.client.get_cached_asset(url)
+
+    def player_trends(
+        self, group_type: str, tags: list[str], metrics: list[str], *,
+        start_date: str | None = None, end_date: str | None = None,
+    ) -> dict[str, Any]:
+        return self.store.player_trends(group_type, tags, metrics, start_date=start_date, end_date=end_date)
+
+    def snapshot_dates(self, group_type: str | None = None) -> list[str]:
+        return self.store.list_snapshot_dates(group_type)
+
     # ---------- Player CRUD ----------
+    def list_players(self, group_type: str) -> list[dict[str, Any]]:
+        return self.store.list_players(group_type)
+
     async def add_player(
         self,
         group_type: str,
@@ -168,14 +196,31 @@ class SearchService:
         fetch_now: bool = True,
     ) -> dict[str, Any]:
         player = self.store.add_player(group_type, tag, email=email, bind_date=bind_date, note=note)
+        if fetch_now:
+            return await self._refresh_player(player)
+        return {'player': player, 'warning': None}
+
+    async def _refresh_player(self, player: dict[str, Any]) -> dict[str, Any]:
         warning = None
-        if fetch_now and self.client.auth_state()['configured']:
+        if self.client.auth_state()['configured']:
             try:
                 raw = await self.client.get_player(player['tag'])
-                player = self.store.upsert_player_data(group_type, normalize_player_payload(raw), record_snapshot=True)
+                updated = self.store.upsert_player_data(
+                    player['group_type'], normalize_player_payload(raw), expected_id=player['id'],
+                )
+                if updated is None:
+                    warning = '玩家记录已变更，已忽略本次查询结果。'
+                else:
+                    player = updated
             except Exception as exc:
-                warning = f'已添加标签，但即时拉取数据失败：{exc}'
+                warning = f'已保存标签，但即时拉取数据失败：{exc}'
         return {'player': player, 'warning': warning}
+
+    async def edit_and_refresh_player(self, group_type: str, old_tag: str, **changes: str | None) -> dict[str, Any]:
+        player = self.edit_player(group_type, old_tag, **changes)
+        if player['tag'] != normalize_tag(old_tag):
+            return await self._refresh_player(player)
+        return {'player': player, 'warning': None}
 
     def edit_player(
         self,
@@ -201,6 +246,30 @@ class SearchService:
         result = self.store.add_players_bulk(group_type, tags)
         return {**result, 'parsed': len(tags)}
 
+    def workbench_devices(self, group: str, devices: list[dict[str, Any]]) -> dict[str, Any]:
+        """Mark accounts eligible for import without changing the workbench records."""
+        existing = self.store.player_tags(group)
+        result = []
+        for device in devices:
+            accounts = []
+            for account in device['accounts']:
+                tag = account['tag'].strip()
+                try:
+                    tag = normalize_tag(tag)
+                    valid = True
+                except ValueError:
+                    valid = False
+                accounts.append({
+                    **account, 'tag': tag, 'valid_tag': valid,
+                    'already_in_group': valid and tag in existing,
+                })
+            result.append({
+                **device, 'accounts': accounts, 'account_count': len(accounts),
+                'valid_count': sum(a['valid_tag'] for a in accounts),
+                'new_count': sum(a['valid_tag'] and not a['already_in_group'] for a in accounts),
+            })
+        return {'group': group, 'devices': result}
+
     def import_workbench_players(self, group_type: str, items: list[dict[str, Any]]) -> dict[str, Any]:
         if not items:
             raise ValueError('请至少选择一个有效的工作台账号。')
@@ -208,6 +277,12 @@ class SearchService:
         return {**result, 'selected': len(items)}
 
     # ---------- Clan CRUD ----------
+    def list_clans(self) -> list[dict[str, Any]]:
+        return self.store.list_clans()
+
+    def list_war_logs(self, tag: str, *, regular_only: bool = False) -> list[dict[str, Any]]:
+        return self.store.list_war_logs(tag, regular_only=regular_only)
+
     async def add_clan(self, tag: str, *, fetch_now: bool = True) -> dict[str, Any]:
         clan = self.store.add_clan(tag)
         warning = None
@@ -215,13 +290,13 @@ class SearchService:
             try:
                 raw_clan = await self.client.get_clan(clan['tag'])
                 norm_clan = normalize_clan_payload(raw_clan)
-                clan = self.store.upsert_clan_data(norm_clan, record_snapshot=True)
-                if norm_clan['public_war_log']:
-                    try:
-                        raw_logs = await self.client.get_war_log(clan['tag'], limit=20)
-                        self.store.upsert_war_logs([normalize_war_log_item(item, clan['tag']) for item in raw_logs])
-                    except ClashPrivateLogError:
-                        pass
+                updated = self.store.upsert_clan_data(norm_clan, expected_id=clan['id'])
+                if updated is None:
+                    warning = '部落记录已变更，已忽略本次查询结果。'
+                else:
+                    clan = updated
+                    if norm_clan['public_war_log']:
+                        await refresh_war_logs(self.store, self.client, clan['tag'], clan['id'], 20)
             except Exception as exc:
                 warning = f'已添加部落标签，但即时拉取数据失败：{exc}'
         return {'clan': clan, 'warning': warning}
@@ -229,13 +304,13 @@ class SearchService:
     def delete_clan(self, tag: str) -> None:
         self.store.delete_clan(tag)
 
-    def get_clan_detail(self, tag: str) -> dict[str, Any]:
-        clan = self.store.get_clan(tag)
+    def get_clan_detail(self, tag: str, *, history: bool = False) -> dict[str, Any]:
+        clan = self.store.get_clan(tag, history=history)
         if not clan:
-            raise KeyError(f'未找到关注部落 {tag}')
-        members = self.store.list_clan_members(clan['tag'])
+            raise KeyError(f'未找到部落 {tag}')
+        members = self.store.history_clan_members(clan) if history else self.store.list_clan_members(clan['tag'])
         logs = self.store.list_war_logs(clan['tag'])
-        focus_tags = {p['tag'] for p in self.store.list_players('focus_player')}
+        focus_tags = self.store.player_tags('focus_player')
         return {
             'clan': clan,
             'members': members,
@@ -305,169 +380,44 @@ class SearchService:
         return result
 
     # ---------- Background Sync Jobs ----------
-    def start_sync(self, scope: str) -> dict[str, Any]:
+    def start_sync(self, scope: str, *, trigger: str = 'manual') -> dict[str, Any]:
         groups = {g['key']: g['name'] for g in self.store.list_groups()}
         if scope not in (*groups.keys(), 'clans', 'all'):
             raise ValueError(f'无效的同步范围：{scope}')
         if self.busy:
             raise RuntimeError('已有同步任务正在运行，请等待完成。')
         if not self.client.auth_state()['configured']:
-            raise RuntimeError('尚未配置 CoC 官方 API 凭证，请先在「API 配置」中绑定。')
+            raise RuntimeError('尚未配置 CoC 官方 API 凭证，请先在「更新设置」中绑定。')
 
         scope_label = {
             **groups,
             'clans': '关注部落及成员',
             'all': '全部数据与每日快照',
         }[scope]
-        self.job = {
-            'scope': scope,
-            'label': scope_label,
-            'status': 'running',
-            'message': f'正在准备更新{scope_label}…',
-            'updated_players': 0,
-            'updated_clans': 0,
-            'updated_members': 0,
-            'updated_war_logs': 0,
-            'errors': [],
-            'started_at': _now_local_str(),
-            'finished_at': None,
-        }
-        self.task = asyncio.create_task(self._run_sync(scope))
+        job = SyncJob(self.store, self.client, scope, scope_label, _today_local(), trigger)
+        self.job = job.state
+        self.task = asyncio.create_task(job.run())
         return self.state()
 
-    def maybe_auto_daily_sync(self) -> bool:
-        if self.busy:
+    def start_scheduler(self) -> None:
+        if not self.scheduler or self.scheduler.done():
+            self.scheduler = asyncio.create_task(self.schedule.run(self._start_daily_sync))
+
+    def _start_daily_sync(self, trigger: str = 'timed') -> bool:
+        if self.busy or not self.client.auth_state()['configured']:
             return False
-        if self.store.get_meta('auto_daily_sync', '1') != '1':
+        if not self.store.has_sync_targets():
             return False
-        if not self.client.auth_state()['configured']:
-            return False
-        total_players = sum(g['count'] for g in self.store.list_groups())
-        if total_players + self.store.counts().get('clans', 0) == 0:
-            return False
-        if self.store.get_meta('last_daily_sync_date') == _today_local():
-            return False
-        self.start_sync('all')
+        self.start_sync('all', trigger=trigger)
         return True
 
-    async def _sync_player_group(self, group_type: str) -> None:
-        group = self.store.get_group(group_type)
-        if not group:
-            return
-        players = self.store.list_players(group_type)
-        tags = [p['tag'] for p in players]
-        if not tags:
-            return
-        label = group['name']
-        if self.job:
-            self.job['message'] = f'正在更新{label}（共 {len(tags)} 个）…'
-        raw_players, errors = await self.client.get_players(tags)
-        today = _today_local()
-        for raw in raw_players:
-            self.store.upsert_player_data(
-                group_type,
-                normalize_player_payload(raw),
-                record_snapshot=True,
-                snapshot_date=today,
-            )
-            if self.job:
-                self.job['updated_players'] += 1
-        if self.job and errors:
-            self.job['errors'].extend(errors)
-
-    async def _sync_clans(self) -> None:
-        clans = self.store.list_clans()
-        clan_tags = [c['tag'] for c in clans]
-        if not clan_tags:
-            return
-        if self.job:
-            self.job['message'] = f'正在更新关注部落（共 {len(clan_tags)} 个）…'
-        raw_clans, errors = await self.client.get_clans(clan_tags)
-        if self.job and errors:
-            self.job['errors'].extend(errors)
-
-        today = _today_local()
-        for idx, raw_clan in enumerate(raw_clans, start=1):
-            norm_clan = normalize_clan_payload(raw_clan)
-            self.store.upsert_clan_data(norm_clan, record_snapshot=True, snapshot_date=today)
-            if self.job:
-                self.job['updated_clans'] += 1
-
-            member_tags = norm_clan['member_tags']
-            if member_tags:
-                if self.job:
-                    self.job['message'] = (
-                        f"正在更新部落「{norm_clan['name']}」成员（{idx}/{len(raw_clans)}，{len(member_tags)} 人）…"
-                    )
-                raw_members, m_errors = await self.client.get_players(member_tags)
-                norm_members = [normalize_player_payload(m) for m in raw_members]
-                self.store.replace_clan_members(norm_clan['tag'], norm_members)
-                if self.job:
-                    self.job['updated_members'] += len(norm_members)
-                    if m_errors:
-                        self.job['errors'].extend(m_errors)
-
-            if norm_clan['public_war_log']:
-                if self.job:
-                    self.job['message'] = f"正在同步部落「{norm_clan['name']}」历史战绩…"
-                try:
-                    raw_logs = await self.client.get_war_log(norm_clan['tag'], limit=50)
-                    count = self.store.upsert_war_logs(
-                        [normalize_war_log_item(item, norm_clan['tag']) for item in raw_logs]
-                    )
-                    if self.job:
-                        self.job['updated_war_logs'] += count
-                except ClashPrivateLogError:
-                    pass
-                except Exception as exc:
-                    if self.job:
-                        self.job['errors'].append({'tag': norm_clan['tag'], 'error': f'战绩同步失败：{exc}'})
-
-    async def _run_sync(self, scope: str) -> None:
-        try:
-            if scope == 'clans':
-                await self._sync_clans()
-            elif scope == 'all':
-                for g in self.store.list_groups():
-                    await self._sync_player_group(g['key'])
-                await self._sync_clans()
-                self.store.set_meta('last_daily_sync_date', _today_local())
-                self.store.set_meta('last_daily_sync_at', _now_local_str())
-            else:
-                await self._sync_player_group(scope)
-
-            if self.job:
-                err_cnt = len(self.job['errors'])
-                parts = []
-                if self.job['updated_players']:
-                    parts.append(f"玩家 {self.job['updated_players']} 条")
-                if self.job['updated_clans']:
-                    parts.append(f"部落 {self.job['updated_clans']} 个")
-                if self.job['updated_members']:
-                    parts.append(f"成员 {self.job['updated_members']} 人")
-                if self.job['updated_war_logs']:
-                    parts.append(f"战绩 {self.job['updated_war_logs']} 场")
-                summary = '、'.join(parts) if parts else '暂无需要更新的数据'
-                if err_cnt:
-                    summary += f'（{err_cnt} 项失败）'
-                self.job['status'] = 'done'
-                self.job['message'] = f'更新完成：{summary}'
-                self.job['finished_at'] = _now_local_str()
-        except asyncio.CancelledError:
-            if self.job:
-                self.job['status'] = 'cancelled'
-                self.job['message'] = '同步任务已取消。'
-                self.job['finished_at'] = _now_local_str()
-            raise
-        except Exception as exc:
-            logging.exception('ClashSearch 同步任务异常')
-            if self.job:
-                self.job['status'] = 'error'
-                self.job['message'] = f'同步失败：{exc}'
-                self.job['finished_at'] = _now_local_str()
+    def maybe_auto_daily_sync(self, *, scheduled: bool = False) -> bool:
+        trigger = 'timed' if scheduled else 'open'
+        return self.schedule.maybe_start(scheduled, lambda: self._start_daily_sync(trigger))
 
     async def close(self) -> None:
-        if self.task and not self.task.done():
-            self.task.cancel()
-            await asyncio.gather(self.task, return_exceptions=True)
+        tasks = [task for task in (self.scheduler, self.task) if task and not task.done()]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         self.store.close()
