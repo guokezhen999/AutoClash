@@ -332,8 +332,8 @@ def normalize_clan_payload(raw: dict[str, Any]) -> dict[str, Any]:
             ],
             'member_summary': [
                 _normalize_member_summary(m)
-                for m in (raw.get('memberList') or []) if isinstance(m, dict)
-            ],
+                for m in raw['memberList'] if isinstance(m, dict)
+            ] if isinstance(raw.get('memberList'), list) else None,
         },
     }
 

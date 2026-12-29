@@ -28,9 +28,15 @@ class DailySchedule:
         # Only today's snapshot can be collected after downtime.
         return max(due, datetime.combine(self.clock().date(), due.time()))
 
-    def configure(self, enabled: bool, daily_sync_time: str | None) -> None:
+    def configure(
+        self, enabled: bool, daily_sync_time: str | None, min_update_minutes: int | None = None,
+    ) -> None:
         # Omitted time preserves the saved mode. An empty time selects first-open.
         values = {'auto_daily_sync': '1' if enabled else '0'}
+        if min_update_minutes is not None:
+            if min_update_minutes < 0:
+                raise ValueError('最小更新间隔不能小于 0 分钟。')
+            values['min_update_minutes'] = str(min_update_minutes)
         due = self.due()
         saved_time = due.strftime('%H:%M') if due else ''
         if daily_sync_time is None:

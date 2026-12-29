@@ -37,6 +37,7 @@ class ClashApiClient:
         self.auth = ClashAuth(credentials_path, timeout=timeout)
         self.assets_dir = Path(assets_dir) if assets_dir else None
         self.timeout = timeout
+        self._profile_requests: dict[str, asyncio.Task[dict[str, Any]]] = {}
 
     @property
     def credentials_path(self) -> Path | None:
@@ -104,9 +105,21 @@ class ClashApiClient:
                 raise
         raise ClashApiError('官方 API 请求重试失败。')
 
+    async def _get_profile(self, path: str) -> dict[str, Any]:
+        # A lookup and a background sync can miss the same local profile concurrently.
+        pending = self._profile_requests.get(path)
+        if pending is not None:
+            return await asyncio.shield(pending)
+        task = asyncio.create_task(self._request('GET', path))
+        self._profile_requests[path] = task
+        try:
+            return await task
+        finally:
+            self._profile_requests.pop(path, None)
+
     async def get_player(self, tag: str) -> dict[str, Any]:
         clean = normalize_tag(tag)
-        return await self._request('GET', f'/players/{urllib.parse.quote(clean)}')
+        return await self._get_profile(f'/players/{urllib.parse.quote(clean)}')
 
     @staticmethod
     async def _fetch_many(
@@ -147,7 +160,13 @@ class ClashApiClient:
 
     async def get_clan(self, tag: str) -> dict[str, Any]:
         clean = normalize_tag(tag)
-        return await self._request('GET', f'/clans/{urllib.parse.quote(clean)}')
+        return await self._get_profile(f'/clans/{urllib.parse.quote(clean)}')
+
+    async def search_clans(self, name: str, *, after: str | None = None) -> dict[str, Any]:
+        params = {'name': name, 'limit': '100'}
+        if after:
+            params['after'] = after
+        return await self._request('GET', '/clans?' + urllib.parse.urlencode(params))
 
     async def get_clans(
         self,

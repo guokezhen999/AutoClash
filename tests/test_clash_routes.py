@@ -60,6 +60,7 @@ class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
         await self.request('GET', '/workbench/devices', status=503)
 
     async def test_player_history_keeps_all_successes_without_creating_subscriptions(self):
+        await self.request('PATCH', '/settings', {'min_update_minutes': 0})
         self.client.get_player = AsyncMock(side_effect=[
             *({'tag': f'#AA{i}', 'name': str(i)} for i in range(8)),
             {'tag': '#AA0', 'name': 'renamed', 'trophies': 321, 'townHallLevel': 14,
@@ -78,6 +79,122 @@ class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.service.store.has_sync_targets())
         counts = (await self.request('GET', '/state'))['counts']
         self.assertEqual((counts['history'], counts['snapshots']), (8, 0))
+
+    async def test_update_interval_setting_is_independent_of_schedule(self):
+        self.assertEqual((await self.request('GET', '/state'))['min_update_minutes'], 15)
+        state = await self.request('PATCH', '/settings', {
+            'auto_daily_sync': False, 'daily_sync_time': '17:45', 'min_update_minutes': 30,
+        })
+        self.assertEqual(state['min_update_minutes'], 30)
+        for invalid in (-1, 1.5, True):
+            await self.request('PATCH', '/settings', {'min_update_minutes': invalid}, status=422)
+        await self.request('PATCH', '/settings', {'min_update_minutes': 4, 'daily_sync_time': '25:00'}, status=422)
+        state = await self.request('PATCH', '/settings', {'auto_daily_sync': False})
+        self.assertEqual(state['min_update_minutes'], 30)
+        state = await self.request('PATCH', '/settings', {'min_update_minutes': 0})
+        self.assertEqual((state['auto_daily_sync'], state['daily_sync_time'], state['min_update_minutes']),
+                         (False, '17:45', 0))
+
+    async def test_player_interval_uses_last_success_and_expires_at_exact_boundary(self):
+        self.client.get_player = AsyncMock(side_effect=[
+            {'tag': '#AAA', 'name': 'Alice', 'heroes': [{'name': 'King', 'level': 25}]},
+            ClashApiError('offline'), {'tag': '#AAA', 'name': 'Alice 2'},
+        ])
+        with patch('autoclash.search.store._now_iso', return_value='2026-12-29T23:50:00+00:00') as now:
+            initial = await self.request('GET', '/lookup/player', tag='aaa')
+            now.return_value = '2026-12-30T00:04:59+00:00'
+            await self.request('POST', '/players/my_player', {'tag': '#AAA', 'note': 'private'}, status=201)
+            cached = await self.request('GET', '/lookup/player', tag='#AAA')
+            self.assertEqual(cached['source'], 'database')
+            self.assertEqual(cached['payload'], initial['payload'])
+            self.assertNotIn('note', cached)
+            self.assertNotIn('payload_id', cached)
+            self.assertEqual(cached['in_groups'], ['my_player'])
+            self.assertEqual(cached['updated_at'], '2026-12-29T23:50:00+00:00')
+            self.assertEqual(self.service.store.counts()['snapshots'], 1)
+            self.client.get_player.assert_awaited_once()
+            now.return_value = '2026-12-30T00:05:00+00:00'
+            await self.request('GET', '/lookup/player', tag='#AAA', status=502)
+            fresh = await self.request('GET', '/lookup/player', tag='#AAA')
+            self.assertEqual((fresh['name'], fresh['source']), ('Alice 2', 'api'))
+            self.assertEqual(self.client.get_player.await_count, 3)
+
+    async def test_player_name_matches_are_local_until_tag_is_selected(self):
+        store = self.service.store
+        store.import_recent_players([
+            {'tag': '#AAA', 'name': '小星'}, {'tag': '#BBB', 'name': '小星'},
+            {'tag': '#CCC', 'name': '小星_100%'}, {'tag': '#DDD', 'name': 'Étoile'},
+        ])
+        self.client.clear_credentials()
+        self.client._request = AsyncMock(return_value={
+            'tag': '#BBB', 'name': '新名字', 'townHallLevel': 17, 'trophies': 4500, 'expLevel': 235,
+            'leagueTier': {'name': 'Dragon League 30', 'iconUrls': {'small': 'dragon-icon'}},
+        })
+
+        async def matches(name):
+            return (await self.request('GET', '/lookup/player/matches', name=name))['items']
+
+        rows = await matches('  小星  ')
+        self.assertEqual([r['tag'] for r in rows], ['#AAA', '#BBB', '#CCC'])
+        self.assertEqual(await matches('AAA'), [])
+        self.assertEqual(await matches('%'), [rows[2]])
+        self.assertEqual(await matches('_'), [rows[2]])
+        self.assertEqual((await matches('éTO'))[0]['tag'], '#DDD')
+        self.client._request.assert_not_awaited()
+
+        await self.request('GET', '/lookup/player', tag=rows[1]['tag'])
+        self.client._request.assert_awaited_once_with('GET', '/players/%23BBB')
+        self.assertEqual([r['tag'] for r in await matches('小星')], ['#AAA', '#CCC'])
+        fresh, = await matches('新名字')
+        self.assertEqual((fresh['town_hall'], fresh['trophies']), (17, 4500))
+        self.assertEqual((fresh['exp_level'], fresh['league_name'], fresh['league_icon_url']),
+                         (235, 'Dragon League 30', 'dragon-icon'))
+        self.assertNotIn('payload', fresh)
+        self.assertFalse(store.has_sync_targets())
+
+    async def test_player_name_matches_include_roster_only_and_prefer_latest_per_tag(self):
+        self.client.get_clan = AsyncMock(return_value={
+            'tag': '#CCC', 'name': '星河', 'memberList': [
+                {'tag': '#AAA', 'name': '夜星', 'townHallLevel': 16, 'trophies': 3600, 'expLevel': 175,
+                 'leagueTier': {'name': 'Titan League 25', 'iconUrls': {'small': 'titan-icon'}}},
+                {'tag': '#BBB', 'name': '夜星'},
+            ],
+        })
+        await self.request('GET', '/lookup/clan', tag='#CCC')
+        self.client.get_player = AsyncMock(return_value={'tag': '#BBB', 'name': '朝阳'})
+        await self.request('GET', '/lookup/player', tag='#BBB')
+        result = await self.request('GET', '/lookup/player/matches', name='星')
+        row, = result['items']
+        self.assertEqual((row['tag'], row['clan_name'], row['town_hall'], row['trophies']),
+                         ('#AAA', '星河', 16, 3600))
+        self.assertEqual((row['exp_level'], row['league_name'], row['league_icon_url']),
+                         (175, 'Titan League 25', 'titan-icon'))
+        self.assertEqual(self.service.store.counts()['history'], 1)
+        self.client.get_player.assert_awaited_once()
+
+    async def test_clan_name_matches_forward_cursor_and_do_not_save_partial_profiles(self):
+        self.client._request = AsyncMock(side_effect=[
+            {'items': [
+                {'tag': '#AAA', 'name': '星 & 月', 'clanLevel': 20, 'members': 42, 'clanPoints': 12345},
+                {'tag': '#BBB', 'name': '星 & 月', 'badgeUrls': {'small': 'badge'}},
+            ], 'paging': {'cursors': {'after': 'a+b/='}}},
+            {'items': [{'tag': '#CCC', 'name': '星 & 月'}]},
+        ])
+        path = '/lookup/clan/matches'
+        page = await self.request('GET', path, name='星 & 月')
+        a, b = page['items']
+        self.assertEqual((a['tag'], a['level'], a['member_count'], a['points']), ('#AAA', 20, 42, 12345))
+        self.assertEqual((b['tag'], b['badge_url']), ('#BBB', 'badge'))
+        self.assertEqual(page['after'], 'a+b/=')
+        last = await self.request('GET', path, name='星 & 月', after=page['after'])
+        self.assertEqual(last['items'][0]['tag'], '#CCC')
+        self.assertIsNone(last['after'])
+        self.client._request.assert_awaited_with(
+            'GET', '/clans?' + urlencode({'name': '星 & 月', 'limit': 100, 'after': 'a+b/='}),
+        )
+        self.assertEqual(self.service.store.clan_history(), [])
+        await self.request('GET', path, name='   ', status=422)
+        await self.request('GET', '/lookup/other/matches', name='abc', status=422)
 
     async def test_import_recent_players_only_fills_missing_history(self):
         self.client.get_player = AsyncMock(return_value={'tag': '#AAA', 'name': 'current'})
@@ -101,6 +218,11 @@ class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
         followed = await self.request('POST', '/clans', {'tag': 'CCC', 'fetch_now': False}, status=201)
         self.assertEqual(followed['clan']['level'], 10)
         self.client.get_clan.return_value = {**raw, 'clanLevel': 11}
+        cached = await self.request('GET', '/lookup/clan', tag='CCC')
+        self.assertEqual((cached['level'], cached['source'], cached['followed']), (10, 'database', True))
+        self.assertEqual(cached['member_tags'], ['#AAA'])
+        self.client.get_clan.assert_awaited_once()
+        await self.request('PATCH', '/settings', {'min_update_minutes': 0})
         await self.request('GET', '/lookup/clan', tag='CCC')
         self.assertEqual(store.list_clans()[0]['level'], 11)
         await self.request('DELETE', '/clans/#CCC')
@@ -158,7 +280,7 @@ class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second['clan']['level'], 15)
         self.client.get_clan.assert_awaited_once()
 
-        # Following the clan keeps DB hits free of API calls, while refresh=true explicitly queries API.
+        # Even explicit refresh respects a recent profile.
         await self.request('POST', '/clans', {'tag': '#CCC', 'fetch_now': False}, status=201)
         third = await self.request('GET', '/clans/#CCC/resolve')
         self.assertEqual(third['source'], 'database')
@@ -166,6 +288,10 @@ class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.client.get_clan.assert_awaited_once()
 
         self.client.get_clan.return_value = {**raw_clan, 'clanLevel': 16}
+        cached = await self.request('GET', '/clans/#CCC/resolve', refresh='true')
+        self.assertEqual((cached['source'], cached['clan']['level']), ('database', 15))
+        self.client.get_clan.assert_awaited_once()
+        await self.request('PATCH', '/settings', {'min_update_minutes': 0})
         refreshed = await self.request('GET', '/clans/#CCC/resolve', refresh='true')
         self.assertEqual(refreshed['source'], 'api')
         self.assertEqual(refreshed['clan']['level'], 16)
@@ -185,7 +311,9 @@ class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
         first = await self.request('GET', '/sync/logs')
         self.assertEqual((first['total'], first['pages'], len(first['logs'])), (7, 2, 6))
         self.assertEqual(first['logs'][0]['id'], self.service.job['id'])
-        self.assertEqual(first['logs'][0]['updated_players'], 1)
+        self.assertEqual(first['logs'][0]['updated_players'], 0)
+        self.assertEqual(first['logs'][0]['cached_profiles'], 1)
+        self.assertEqual(self.client.get_player.await_count, 2)
         second = await self.request('GET', '/sync/logs', page=2)
         issues = await self.request('GET', '/sync/logs', issues_only='true')
         self.assertEqual(issues['total'], 1)

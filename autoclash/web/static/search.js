@@ -25,7 +25,8 @@ let groupsList = [
     {key: 'focus_player', name: '关注玩家', is_system: true, count: 0},
 ];
 let activeTab = 'lookup';
-let lookupKind = 'player';
+const lookupPages = {player: createLookupPage('player'), clan: createLookupPage('clan')};
+let lookupPage = lookupPages.player;
 let authMode = 'developer';
 let clanViewMode = loadClanViewMode();
 let pollTimer = null;
@@ -484,8 +485,18 @@ async function loadState(autoSync = false) {
 // ---------- Routing ----------
 function setTabFromHash() {
     const raw = location.hash.replace(/^#\/?/, '').trim();
-    const tab = (STATIC_TABS.has(raw) || isGroupTab(raw)) ? raw : 'lookup';
+    const lookupKind = raw.match(/^lookup\/(player|clan)$/)?.[1];
+    const tab = lookupKind || (!STATIC_TABS.has(raw) && !isGroupTab(raw)) ? 'lookup' : raw;
+    if (activeTab === 'lookup' && (tab !== 'lookup' || lookupPage.kind !== (lookupKind || 'player'))) {
+        if (lookupPage.error && byId('cs-error-text').textContent === lookupPage.error) showBannerError('');
+        closeDialog('player-detail-dialog');
+        closeDialog('clan-detail-dialog');
+    }
     activeTab = tab;
+    if (tab === 'lookup') {
+        showLookupPage(lookupPages[lookupKind || 'player']);
+    }
+    renderLookupStatus();
 
     for (const link of document.querySelectorAll('.cs-nav a')) {
         if (link.dataset.tab === tab) {
@@ -514,66 +525,260 @@ async function refreshCurrentTab() {
 }
 
 // ---------- Lookup Tab ----------
-function setLookupKindUI(kind) {
-    lookupKind = kind;
-    for (const b of document.querySelectorAll('[data-lookup-kind]')) {
-        b.setAttribute('aria-pressed', String(b.dataset.lookupKind === lookupKind));
+// Only the visible page is mounted. The other keeps its form, results and pending requests.
+function createLookupPage(kind) {
+    const root = document.importNode(byId('lookup-page-template').content.firstElementChild, true);
+    const page = {
+        kind, root, input: root.querySelector('#lookup-tag'), submit: root.querySelector('#lookup-submit'),
+        box: root.querySelector('#lookup-result'), request: 0, query: '', detail: null, error: '',
+    };
+    const player = kind === 'player';
+    root.setAttribute('aria-label', player ? '查玩家' : '查部落');
+    page.input.setAttribute('aria-label', player ? '玩家名称或标签' : '部落名称或标签');
+    page.input.placeholder = player ? '玩家名称（仅本地）或标签，如 #QRYU2892P' : '部落名称或标签，如 #Q2JV2JRL';
+    for (const btn of root.querySelectorAll('[data-lookup-kind]')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.lookupKind === kind));
+        btn.onclick = () => { location.hash = '#lookup/' + btn.dataset.lookupKind; };
     }
-    byId('lookup-tag').placeholder = lookupKind === 'player'
-        ? '玩家标签，如 QRYU2892P'
-        : '部落标签，如 Q2JV2JRL';
+    page.input.oninput = () => resetLookup(page);
+    root.querySelector('form').onsubmit = evt => {
+        evt.preventDefault();
+        handleLookup(page);
+    };
+    return page;
+}
+
+function showLookupPage(page) {
+    lookupPage = page;
+    const host = byId('tab-lookup');
+    if (host.firstElementChild !== page.root) host.replaceChildren(page.root);
+    document.querySelector('.cs-nav [data-tab="lookup"]').href = '#lookup/' + page.kind;
+    if (page.error) showBannerError(page.error);
+}
+
+function renderLookupStatus() {
+    const status = byId('lookup-status');
+    const {kind, query} = lookupPage.detail || lookupPage;
+    const message = activeTab === 'lookup' && query
+        ? `正在查询${kind === 'player' ? '玩家' : '部落'} ${query}` : '';
+    if (status.textContent !== message) status.textContent = message;
+    status.hidden = !message;
+}
+
+function setLookupError(page, message) {
+    page.error = message;
+    if (activeTab === 'lookup' && page === lookupPage) showBannerError(message);
+}
+
+function resetLookup(page) {
+    page.request++;
+    page.box.hidden = true;
+    page.box.replaceChildren();
+    page.detail = null;
+    page.query = '';
+    page.submit.disabled = false;
+    if (page.error) setLookupError(page, '');
+    renderLookupStatus();
 }
 
 function triggerOnlineLookup(kind, tag) {
     closeDialog('player-detail-dialog');
     closeDialog('clan-detail-dialog');
-    if (activeTab !== 'lookup') location.hash = '#lookup';
-    setLookupKindUI(kind);
-    byId('lookup-tag').value = tag;
-    byId('lookup-form').requestSubmit();
+    const page = lookupPages[kind];
+    location.hash = '#lookup/' + kind;
+    page.input.value = tag.startsWith('#') ? tag : '#' + tag;
+    handleLookup(page);
 }
 
-async function lookupPlayer(tag) {
-    const player = await api(`/search/lookup/player?tag=${encodeURIComponent(tag)}`);
-    recordRecentLookup('player', player.tag, player.name);
+async function lookupByTag(kind, tag) {
+    const item = await api(`/search/lookup/${kind}?tag=${encodeURIComponent(tag)}`);
+    recordRecentLookup(kind, item.tag, item.name);
     loadState();
-    if (activeTab === 'history') loadPlayers('history');
-    return player;
+    if (kind === 'player' && activeTab === 'history') loadPlayers('history');
+    if (kind === 'clan' && activeTab === 'clan_history') loadClans();
+    return item;
 }
 
-async function handleLookup(evt) {
-    evt.preventDefault();
-    showBannerError('');
-    const tag = byId('lookup-tag').value.trim();
-    if (!tag) return;
-    const btn = byId('lookup-submit');
-    btn.disabled = true;
-    btn.querySelector('span').textContent = '查询中…';
-    const box = byId('lookup-result');
-    box.hidden = true;
+function experienceBadge(level) {
+    const badge = element('span', null, 'cs-exp-badge');
+    badge.title = `经验等级 ${level}`;
+    badge.append(
+        imgEl('/search_icons/player/info/exp_icon.png?v=2', '', '经验等级'),
+        element('span', String(level)),
+    );
+    return badge;
+}
+
+// Accent colors follow the roofs and trim of the local town hall icons (TH1–19).
+const TOWN_HALL_COLORS = [
+    null, '#cc8e28', '#cf8726', '#d18a22', '#cb7b1d', '#c68024', '#ad801d', '#9b7725', '#ac6737',
+    '#554b4a', '#c63a26', '#c36638', '#2675c5', '#078696', '#21825c', '#7548b8', '#ce5923',
+    '#44535b', '#4056c4', '#ae7920',
+];
+
+function matchChip(text, icon = '', accent = '') {
+    const chip = element('span', null, 'cs-meta-chip');
+    if (icon) chip.append(imgEl(icon));
+    chip.append(document.createTextNode(text));
+    if (accent) {
+        chip.classList.add('cs-match-level');
+        chip.style.setProperty('--level-color', accent);
+    }
+    return chip;
+}
+
+function buildMatchStats(kind, item) {
+    const stats = element('span', null, 'cs-profile-meta-pills cs-match-stats');
+    if (kind === 'clan') {
+        const color = `hsl(${195 + item.level * 7} 68% 45%)`;
+        const members = matchChip(`${item.member_count}/50`);
+        members.title = '部落成员数';
+        stats.append(
+            matchChip(`${item.level}级`, '', color),
+            members,
+            matchChip(`奖杯 ${item.points}`, '/search_icons/clan/info/trophy.png?v=2'),
+            matchChip(translated('locations', item.location) || '未设置'),
+        );
+    } else {
+        if (item.town_hall) {
+            stats.append(matchChip(`${item.town_hall}本`, '', TOWN_HALL_COLORS[item.town_hall]));
+        }
+        if (item.league_name != null || item.league_icon_url) {
+            const league = playerLeague(item);
+            stats.append(matchChip(league.label || '未进入联赛', league.icon));
+        }
+        if (item.clan_name) stats.append(matchChip(item.clan_name));
+        if (!stats.childElementCount) stats.append(matchChip('仅有名称和标签'));
+    }
+    return stats;
+}
+
+function buildLookupMatch(kind, item) {
+    const player = kind === 'player';
+    const card = element('button', null, 'cs-lookup-match');
+    card.type = 'button';
+    const icon = player ? catalog?.icons?.town_hall?.[item.town_hall] : assetUrl(item.badge_url);
+    if (icon) card.append(imgEl(icon, 'cs-clan-badge'));
+    const body = element('span', null, 'cs-match-body');
+    const title = element('span', null, 'cs-match-title');
+    const name = element('span', null, 'cs-match-name');
+    if (player && item.exp_level) name.append(experienceBadge(item.exp_level));
+    name.append(element('strong', item.name));
+    title.append(name, element('code', item.tag, 'cs-code-pill'));
+    body.append(title, buildMatchStats(kind, item));
+    const arrow = element('span', '›', 'cs-match-arrow');
+    arrow.setAttribute('aria-hidden', 'true');
+    card.append(body, arrow);
+    card.onclick = () => showLookupDetail(lookupPages[kind], kind, item, card);
+    return card;
+}
+
+async function showLookupDetail(page, kind, item, card = null) {
+    if (page.detail) return;
+    const detail = {kind, query: item.name || item.tag};
+    page.detail = detail;
+    setLookupError(page, '');
+    renderLookupStatus();
     try {
-        if (lookupKind === 'player') {
-            const player = await lookupPlayer(tag);
-            box.replaceChildren(buildPlayerDetailNode(player, {inline: true}));
-            box.hidden = false;
+        const fresh = await lookupByTag(kind, item.tag);
+        if (page.detail !== detail) return;
+        const updated = card && buildLookupMatch(kind, fresh);
+        if (card) card.replaceWith(updated);
+        if (activeTab !== 'lookup' || lookupPage !== page) return;
+        updated?.focus({preventScroll: true});
+        if (kind === 'player') {
+            openPlayerDetailDialog(fresh);
         } else {
-            const clan = await api(`/search/lookup/clan?tag=${encodeURIComponent(tag)}`);
-            recordRecentLookup('clan', clan.tag, clan.name);
-            loadState();
-            if (activeTab === 'clan_history') loadClans();
-            box.replaceChildren(buildOnlineClanCard(clan));
-            box.hidden = false;
+            byId('clan-detail-dialog').setAttribute('aria-label', `部落详情 · ${fresh.name || fresh.tag}`);
+            byId('cd-body').replaceChildren(buildOnlineClanCard(fresh, {inline: false}));
+            openDialog('clan-detail-dialog');
         }
     } catch (err) {
-        showBannerError(err.message);
+        if (page.detail === detail) setLookupError(page, err.message);
     } finally {
-        btn.disabled = false;
-        btn.querySelector('span').textContent = '立即查询';
+        if (page.detail === detail) {
+            page.detail = null;
+            renderLookupStatus();
+        }
     }
 }
 
-function buildOnlineClanCard(clan) {
-    const card = element('div', null, 'cs-detail-card');
+async function showLookupMatches(view, name, request) {
+    const {kind, box} = view;
+    const player = kind === 'player';
+    const head = buildSectionHead(player ? '本地玩家' : '部落', 0);
+    const count = head.querySelector('.cs-section-badge');
+    count.setAttribute('role', 'status');
+    head.append(element('span', '点击查看详情', 'muted'));
+    const grid = element('div', null, 'cs-lookup-grid');
+    const params = new URLSearchParams({name});
+    const tags = new Set();
+    const cursors = new Set();
+    while (true) {
+        const page = await api(`/search/lookup/${kind}/matches?${params}`);
+        if (request !== view.request) return;
+        for (const item of page.items) {
+            if (tags.has(item.tag)) continue;
+            tags.add(item.tag);
+            grid.append(buildLookupMatch(kind, item));
+        }
+        if (tags.size) {
+            count.textContent = `${tags.size} 项`;
+            if (box.hidden) {
+                box.replaceChildren(head, grid);
+                box.hidden = false;
+            }
+        }
+        if (!page.after || !page.items.length) break;
+        if (cursors.has(page.after)) throw new Error('部落查询分页重复，结果可能不完整。');
+        cursors.add(page.after);
+        params.set('after', page.after);
+    }
+    if (!tags.size) {
+        const empty = element('div', null, 'panel cs-empty-state');
+        empty.setAttribute('role', 'status');
+        empty.append(element('strong', player ? '本地没有匹配的玩家' : '没有匹配的部落'),
+            element('p', player ? '输入带 # 的玩家标签在线查询，成功后就能按名称找到该玩家。'
+                : '请换个名称，或输入带 # 的部落标签。', 'muted'));
+        box.replaceChildren(empty);
+        box.hidden = false;
+    }
+}
+
+async function handleLookup(page) {
+    resetLookup(page);
+    const query = page.input.value.trim();
+    if (!query) return;
+    const {kind, box, request} = page;
+    page.query = query;
+    page.submit.disabled = true;
+    renderLookupStatus();
+    try {
+        if (!query.startsWith('#')) {
+            await showLookupMatches(page, query, request);
+            return;
+        }
+        const item = await lookupByTag(kind, query);
+        if (request !== page.request) return;
+        box.replaceChildren(kind === 'player' ? buildPlayerDetailNode(item, {inline: true}) : buildOnlineClanCard(item));
+        box.hidden = false;
+    } catch (err) {
+        if (request === page.request) setLookupError(page, err.message);
+    } finally {
+        if (request === page.request) {
+            page.query = '';
+            page.submit.disabled = false;
+            renderLookupStatus();
+        }
+    }
+}
+
+function localProfileBadge(item) {
+    return element('span', `本地资料 · ${formatDateTime(item.updated_at)}`, 'cs-count-pill');
+}
+
+function buildOnlineClanCard(clan, {inline = true} = {}) {
+    const card = element('div', null, inline ? 'cs-detail-card' : '');
 
     const banner = element('div', null, 'cs-profile-banner');
     const title = element('div', null, 'cs-detail-title');
@@ -586,6 +791,7 @@ function buildOnlineClanCard(clan) {
     const idCol = element('div', null, 'cs-profile-id');
     const nameRow = element('div', null, 'cs-profile-name-row');
     nameRow.append(element('h3', clan.name || clan.tag), copyTagButton(clan.tag));
+    if (clan.source === 'database') nameRow.append(localProfileBadge(clan));
 
     const metaPills = element('div', null, 'cs-profile-meta-pills');
     metaPills.append(
@@ -626,7 +832,7 @@ function buildOnlineClanCard(clan) {
     banner.append(title, actions);
     card.append(banner);
 
-    const body = element('div', null, 'cs-detail-body-pad');
+    const body = element('div', null, inline ? 'cs-detail-body-pad' : '');
     body.append(buildClanStatsGrid(clan));
     if (clan.description) body.append(element('p', clan.description, 'cs-desc'));
 
@@ -664,7 +870,7 @@ function buildOnlineClanCard(clan) {
             const nameTd = element('td', null, 'align-left');
             const nameBtn = element('button', m.name, 'cs-row-link');
             nameBtn.type = 'button';
-            nameBtn.onclick = () => lookupAndShowPlayerModal(m.tag);
+            nameBtn.onclick = () => showLookupDetail(lookupPages.clan, 'player', m);
             nameTd.append(nameBtn);
             r.append(nameTd);
 
@@ -692,7 +898,7 @@ function buildOnlineClanCard(clan) {
             const opTd = element('td');
             const detailBtn = element('button', '查看档案', 'plain op-detail');
             detailBtn.type = 'button';
-            detailBtn.onclick = () => lookupAndShowPlayerModal(m.tag);
+            detailBtn.onclick = () => showLookupDetail(lookupPages.clan, 'player', m);
             opTd.append(detailBtn);
             r.append(opTd);
             tbody.append(r);
@@ -725,16 +931,6 @@ async function importRecentLookups() {
         try { localStorage.setItem(marker, '1'); } catch {}
     }
     if (imported) await loadState();
-}
-
-async function lookupAndShowPlayerModal(tag) {
-    showBannerError('');
-    try {
-        const player = await lookupPlayer(tag);
-        openPlayerDetailDialog(player);
-    } catch (err) {
-        showBannerError(err.message);
-    }
 }
 
 // ---------- Player Detail Renderer (shared by Lookup & Modal) ----------
@@ -785,15 +981,7 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
     const idCol = element('div', null, 'cs-profile-id');
     const nameRow = element('div', null, 'cs-profile-name-row cs-player-name-row');
     const nameMain = element('div', null, 'cs-player-name-main');
-    if (player.exp_level) {
-        const expBadge = element('span', null, 'cs-exp-badge');
-        expBadge.title = `经验等级 ${player.exp_level}`;
-        expBadge.append(
-            imgEl('/search_icons/player/info/exp_icon.png?v=2', '', '经验等级'),
-            element('span', String(player.exp_level)),
-        );
-        nameMain.append(expBadge);
-    }
+    if (player.exp_level) nameMain.append(experienceBadge(player.exp_level));
     nameMain.append(element('h3', player.name || player.tag), copyTagButton(player.tag));
 
     // Group membership action buttons (kept right-aligned on the player name row without wrapping)
@@ -855,6 +1043,7 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
         metaPills.append(element('span', warIn ? '部落战：参战' : '部落战：休战', `cs-meta-chip ${warIn ? 'war-in' : 'war-out'}`));
     }
     appendLabels(metaPills, 'player_labels', payload.labels);
+    if (player.source === 'database') metaPills.append(localProfileBadge(player));
     if (player.email) metaPills.append(element('span', `邮箱：${player.email}`, 'cs-meta-chip'));
     if (player.bind_date) metaPills.append(element('span', `绑定：${player.bind_date}`, 'cs-meta-chip'));
     if (player.note) metaPills.append(element('span', `备注：${player.note}`, 'cs-meta-chip'));
@@ -1221,8 +1410,7 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
 }
 
 function openPlayerDetailDialog(player) {
-    byId('pd-title').textContent = player.name || player.tag;
-    byId('pd-tag').textContent = player.tag;
+    byId('player-detail-dialog').setAttribute('aria-label', `玩家详情 · ${player.name || player.tag}`);
     byId('pd-body').replaceChildren(buildPlayerDetailNode(player));
     openDialog('player-detail-dialog');
 }
@@ -2304,8 +2492,7 @@ async function openClanByTag(tag, {clanName = '', inDb = false, refresh = false}
     showBannerError('');
     const showLoadingModal = !inDb && !refresh;
     if (showLoadingModal) {
-        byId('cd-title').textContent = clanName || tag;
-        byId('cd-tag').textContent = tag;
+        byId('clan-detail-dialog').setAttribute('aria-label', `部落详情 · ${clanName || tag}`);
         byId('cd-body').replaceChildren(
             element('p', '本地数据库暂无此部落，正在通过官方 API 查询…', 'placeholder'),
         );
@@ -2347,12 +2534,13 @@ function renderClanDetailBody() {
     if (!activeClanDetail) return;
     const {clan, members, war_log_count, focus_tags} = activeClanDetail;
     const focusSet = new Set(focus_tags || []);
-    byId('cd-title').textContent = clan.name || clan.tag;
-    byId('cd-tag').textContent = clan.tag;
+    byId('clan-detail-dialog').setAttribute('aria-label', `部落详情 · ${clan.name || clan.tag}`);
 
     const root = element('div');
     if (!clan.updated_at && !clan.followed) {
-        root.append(element('p', '这条旧记录只保存了部落名称和标签。', 'muted'), copyTagButton(clan.tag));
+        const summary = element('div', null, 'cs-profile-name-row cs-profile-summary');
+        summary.append(element('h3', clan.name || '部落详情'), copyTagButton(clan.tag));
+        root.append(summary, element('p', '这条旧记录只保存了部落名称和标签。', 'muted'));
         byId('cd-body').replaceChildren(root);
         return;
     }
@@ -2368,6 +2556,7 @@ function renderClanDetailBody() {
     const idCol = element('div', null, 'cs-profile-id');
     const nameRow = element('div', null, 'cs-profile-name-row');
     nameRow.append(element('h3', clan.name || clan.tag), copyTagButton(clan.tag));
+    if (activeClanDetail.source === 'database') nameRow.append(localProfileBadge(clan));
     const badges = element('div', null, 'cs-war-badges');
     badges.append(
         element('span', `胜 ${clan.war_wins}`, 'cs-pill win'),
@@ -2418,7 +2607,7 @@ function renderClanDetailBody() {
 
     const refreshBtn = element('button', '刷新数据');
     refreshBtn.type = 'button';
-    refreshBtn.title = '从官方 API 重新拉取该部落最新信息';
+    refreshBtn.title = '更新部落资料，最小更新间隔内使用本地数据';
     refreshBtn.onclick = async () => {
         refreshBtn.disabled = true;
         refreshBtn.textContent = '刷新中…';
@@ -3018,6 +3207,7 @@ function renderConfigTab() {
     if (!scheduleDirty) {
         byId('cfg-schedule-form').elements.mode.value = savedScheduleMode();
         byId('cfg-sync-time').value = appState.daily_sync_time || '08:00';
+        byId('cfg-min-update-minutes').value = appState.min_update_minutes ?? 15;
         renderSchedule();
     }
     byId('cfg-last-sync').textContent = last_sync_at
@@ -3046,11 +3236,11 @@ function renderSchedule() {
     const timed = mode === 'timed';
     byId('cfg-time-field').hidden = !timed;
     byId('cfg-sync-time').disabled = !timed;
-    const needsRestart = timed && appState?.daily_sync_time === undefined;
+    const needsRestart = appState?.min_update_minutes === undefined;
     byId('cfg-schedule-save').disabled = !scheduleDirty || needsRestart;
     const help = byId('cfg-schedule-help');
     if (needsRestart) {
-        help.textContent = '请重启本机控制台服务并刷新页面，以启用每日定时更新。';
+        help.textContent = '请重启本机控制台服务并刷新页面，以启用最小更新间隔。';
     } else if (timed) {
         help.textContent = '每天按本机时间更新所有分组和关注部落。请保持控制台运行，浏览器可关闭。';
     } else if (mode === 'open') {
@@ -3070,13 +3260,17 @@ function renderSchedule() {
 async function saveSchedule(evt) {
     evt.preventDefault();
     const mode = byId('cfg-schedule-form').elements.mode.value;
-    const body = {auto_daily_sync: mode !== 'off'};
+    const body = {
+        auto_daily_sync: mode !== 'off',
+        min_update_minutes: byId('cfg-min-update-minutes').valueAsNumber,
+    };
     if (mode === 'timed') body.daily_sync_time = byId('cfg-sync-time').value;
     else if (mode === 'open' && appState?.daily_sync_time) body.daily_sync_time = '';
     showBannerError('');
     byId('cfg-schedule-save').disabled = true;
     byId('cfg-sync-mode').disabled = true;
     byId('cfg-sync-time').disabled = true;
+    byId('cfg-min-update-minutes').disabled = true;
     try {
         const st = await api('/search/settings', 'PATCH', body);
         scheduleDirty = false;
@@ -3086,6 +3280,7 @@ async function saveSchedule(evt) {
         renderSchedule();
     } finally {
         byId('cfg-sync-mode').disabled = false;
+        byId('cfg-min-update-minutes').disabled = false;
     }
 }
 
@@ -3161,7 +3356,10 @@ function bindEvents() {
         if (activeTab === 'config') loadState();
     });
 
-    byId('cs-error-close').addEventListener('click', () => showBannerError(''));
+    byId('cs-error-close').addEventListener('click', () => {
+        if (activeTab === 'lookup') lookupPage.error = '';
+        showBannerError('');
+    });
 
     for (const btn of document.querySelectorAll('[data-close-dialog]')) {
         btn.addEventListener('click', () => closeDialog(btn.dataset.closeDialog));
@@ -3174,11 +3372,7 @@ function bindEvents() {
         });
     }
 
-    // Lookup controls
-    for (const btn of document.querySelectorAll('[data-lookup-kind]')) {
-        btn.addEventListener('click', () => setLookupKindUI(btn.dataset.lookupKind));
-    }
-    byId('lookup-form').addEventListener('submit', handleLookup);
+    showLookupPage(/^#\/?lookup\/clan$/.test(location.hash) ? lookupPages.clan : lookupPages.player);
 
     // Global sync
     byId('cs-sync-all').addEventListener('click', () => startSync('all'));
@@ -3348,7 +3542,8 @@ function bindEvents() {
         if (!appState) return;
         const savedMode = savedScheduleMode();
         scheduleDirty = byId('cfg-schedule-form').elements.mode.value !== savedMode
-            || (savedMode === 'timed' && byId('cfg-sync-time').value !== appState.daily_sync_time);
+            || (savedMode === 'timed' && byId('cfg-sync-time').value !== appState.daily_sync_time)
+            || byId('cfg-min-update-minutes').valueAsNumber !== appState.min_update_minutes;
         renderSchedule();
     });
     byId('cfg-schedule-form').addEventListener('submit', saveSchedule);

@@ -83,6 +83,7 @@
         <main class="main cs-main" aria-label="数据查询">
             <header class="page-head cs-page-head">
                 <h1 id="cs-title">在线查询</h1>
+                <span id="lookup-status" class="cs-banner info" role="status" aria-atomic="true" hidden></span>
                 <div id="cs-banner-error" class="cs-banner error" role="alert" hidden>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3.5v.2"/></svg>
                     <button type="button" id="cs-error-text" class="cs-notice-text" popovertarget="notice-details"></button>
@@ -99,26 +100,28 @@
             </header>
 
             <!-- 1. 在线查询 -->
-            <section id="tab-lookup" class="cs-tab">
-                <div class="panel cs-lookup-panel">
-                    <form id="lookup-form" class="cs-lookup-bar">
-                        <div class="segmented cs-lookup-seg" role="group" aria-label="查询类型">
-                            <button type="button" class="seg-btn" data-lookup-kind="player" aria-pressed="true">查玩家</button>
-                            <button type="button" class="seg-btn" data-lookup-kind="clan" aria-pressed="false">查部落</button>
-                        </div>
-                        <div class="cs-tag-input-wrap">
-                            <span class="cs-tag-prefix" aria-hidden="true">#</span>
-                            <input id="lookup-tag" type="text" aria-label="玩家或部落标签" placeholder="玩家标签，如 QRYU2892P" autocomplete="off" spellcheck="false">
-                        </div>
-                        <button type="submit" id="lookup-submit" class="primary cs-lookup-btn">
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
-                            <span>立即查询</span>
-                        </button>
-                    </form>
-                </div>
+            <section id="tab-lookup" class="cs-tab"></section>
+            <template id="lookup-page-template">
+                <section class="cs-lookup-page">
+                    <div class="panel cs-lookup-panel">
+                        <form id="lookup-form" class="cs-lookup-bar">
+                            <div class="segmented cs-lookup-seg" role="group" aria-label="查询类型">
+                                <button type="button" class="seg-btn" data-lookup-kind="player" aria-pressed="true">查玩家</button>
+                                <button type="button" class="seg-btn" data-lookup-kind="clan" aria-pressed="false">查部落</button>
+                            </div>
+                            <div class="cs-tag-input-wrap">
+                                <input id="lookup-tag" type="text" aria-label="玩家名称或标签" placeholder="玩家名称（仅本地）或标签，如 #QRYU2892P" autocomplete="off" spellcheck="false" required>
+                            </div>
+                            <button type="submit" id="lookup-submit" class="primary cs-lookup-btn">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+                                <span>立即查询</span>
+                            </button>
+                        </form>
+                    </div>
 
-                <div id="lookup-result" class="cs-lookup-result" hidden></div>
-            </section>
+                    <div id="lookup-result" class="cs-lookup-result" hidden></div>
+                </section>
+            </template>
 
             <!-- 2. 玩家列表（历史玩家 / 我的玩家 / 关注玩家 / 自定义分组 共用视图） -->
             <section id="tab-players" class="cs-tab" hidden>
@@ -316,6 +319,11 @@
                                 <input type="time" id="cfg-sync-time" required value="08:00" disabled>
                             </label>
                             <p id="cfg-schedule-help" class="cs-form-tip"></p>
+                            <label class="cs-field" id="cfg-interval-field">
+                                <span>最小更新间隔（分钟）</span>
+                                <input type="number" id="cfg-min-update-minutes" min="0" step="1" required value="15" aria-describedby="cfg-interval-help">
+                            </label>
+                            <p class="cs-form-tip muted" id="cfg-interval-help">同一玩家或部落在间隔内直接使用本地资料。设为 0 可关闭限制。</p>
                             <div class="cs-form-actions">
                                 <span id="cfg-schedule-status" role="status"></span>
                                 <button type="submit" id="cfg-schedule-save" class="accent-outline" disabled>保存设置</button>
@@ -432,30 +440,18 @@
     </dialog>
 
     <!-- 玩家详情弹窗 -->
-    <dialog id="player-detail-dialog" class="dialog cs-dialog cs-dialog-xl" aria-labelledby="pd-title">
-        <header class="dialog-head">
-            <div class="heading">
-                <h2 id="pd-title">玩家详情</h2>
-                <code id="pd-tag" class="cs-code-pill"></code>
-            </div>
-            <button type="button" class="icon-btn" data-close-dialog="player-detail-dialog" aria-label="关闭">
-                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
-            </button>
-        </header>
+    <dialog id="player-detail-dialog" class="dialog cs-dialog cs-dialog-xl cs-profile-dialog" aria-label="玩家详情">
+        <button type="button" class="icon-btn" data-close-dialog="player-detail-dialog" aria-label="关闭">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
         <div class="dialog-body cs-dialog-scroll" id="pd-body"></div>
     </dialog>
 
     <!-- 部落详情弹窗 -->
-    <dialog id="clan-detail-dialog" class="dialog cs-dialog cs-dialog-xl" aria-labelledby="cd-title">
-        <header class="dialog-head">
-            <div class="heading">
-                <h2 id="cd-title">部落详情</h2>
-                <code id="cd-tag" class="cs-code-pill"></code>
-            </div>
-            <button type="button" class="icon-btn" data-close-dialog="clan-detail-dialog" aria-label="关闭">
-                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
-            </button>
-        </header>
+    <dialog id="clan-detail-dialog" class="dialog cs-dialog cs-dialog-xl cs-profile-dialog" aria-label="部落详情">
+        <button type="button" class="icon-btn" data-close-dialog="clan-detail-dialog" aria-label="关闭">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
         <div class="dialog-body cs-dialog-scroll" id="cd-body"></div>
     </dialog>
 

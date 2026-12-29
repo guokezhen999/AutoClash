@@ -45,6 +45,7 @@ class SyncTest(unittest.IsolatedAsyncioTestCase):
         return {m['tag']: m['trophies'] for m in self.db.list_clan_members('#CCC')}
 
     async def test_members_preserve_failed_details_and_remove_departed(self):
+        self.svc.set_auto_daily_sync(False, min_update_minutes=0)
         self.seed_clan()
         self.client.get_player.side_effect = [{**A, 'trophies': 999}, ClashApiError('timeout')]
         job = await self.sync('clans')
@@ -67,6 +68,16 @@ class SyncTest(unittest.IsolatedAsyncioTestCase):
         await self.sync('clans')
         self.assertEqual(self.members(), {})
 
+    async def test_incomplete_cached_roster_keeps_existing_members_without_another_request(self):
+        self.seed_clan()
+        self.client.get_clan.return_value = {'tag': '#CCC', 'name': 'Clan'}
+        await self.svc.lookup_clan('#CCC')
+        job = await self.sync('clans')
+        self.assertEqual(job['cached_profiles'], 3)
+        self.client.get_clan.assert_awaited_once()
+        self.client.get_player.assert_not_awaited()
+        self.assertEqual(self.members(), {'#AAA': 123, '#BBB': 456})
+
     async def test_one_fetch_per_tag_and_independent_group_snapshots(self):
         for group in (GROUP, 'focus_player'):
             self.db.add_player(group, '#AAA', note=group)
@@ -83,6 +94,63 @@ class SyncTest(unittest.IsolatedAsyncioTestCase):
         for group in (GROUP, 'focus_player'):
             self.assertEqual(self.db.get_player(group, '#AAA')['note'], group)
         self.assertIsNotNone(self.svc.state()['last_sync_at'])
+
+    async def test_cached_clan_and_members_have_independent_intervals_and_daily_snapshots(self):
+        self.client.get_clan.return_value = {**CLAN, 'isWarLogPublic': True}
+        self.client.get_player.side_effect = [A, B, {**A, 'trophies': 999}]
+        with (
+            patch('autoclash.search.store._now_iso', return_value='2026-12-29T23:45:00+00:00') as now,
+            patch('autoclash.search.service._today_local', return_value='2026-12-29') as day,
+        ):
+            await self.svc.lookup_player('#AAA')
+            now.return_value = '2026-12-29T23:55:00+00:00'
+            await self.svc.lookup_clan('#CCC')
+            await self.svc.add_clan('#CCC')
+            await self.svc.add_player(GROUP, '#AAA')
+            self.db.add_player('focus_player', '#AAA')
+            first = await self.sync()
+            self.assertEqual((first['cached_profiles'], first['updated_members']), (2, 1))
+            self.assertEqual(self.members(), {'#AAA': 123, '#BBB': 456})
+            self.assertEqual(self.db.counts()['snapshots'], 2)
+            self.client.get_clan.assert_awaited_once()
+            self.client.get_war_log.assert_not_awaited()
+            self.assertEqual(self.client.get_player.await_count, 2)
+
+            now.return_value = '2026-12-30T00:01:00+00:00'
+            day.return_value = '2026-12-30'
+            second = await self.sync()
+            self.assertEqual((second['cached_profiles'], second['updated_members']), (2, 1))
+            self.assertEqual(self.members(), {'#AAA': 999, '#BBB': 456})
+            self.assertEqual(self.db.counts()['snapshots'], 4)
+            self.assertEqual(self.db.db.execute('SELECT COUNT(*) FROM clan_snapshots').fetchone()[0], 2)
+            self.assertEqual(self.db.get_clan('#CCC')['updated_at'], '2026-12-29T23:55:00+00:00')
+            self.client.get_clan.assert_awaited_once()
+            self.client.get_player.assert_awaited_with('#AAA')
+
+            cached = await self.sync()
+            self.assertEqual((cached['result'], cached['cached_profiles']), ('success', 3))
+            self.assertEqual(self.svc.state()['last_sync_date'], '2026-12-30')
+            self.assertEqual(self.client.get_player.await_count, 3)
+            self.assertEqual(self.db.get_player(GROUP, '#AAA')['updated_at'], now.return_value)
+
+            now.return_value = '2026-12-30T00:02:00+00:00'
+            self.svc.set_auto_daily_sync(False, min_update_minutes=5)
+            self.client.get_player.side_effect = [B]
+            expired = await self.sync('clans')
+            self.assertEqual((expired['updated_clans'], expired['updated_members'], expired['cached_profiles']),
+                             (1, 1, 1))
+            self.client.get_player.assert_awaited_with('#BBB')
+            self.assertEqual(self.client.get_clan.await_count, 2)
+            self.client.get_war_log.assert_awaited_once()
+
+    async def test_tag_change_reuses_shared_profile_without_resetting_its_age(self):
+        self.db.add_player(GROUP, '#AAA')
+        self.db.record_player_lookup(normalize_player_payload(B))
+        before = self.db.player_history()[0]['updated_at']
+        result = await self.svc.edit_and_refresh_player(GROUP, '#AAA', new_tag='#BBB')
+        self.assertEqual((result['player']['name'], result['player']['updated_at']), ('Bob', before))
+        self.assertEqual(self.db.counts()['snapshots'], 1)
+        self.client.get_player.assert_not_awaited()
 
     async def test_failure_does_not_advance_success_and_first_open_can_retry(self):
         self.db.add_player(GROUP, '#AAA')
@@ -147,6 +215,7 @@ class SyncTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.db.counts()['snapshots'], 0)
 
     async def test_deleted_clan_cannot_receive_late_members_or_logs(self):
+        self.svc.set_auto_daily_sync(False, min_update_minutes=0)
         self.seed_clan()
         self.client.get_clan.return_value = {**CLAN, 'isWarLogPublic': True}
 
@@ -250,6 +319,16 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ClashAuthError):
                 auth._login_developer_sync('test@example.org', 'test')
         self.assertEqual([call.args[1] for call in post.call_args_list], ['/login', '/apikey/list'])
+
+    async def test_concurrent_identical_profile_requests_share_one_fetch(self):
+        client = ClashApiClient()
+        client._request = AsyncMock(return_value=A)
+        await asyncio.gather(client.get_player('aaa'), client.get_player('#AAA'), client.get_players(['#AAA']))
+        client._request.assert_awaited_once_with('GET', '/players/%23AAA')
+        await asyncio.gather(client.get_clan('aaa'), client.get_clan('#AAA'))
+        self.assertEqual(client._request.await_count, 2)
+        await client.get_player('aaa')
+        self.assertEqual(client._request.await_count, 3)
 
     async def test_batch_concurrency_is_bounded_and_order_is_stable(self):
         client = ClashApiClient()

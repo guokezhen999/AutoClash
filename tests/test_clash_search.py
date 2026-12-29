@@ -425,9 +425,10 @@ class StoreAndServiceTest(unittest.IsolatedAsyncioTestCase):
         now = datetime(2026, 12, 29, 8, 59)
         with (
             patch('autoclash.search.service._local_minute', return_value=now) as clock,
+            patch('autoclash.search.store._now_iso', side_effect=lambda: clock.return_value.isoformat() + '+00:00'),
             patch.object(self.client, 'get_player', AsyncMock(return_value=SAMPLE_PLAYER_RAW)) as fetch,
         ):
-            state = self.service.set_auto_daily_sync(True, '09:00')
+            state = self.service.set_auto_daily_sync(True, '09:00', min_update_minutes=30)
             self.assertEqual(state['next_sync_at'], '2026-12-29 09:00')
             self.assertFalse(self.service.maybe_auto_daily_sync())
             self.assertFalse(self.service.maybe_auto_daily_sync(scheduled=True))
@@ -439,19 +440,21 @@ class StoreAndServiceTest(unittest.IsolatedAsyncioTestCase):
             await self.service.task
             self.assertTrue(self.service.maybe_auto_daily_sync(scheduled=True))
             await self.service.task
-            self.assertEqual(fetch.await_count, 2)
+            fetch.assert_awaited_once()
+            self.assertEqual(self.service.job['cached_profiles'], 1)
             self.assertFalse(self.service.maybe_auto_daily_sync(scheduled=True))
 
             await self.service.close()
             reopened = SearchService(SearchStore(self.store.path), self.client)
             self.addAsyncCleanup(reopened.close)
             self.assertEqual(reopened.state()['next_sync_at'], '2026-12-30 09:00')
+            self.assertEqual(reopened.state()['min_update_minutes'], 30)
             self.assertFalse(reopened.maybe_auto_daily_sync(scheduled=True))
             clock.return_value = datetime(2027, 1, 1, 10, 30)
             reopened.start_scheduler()
             await asyncio.sleep(0)
             await reopened.task
-            self.assertEqual(fetch.await_count, 3)
+            self.assertEqual(fetch.await_count, 2)
             self.assertEqual(reopened.state()['next_sync_at'], '2027-01-02 09:00')
             await reopened.close()
             self.assertTrue(reopened.scheduler.cancelled())

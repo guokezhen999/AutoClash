@@ -31,8 +31,9 @@ class TestConnectionBody(_Strict):
 
 
 class SettingsBody(_Strict):
-    auto_daily_sync: bool
+    auto_daily_sync: bool | None = None
     daily_sync_time: str | None = None
+    min_update_minutes: int | None = Field(default=None, ge=0, strict=True)
 
 
 class PlayerCreateBody(_Strict):
@@ -177,7 +178,17 @@ async def search_test_connection(request: Request, body: TestConnectionBody | No
 
 @router.patch('/api/search/settings')
 async def search_update_settings(request: Request, body: SettingsBody):
-    return _svc(request).set_auto_daily_sync(body.auto_daily_sync, body.daily_sync_time)
+    svc = _svc(request)
+    enabled = svc.schedule.enabled if body.auto_daily_sync is None else body.auto_daily_sync
+    return svc.set_auto_daily_sync(enabled, body.daily_sync_time, body.min_update_minutes)
+
+
+@router.get('/api/search/lookup/{kind}/matches')
+async def search_lookup_matches(
+    request: Request, kind: Literal['player', 'clan'], name: str = Query(..., min_length=1),
+    after: str | None = None,
+):
+    return await _svc(request).lookup_matches(kind, name, after)
 
 
 @router.get('/api/search/lookup/player')

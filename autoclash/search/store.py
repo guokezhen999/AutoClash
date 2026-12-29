@@ -13,6 +13,7 @@ from autoclash.search.normalize import extract_metric_value, normalize_tag
 from autoclash.search.schema import PROFILE_FIELDS, SNAPSHOT_FIELDS, SNAPSHOT_METRICS, initialize, payload_id
 
 SYNC_LOG_LIMIT = 100
+DEFAULT_MIN_UPDATE_MINUTES = 15
 
 _GROUP_PLAYERS = f"""
     SELECT m.*, p.updated_at, d.payload_json,
@@ -65,10 +66,25 @@ _HISTORY_PLAYERS = f"""
 _SAVE_SNAPSHOT = _upsert_sql(
     'player_snapshots', ('group_type', 'tag', 'snapshot_date'), (*SNAPSHOT_FIELDS, 'payload_id', 'recorded_at'),
 )
+_SAVE_CLAN_SNAPSHOT = _upsert_sql(
+    'clan_snapshots', ('tag', 'snapshot_date'),
+    ('name', 'level', 'member_count', 'points', 'builder_base_points', 'capital_peak_level',
+     'capital_points', 'war_win_streak', 'war_wins', 'war_losses', 'war_ties', 'payload_json', 'recorded_at'),
+)
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _within_interval(updated_at: str | None, now: datetime, minutes: int) -> bool:
+    if not updated_at:
+        return False
+    try:
+        age = now - datetime.fromisoformat(updated_at)
+    except (ValueError, TypeError):
+        return False
+    return 0 <= age.total_seconds() < minutes * 60
 
 
 def _today_local() -> str:
@@ -230,6 +246,29 @@ class SearchStore:
                 values.items(),
             )
 
+    @property
+    def min_update_minutes(self) -> int:
+        return int(self.get_meta('min_update_minutes', str(DEFAULT_MIN_UPDATE_MINUTES)))
+
+    def is_recent(self, updated_at: str | None) -> bool:
+        return _within_interval(updated_at, datetime.fromisoformat(_now_iso()), self.min_update_minutes)
+
+    def recent_players(self, tags: list[str], *, with_payload: bool = False) -> dict[str, dict[str, Any]]:
+        """Only full profiles count. Batch snapshots can reuse payload IDs without decoding JSON."""
+        minutes = self.min_update_minutes
+        if not tags or not minutes:
+            return {}
+        now = datetime.fromisoformat(_now_iso())
+        fields = 'p.*, d.payload_json' if with_payload else 'p.*'
+        rows = self.db.execute(
+            f"""SELECT {fields} FROM players p JOIN player_payloads d ON d.id=p.payload_id
+                WHERE p.tag IN ({','.join('?' for _ in tags)}) AND p.updated_at IS NOT NULL""", tags,
+        )
+        return {
+            row['tag']: _row_to_player(row) if with_payload else dict(row)
+            for row in rows if _within_interval(row['updated_at'], now, minutes)
+        }
+
     # ---------- Completed refreshes ----------
     def record_sync(self, job: dict[str, Any]) -> int:
         # Keep large failed batches bounded without losing the total failure count.
@@ -291,6 +330,40 @@ class SearchStore:
             player['partial'] = row['payload_json'] is None
             players.append(player)
         return players
+
+    def find_players_by_name(self, name: str) -> list[dict[str, Any]]:
+        """Search the latest local name per tag, including roster-only players."""
+        # A clan lookup saves its roster without fetching individual profiles.
+        # Choose the newest record before matching so old names cannot resurface.
+        rows = self.db.execute("""
+            SELECT h.tag AS tag, h.name, h.clan_name, h.town_hall, h.trophies, h.updated_at AS updated_at,
+                   p.exp_level, p.league_name, p.league_icon_url
+            FROM player_history h LEFT JOIN players p ON p.tag=h.tag AND p.updated_at IS NOT NULL
+            UNION ALL
+            SELECT upper(json_extract(m.value, '$.tag')), json_extract(m.value, '$.name'),
+                   c.name, coalesce(nullif(json_extract(m.value, '$.town_hall'), 0), p.town_hall),
+                   json_extract(m.value, '$.trophies'), c.updated_at,
+                   coalesce(nullif(json_extract(m.value, '$.exp_level'), 0), p.exp_level),
+                   coalesce(nullif(json_extract(m.value, '$.league_name'), ''), p.league_name),
+                   coalesce(json_extract(m.value, '$.league_icon_url'), p.league_icon_url)
+            FROM clans c JOIN json_each(
+                CASE WHEN json_valid(c.payload_json) THEN c.payload_json END, '$.member_summary'
+            ) m ON m.type = 'object'
+            LEFT JOIN players p ON p.tag=upper(json_extract(m.value, '$.tag')) AND p.updated_at IS NOT NULL
+            ORDER BY updated_at DESC, tag
+        """)
+        needle = name.casefold()
+        seen = set()
+        matches = []
+        for row in rows:
+            tag = row['tag']
+            if not tag or tag in seen or not row['name']:
+                continue
+            seen.add(tag)
+            if needle in row['name'].casefold():
+                matches.append(dict(row))
+        matches.sort(key=lambda item: item['name'].casefold() != needle)
+        return matches
 
     # ---------- Players ----------
     def list_players(self, group_type: str) -> list[dict[str, Any]]:
@@ -460,8 +533,9 @@ class SearchStore:
 
     def refresh_player_groups(
         self, player: dict[str, Any], targets: list[tuple[str, int]], snapshot_date: str,
+        *, cached: bool = False,
     ) -> int:
-        """Apply one fetched profile to all still-current group subscriptions."""
+        """Snapshot a fetched or cached profile for all still-current subscriptions."""
         with self.db:
             current = {(r['group_type'], r['id']) for r in self.db.execute(
                 'SELECT group_type, id FROM player_group_members WHERE tag=?', (player['tag'],),
@@ -470,7 +544,7 @@ class SearchStore:
             if not groups:
                 return 0
             now = _now_iso()
-            values = self._save_profile(player, now)
+            values = player if cached else self._save_profile(player, now)
             self.db.executemany(_SAVE_SNAPSHOT, (
                 {**values, 'group_type': group, 'snapshot_date': snapshot_date, 'recorded_at': now}
                 for group in groups
@@ -608,30 +682,18 @@ class SearchStore:
             if not changed.rowcount:
                 return None
             if record_snapshot and not lookup_only:
-                self.db.execute(
-                    '''INSERT INTO clan_snapshots(
-                           tag, snapshot_date, name, level, member_count, points,
-                           builder_base_points, capital_peak_level, capital_points,
-                           war_win_streak, war_wins, war_losses, war_ties, payload_json, recorded_at
-                       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                       ON CONFLICT(tag, snapshot_date) DO UPDATE SET
-                           name=excluded.name, level=excluded.level, member_count=excluded.member_count,
-                           points=excluded.points, builder_base_points=excluded.builder_base_points,
-                           capital_peak_level=excluded.capital_peak_level,
-                           capital_points=excluded.capital_points,
-                           war_win_streak=excluded.war_win_streak,
-                           war_wins=excluded.war_wins, war_losses=excluded.war_losses,
-                           war_ties=excluded.war_ties, payload_json=excluded.payload_json,
-                           recorded_at=excluded.recorded_at''',
-                    (
-                        tag, snap_date, normalized['name'], normalized['level'], normalized['member_count'],
-                        normalized['points'], normalized['builder_base_points'],
-                        normalized['capital_peak_level'], normalized['capital_points'],
-                        normalized['war_win_streak'], normalized['war_wins'],
-                        normalized['war_losses'], normalized['war_ties'], payload_str, now,
-                    ),
-                )
+                self.db.execute(_SAVE_CLAN_SNAPSHOT, {
+                    **normalized, 'snapshot_date': snap_date, 'payload_json': payload_str, 'recorded_at': now,
+                })
         return self.get_clan(tag, history=lookup_only)
+
+    def snapshot_cached_clan(self, clan: dict[str, Any], snapshot_date: str) -> None:
+        """Record today's snapshot without advancing the last successful API fetch."""
+        with self.db:
+            self.db.execute(_SAVE_CLAN_SNAPSHOT, {
+                **clan, 'snapshot_date': snapshot_date, 'recorded_at': _now_iso(),
+                'payload_json': json.dumps(clan['payload'], ensure_ascii=False),
+            })
 
     def replace_clan_members(
         self, clan_tag: str, members: list[dict[str, Any]], *, roster: list[str] | None = None,
@@ -666,6 +728,10 @@ class SearchStore:
                 ((clean_clan, tag) for tag in tags),
             )
 
+    def clan_member_tags(self, clan_tag: str) -> list[str]:
+        rows = self.db.execute('SELECT tag FROM clan_members WHERE clan_tag=?', (normalize_tag(clan_tag),))
+        return [row['tag'] for row in rows]
+
     def list_clan_members(self, clan_tag: str) -> list[dict[str, Any]]:
         clean = normalize_tag(clan_tag)
         rows = self.db.execute(
@@ -676,7 +742,7 @@ class SearchStore:
 
     def history_clan_members(self, clan: dict[str, Any]) -> list[dict[str, Any]]:
         """Use the saved roster even when this clan was never followed."""
-        roster = {m['tag']: m for m in clan['payload'].get('member_summary', []) if m.get('tag')}
+        roster = {m['tag']: m for m in (clan['payload'].get('member_summary') or []) if m.get('tag')}
         if not roster:
             return self.list_clan_members(clan['tag']) if clan['member_count'] else []
         rows = self.db.execute(

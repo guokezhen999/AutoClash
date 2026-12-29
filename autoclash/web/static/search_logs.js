@@ -22,6 +22,7 @@ function logEntry(job) {
     const counts = Object.entries(metrics)
         .filter(([key]) => job['updated_' + key])
         .map(([key, name]) => name + ' ' + job['updated_' + key].toLocaleString('zh-CN'));
+    if (job.cached_profiles) counts.push('复用本地资料 ' + job.cached_profiles);
     if (job.error_count) counts.push('失败 ' + job.error_count);
     const brief = element('span', counts.join(' · ') || job.message, 'cs-log-brief');
     const time = element('span', null, 'cs-log-time');

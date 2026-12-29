@@ -9,11 +9,14 @@
 | 官方接口 | 客户端方法 | 已使用字段 | 展示位置 |
 | :--- | :--- | :--- | :--- |
 | `GET /players/{playerTag}` | `get_player` / `get_players` | `tag`, `name`, `expLevel`, `townHallLevel`, `townHallWeaponLevel`, `builderHallLevel`, `clan`(`name`/`tag`/`badgeUrls`), `role`, `warStars`, `trophies`, `bestTrophies`, `legendStatistics.legendTrophies`, `leagueTier`/`league`(`name`/`iconUrls`), `builderBaseTrophies`, `bestBuilderBaseTrophies`, `builderBaseLeague.name`, `donations`, `donationsReceived`, `attackWins`, `defenseWins`, `clanCapitalContributions`, `warPreference`, `labels`, `heroes`(含 `equipment`), `troops`(含 `superTroopIsActive` 与战宠拆分), `spells`, `heroEquipment`, `achievements`(`value`/`target`/`stars`/`village`) | 在线查玩家、玩家分组列表、自定义筛选列、玩家详情弹窗、每日快照与历史趋势 |
+| `GET /clans` | `search_clans` | 按 `name` 搜索，使用 `limit` 和 `paging.cursors.after` 分页，展示 `name`、`tag`、`badgeUrls`、`clanLevel`、`members`、`clanPoints`、`location.name` | 在线查部落名称，点击预览后再按标签查询并入库 |
 | `GET /clans/{clanTag}` | `get_clan` / `get_clans` | `tag`, `name`, `clanLevel`, `members`, `warLeague.name`, `clanPoints`, `clanBuilderBasePoints`, `clanCapital`(`capitalHallLevel`/`districts`), `clanCapitalPoints`, `capitalLeague.name`, `warFrequency`, `warWinStreak`, `warWins`, `warLosses`, `warTies`, `location.name`, `type`, `requiredTrophies`, `requiredBuilderBaseTrophies`, `requiredTownhallLevel`, `isWarLogPublic`, `description`, `badgeUrls`, `labels`, `memberList` | 在线查部落、关注部落（卡片/表格）、部落详情与成员同步 |
 | `GET /clans/{clanTag}/currentwar` | `get_current_war` / `get_current_wars` | `state`, `teamSize`, `attacksPerMember`, `preparationStartTime`, `startTime`, `endTime`, `clan`/`opponent`(`tag`/`name`/`clanLevel`/`badgeUrls`/`attacks`/`stars`/`destructionPercentage`), 我方 `members` 出刀记录（目标位置/名/大本/星数/摧毁率） | 当前部落战弹窗 |
 | `GET /clans/{clanTag}/currentwar/leaguegroup` + `GET /clanwarleagues/wars/{warTag}` | `get_league_group`, `get_league_war`, `_find_cwl_war` | 普通战为 `notInWar` 时自动查找当前/最近 1 轮 CWL 单场对战并复用部落战弹窗展示 | 当前部落战弹窗（联赛模式） |
 | `GET /clans/{clanTag}/warlog` | `get_war_log` | `endTime`, `result`, `teamSize`, `attacksPerMember`, `clan`/`opponent`(`tag`/`name`/`clanLevel`/`badgeUrls`/`stars`/`destructionPercentage`), `clan.attacks`, `clan.expEarned` | 关注部落「历史战绩」弹窗 |
 | `https://api-assets.clashofclans.com/...` | `get_cached_asset` | 部落徽章、联赛图标、标签图标（本地缓存代理 `/api/search/asset`） | 全查询页图标渲染 |
+
+官方 API 不提供玩家名称搜索。在线查询按玩家名称搜索本地 `player_history` 和已保存的 `member_summary`，点击预览才按标签调用 `get_player`。
 
 ---
 
@@ -59,8 +62,7 @@
    - 核心字段：`state`, `startTime`, `endTime`, `capitalTotalLoot`, `raidsCompleted`, `totalAttacks`, `enemyDistrictsDestroyed`, `offensiveReward`, `defensiveReward`
    - 成员明细 `members[]`：`tag`, `name`, `attacks`, `attackLimit`, `bonusAttackLimit`, `capitalResourcesLooted`（适合统计周出刀完成率与未打突袭排查）
    - 详细日志：`attackLog[]`、`defenseLog[]`（每场敌方/我方卫城摧毁进度与出刀明细）
-2. **条件搜索部落**：`GET /clans`
-   - 支持按 `name`, `warFrequency`, `locationId`, `minMembers`, `maxMembers`, `minClanPoints`, `minClanLevel`, `labelIds` 等参数检索部落，补齐在线查询只能按 `#TAG` 查部落的限制。
+2. **部落搜索的其他条件**：`GET /clans` 已支持名称，尚未接入 `warFrequency`, `locationId`, `minMembers`, `maxMembers`, `minClanPoints`, `minClanLevel`, `labelIds` 等条件。
 
 ### 中优先级（拓展查询与监控场景）
 

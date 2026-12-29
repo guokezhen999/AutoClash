@@ -85,6 +85,7 @@ class SearchService:
             'last_sync_at': self.store.get_meta('last_daily_sync_at') or None,
             'last_sync_attempt_at': self.store.get_meta('last_daily_sync_attempt_at') or None,
             'auto_daily_sync': enabled,
+            'min_update_minutes': self.store.min_update_minutes,
             'daily_sync_time': due.strftime('%H:%M') if due else '',
             'next_sync_at': due.strftime('%Y-%m-%d %H:%M') if enabled and due else None,
             'today': _today_local(),
@@ -116,8 +117,10 @@ class SearchService:
         self.store.delete_group(key)
         return {'deleted': key, 'state': self.state()}
 
-    def set_auto_daily_sync(self, enabled: bool, daily_sync_time: str | None = None) -> dict[str, Any]:
-        self.schedule.configure(enabled, daily_sync_time)
+    def set_auto_daily_sync(
+        self, enabled: bool, daily_sync_time: str | None = None, min_update_minutes: int | None = None,
+    ) -> dict[str, Any]:
+        self.schedule.configure(enabled, daily_sync_time, min_update_minutes)
         if enabled:
             self.maybe_auto_daily_sync(scheduled=True)
         return self.state()
@@ -151,21 +154,47 @@ class SearchService:
         }
 
     # ---------- Live Lookup ----------
+    async def lookup_matches(self, kind: str, name: str, after: str | None = None) -> dict[str, Any]:
+        name = name.strip()
+        if not name:
+            raise ValueError('请输入名称')
+        if kind == 'player':
+            return {'items': self.store.find_players_by_name(name), 'after': None}
+
+        page = await self.client.search_clans(name, after=after)
+        fields = ('tag', 'name', 'level', 'member_count', 'points', 'badge_url', 'location')
+        items = []
+        for raw in page.get('items') or []:
+            clan = normalize_clan_payload(raw)
+            items.append({key: clan[key] for key in fields})
+        cursors = (page.get('paging') or {}).get('cursors') or {}
+        return {'items': items, 'after': cursors.get('after')}
+
     async def lookup_player(self, tag: str) -> dict[str, Any]:
-        raw = await self.client.get_player(tag)
-        normalized = normalize_player_payload(raw)
-        self.store.record_player_lookup(normalized)
-        normalized['in_groups'] = self.store.player_groups_for_tag(normalized['tag'])
-        normalized['clan_in_db'] = bool(
-            normalized.get('clan_tag') and self.store.has_saved_clan(normalized['clan_tag'])
-        )
-        return normalized
+        tag = normalize_tag(tag)
+        player = self.store.recent_players([tag], with_payload=True).get(tag)
+        if player is None:
+            player = normalize_player_payload(await self.client.get_player(tag))
+            self.store.record_player_lookup(player)
+            player['source'] = 'api'
+        else:
+            player.pop('payload_id')
+            player['source'] = 'database'
+        player['in_groups'] = self.store.player_groups_for_tag(tag)
+        player['clan_in_db'] = bool(player.get('clan_tag') and self.store.has_saved_clan(player['clan_tag']))
+        return player
 
     async def lookup_clan(self, tag: str) -> dict[str, Any]:
-        raw = await self.client.get_clan(tag)
-        normalized = normalize_clan_payload(raw)
+        tag = normalize_tag(tag)
+        clan = self.store.get_clan(tag, history=True)
+        if clan and self.store.is_recent(clan['updated_at']):
+            clan['member_tags'] = [m['tag'] for m in (clan['payload'].get('member_summary') or []) if m.get('tag')]
+            clan['source'] = 'database'
+            return clan
+        normalized = normalize_clan_payload(await self.client.get_clan(tag))
         saved = self.store.upsert_clan_data(normalized, lookup_only=True)
         normalized['followed'] = bool(saved and saved['followed'])
+        normalized['source'] = 'api'
         return normalized
 
     async def verify_player_token(self, tag: str, token: str) -> dict[str, Any]:
@@ -205,7 +234,12 @@ class SearchService:
 
     async def _refresh_player(self, player: dict[str, Any]) -> dict[str, Any]:
         warning = None
-        if self.client.auth_state()['configured']:
+        cached = self.store.recent_players([player['tag']]).get(player['tag'])
+        if cached:
+            self.store.refresh_player_groups(
+                cached, [(player['group_type'], player['id'])], _today_local(), cached=True,
+            )
+        elif self.client.auth_state()['configured']:
             try:
                 raw = await self.client.get_player(player['tag'])
                 updated = self.store.upsert_player_data(
@@ -289,7 +323,9 @@ class SearchService:
     async def add_clan(self, tag: str, *, fetch_now: bool = True) -> dict[str, Any]:
         clan = self.store.add_clan(tag)
         warning = None
-        if fetch_now and self.client.auth_state()['configured']:
+        if fetch_now and self.store.is_recent(clan['updated_at']):
+            self.store.snapshot_cached_clan(clan, _today_local())
+        elif fetch_now and self.client.auth_state()['configured']:
             try:
                 raw_clan = await self.client.get_clan(clan['tag'])
                 norm_clan = normalize_clan_payload(raw_clan)
@@ -332,12 +368,11 @@ class SearchService:
     async def resolve_clan_detail(self, tag: str, *, refresh: bool = False) -> dict[str, Any]:
         """Return a clan detail from the local database when saved, falling back to the API once."""
         clean = normalize_tag(tag)
-        if not refresh:
-            clan = self.store.get_clan(clean, history=True)
-            if clan and clan.get('updated_at'):
-                detail = self._build_clan_detail(clan, history=not clan['followed'])
-                detail['source'] = 'database'
-                return detail
+        clan = self.store.get_clan(clean, history=True)
+        if clan and clan['updated_at'] and (not refresh or self.store.is_recent(clan['updated_at'])):
+            detail = self._build_clan_detail(clan, history=not clan['followed'])
+            detail['source'] = 'database'
+            return detail
         raw = await self.client.get_clan(clean)
         normalized = normalize_clan_payload(raw)
         saved = self.store.upsert_clan_data(normalized, lookup_only=True)
