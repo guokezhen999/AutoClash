@@ -106,6 +106,52 @@ class SearchMigrationTest(unittest.TestCase):
             self.assertEqual(store.counts()['history'], 3)
             self.assertEqual(next(p['trophies'] for p in store.player_history() if p['tag'] == '#NEW'), 789)
 
+    def test_v5_upgrade_backfills_first_seen_timestamps_and_preserves_created_at(self):
+        with closing(SearchStore(self.path)) as store:
+            store.db.executescript("""
+                DROP TABLE player_history;
+                CREATE TABLE player_history (
+                    tag TEXT PRIMARY KEY NOT NULL,
+                    name TEXT NOT NULL,
+                    clan_name TEXT,
+                    clan_tag TEXT,
+                    town_hall INTEGER,
+                    trophies INTEGER,
+                    updated_at TEXT
+                );
+                INSERT INTO player_history(tag, name, updated_at) VALUES
+                    ('#AAA', 'latest', '2026-01-03'),
+                    ('#OLD', 'historic', '2026-01-05'),
+                    ('#LEGACY', 'browser', NULL);
+                INSERT INTO clan_snapshots(tag, snapshot_date, name, recorded_at)
+                VALUES ('#CCC', '2025-12-01', 'clan', '2025-12-01T00:00:00+00:00');
+                UPDATE clans SET created_at='2026-01-10T00:00:00+00:00', updated_at='2026-01-10T00:00:00+00:00'
+                WHERE tag='#CCC';
+                PRAGMA user_version = 5;
+            """)
+        with closing(SearchStore(self.path)) as store:
+            self.assertEqual(store.db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
+            history = {p['tag']: p for p in store.player_history()}
+            self.assertEqual(history['#AAA']['created_at'], '2026-01-01')
+            self.assertEqual(history['#AAA']['updated_at'], '2026-01-03')
+            self.assertEqual(history['#OLD']['created_at'], '2026-01-05')
+            self.assertIsNone(history['#LEGACY']['created_at'])
+            self.assertIsNone(history['#LEGACY']['updated_at'])
+
+            clan = store.get_clan('#CCC', history=True)
+            self.assertEqual(clan['created_at'], '2025-12-01T00:00:00+00:00')
+            self.assertEqual(clan['updated_at'], '2026-01-10T00:00:00+00:00')
+
+            with patch('autoclash.search.store._now_iso', side_effect=[
+                '2026-02-01T10:00:00+00:00',
+                '2026-02-02T10:00:00+00:00',
+            ]):
+                store.record_player_lookup(profile('#LEGACY', 100))
+                store.record_player_lookup(profile('#LEGACY', 200))
+            updated = {p['tag']: p for p in store.player_history()}['#LEGACY']
+            self.assertEqual(updated['created_at'], '2026-02-01T10:00:00+00:00')
+            self.assertEqual(updated['updated_at'], '2026-02-02T10:00:00+00:00')
+
     def test_v1_upgrade_preserves_data_and_bounds_log_history_across_restarts(self):
         with closing(SearchStore(self.path)) as store:
             store.db.executescript('DROP TABLE sync_logs; DROP TABLE player_history; PRAGMA user_version = 1;')

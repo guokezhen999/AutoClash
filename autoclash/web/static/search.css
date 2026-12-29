@@ -518,6 +518,26 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     color: var(--accent);
     text-decoration: underline;
 }
+.cs-clan-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+    font-size: 13px;
+}
+.cs-clan-tag-link {
+    display: inline-flex;
+    align-items: center;
+    font-weight: 500;
+    font-size: inherit;
+}
+.cs-clan-tag-link:hover:not(:disabled) {
+    text-decoration: none;
+}
+.cs-clan-tag-link:hover:not(:disabled) code {
+    color: var(--accent);
+    text-decoration: underline;
+}
 .cs-row-subtag {
     font-size: 11px;
     color: var(--muted);
@@ -538,6 +558,11 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     font-weight: 700;
 }
 .cs-cell-zero { color: #a7b5c4 }
+.cs-time-cell {
+    color: var(--ink-soft);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+}
 
 .cs-role-pill {
     display: inline-flex;
@@ -704,6 +729,20 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     gap: 8px;
     padding-top: 10px;
     border-top: 1px solid var(--line);
+}
+.cs-clan-card-times {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+.cs-clan-card-times time {
+    color: var(--ink-soft);
+    font-weight: 500;
 }
 .cs-clan-card-btns {
     display: flex;
@@ -1659,9 +1698,17 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
 }
 .cs-warlog-clan small { font-size: 12px; font-variant-numeric: tabular-nums }
 
-/* ---------- 6. Historical Trends Tab ---------- */
+/* ---------- 6. Player Trends Dialog ---------- */
+#trends-dialog { height: min(840px, 90dvh) }
+#trends-dialog .heading { min-width: 0 }
+#trends-title { flex: none }
+#trend-players {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13px;
+}
 .cs-trends-controls {
-    padding: 18px 20px;
     margin-bottom: 16px;
     display: flex;
     flex-direction: column;
@@ -1680,7 +1727,6 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     flex-wrap: wrap;
     gap: 10px 12px;
 }
-.cs-field-compact select,
 .cs-field-compact input[type=date] {
     height: 34px;
     min-width: 145px;
@@ -1700,70 +1746,6 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
 }
 .cs-trends-btns button { height: 34px; padding: 0 12px }
 
-.cs-trends-section {
-    padding-top: 14px;
-    border-top: 1px solid var(--line);
-}
-.cs-trends-players-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 10px;
-    font-size: 13px;
-}
-.cs-inline-actions {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
-.cs-chip-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 7px;
-}
-.cs-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 11px;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    background: var(--surface-subtle);
-    font-size: 12.5px;
-    color: var(--ink-soft);
-    cursor: pointer;
-    transition: border-color 0.14s, background 0.14s, color 0.14s;
-}
-.cs-chip:hover { border-color: var(--accent-border) }
-.cs-chip input { margin: 0; width: 14px; height: 14px }
-.cs-chip.is-checked {
-    background: var(--accent-soft);
-    border-color: var(--accent-border);
-    color: var(--accent-hover);
-    font-weight: 600;
-}
-.cs-chip-th {
-    padding: 0 5px;
-    border-radius: 4px;
-    background: rgba(22, 36, 54, 0.08);
-    font-size: 11px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-}
-.cs-chip.is-checked .cs-chip-th {
-    background: rgba(13, 122, 111, 0.15);
-    color: var(--accent-hover);
-}
-
-.cs-trends-metrics-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px 10px;
-    font-size: 13px;
-}
 .cs-metric-tags {
     display: flex;
     align-items: center;
@@ -1850,7 +1832,7 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
 .cs-legend-delta.neg { color: var(--red) }
 
 .cs-chart-svg-wrap { position: relative; width: 100%; overflow-x: auto }
-.cs-chart-svg { width: 100%; min-width: 560px; height: 295px; display: block }
+.cs-chart-svg { width: 100%; height: 295px; display: block }
 .cs-chart-tooltip {
     position: absolute;
     pointer-events: none;
@@ -2267,7 +2249,7 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
 }
 @media (max-width: 780px) {
     .cs-player-stats-best { grid-template-columns: minmax(0, 1fr) }
-    .cs-lookup-panel, .cs-config-panel, .cs-trends-controls, .cs-toolbar { padding: 14px }
+    .cs-lookup-panel, .cs-config-panel, .cs-toolbar { padding: 14px }
     .cs-lookup-bar { grid-template-columns: minmax(0, 1fr) }
     .cs-lookup-btn { width: 100% }
     .cs-search-field { width: 100% }

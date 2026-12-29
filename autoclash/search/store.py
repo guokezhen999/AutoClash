@@ -15,7 +15,9 @@ from autoclash.search.schema import PROFILE_FIELDS, SNAPSHOT_FIELDS, SNAPSHOT_ME
 SYNC_LOG_LIMIT = 100
 
 _GROUP_PLAYERS = f"""
-    SELECT m.*, p.updated_at, d.payload_json, {', '.join('p.' + field for field in PROFILE_FIELDS)}
+    SELECT m.*, p.updated_at, d.payload_json,
+           EXISTS(SELECT 1 FROM clans c WHERE c.tag=p.clan_tag AND c.updated_at IS NOT NULL) AS clan_in_db,
+           {', '.join('p.' + field for field in PROFILE_FIELDS)}
     FROM player_group_members m JOIN players p ON p.tag=m.tag
     LEFT JOIN player_payloads d ON d.id=p.payload_id
 """
@@ -23,6 +25,7 @@ _CLANS = 'SELECT c.*, f.id AS follow_id FROM clans c LEFT JOIN clan_follows f ON
 _CLAN_HISTORY = "c.updated_at IS NOT NULL OR c.name != ''"
 _CLAN_PLAYERS = f"""
     SELECT m.clan_tag, m.tag, p.updated_at, d.payload_json,
+           EXISTS(SELECT 1 FROM clans c WHERE c.tag=m.clan_tag AND c.updated_at IS NOT NULL) AS clan_in_db,
            {', '.join('p.' + field for field in PROFILE_FIELDS if field != 'clan_tag')}
     FROM clan_members m JOIN players p ON p.tag=m.tag
     LEFT JOIN player_payloads d ON d.id=p.payload_id
@@ -40,10 +43,20 @@ def _upsert_sql(table: str, keys: tuple[str, ...], fields: tuple[str, ...]) -> s
 
 
 _SAVE_PROFILE = _upsert_sql('players', ('tag',), (*PROFILE_FIELDS, 'payload_id', 'updated_at'))
-_HISTORY_FIELDS = ('name', 'clan_name', 'clan_tag', 'town_hall', 'trophies', 'updated_at')
-_SAVE_HISTORY = _upsert_sql('player_history', ('tag',), _HISTORY_FIELDS)
+_HISTORY_FIELDS = ('name', 'clan_name', 'clan_tag', 'town_hall', 'trophies', 'created_at', 'updated_at')
+_SAVE_HISTORY = (
+    'INSERT INTO player_history (tag, name, clan_name, clan_tag, town_hall, trophies, created_at, updated_at) '
+    'VALUES (:tag, :name, :clan_name, :clan_tag, :town_hall, :trophies, :updated_at, :updated_at) '
+    'ON CONFLICT (tag) DO UPDATE SET '
+    'name=excluded.name, clan_name=excluded.clan_name, clan_tag=excluded.clan_tag, '
+    'town_hall=excluded.town_hall, trophies=excluded.trophies, '
+    'created_at=COALESCE(player_history.created_at, excluded.created_at), '
+    'updated_at=excluded.updated_at'
+)
 _HISTORY_PLAYERS = f"""
-    SELECT h.*, d.payload_json, {', '.join('p.' + f for f in PROFILE_FIELDS if f not in _HISTORY_FIELDS)}
+    SELECT h.*, d.payload_json,
+           EXISTS(SELECT 1 FROM clans c WHERE c.tag=h.clan_tag AND c.updated_at IS NOT NULL) AS clan_in_db,
+           {', '.join('p.' + f for f in PROFILE_FIELDS if f not in _HISTORY_FIELDS)}
     FROM player_history h
     LEFT JOIN players p ON p.tag=h.tag AND p.updated_at IS NOT NULL
     LEFT JOIN player_payloads d ON d.id=p.payload_id
@@ -69,6 +82,8 @@ def _row_to_player(row: sqlite3.Row) -> dict[str, Any]:
         data['payload'] = json.loads(raw_payload or '{}')
     except ValueError:
         data['payload'] = {}
+    if 'clan_in_db' in data:
+        data['clan_in_db'] = bool(data['clan_in_db'])
     return data
 
 
@@ -519,6 +534,13 @@ class SearchStore:
         row = self.db.execute(_CLANS + f' WHERE c.tag=? AND ({where})', (clean,)).fetchone()
         return _row_to_clan(row) if row else None
 
+    def has_saved_clan(self, tag: str) -> bool:
+        clean = normalize_tag(tag)
+        return self.db.execute(
+            'SELECT 1 FROM clans WHERE tag=? AND updated_at IS NOT NULL',
+            (clean,),
+        ).fetchone() is not None
+
     def add_clan(self, tag: str) -> dict[str, Any]:
         clean = normalize_tag(tag)
         try:
@@ -658,14 +680,21 @@ class SearchStore:
         if not roster:
             return self.list_clan_members(clan['tag']) if clan['member_count'] else []
         rows = self.db.execute(
-            f'''SELECT p.tag, p.updated_at, d.payload_json, {', '.join('p.' + f for f in PROFILE_FIELDS)}
+            f'''SELECT p.tag, p.updated_at, d.payload_json,
+                       EXISTS(SELECT 1 FROM clans c WHERE c.tag=p.clan_tag AND c.updated_at IS NOT NULL) AS clan_in_db,
+                       {', '.join('p.' + f for f in PROFILE_FIELDS)}
                 FROM players p JOIN player_payloads d ON d.id=p.payload_id
                 WHERE p.updated_at IS NOT NULL AND p.tag IN ({','.join('?' for _ in roster)})''',
             tuple(roster),
         )
         profiles = {r['tag']: _row_to_player(r) for r in rows}
-        return [profiles.get(tag) or {**member, 'partial': True, 'clan_tag': clan['tag'], 'clan_name': clan['name']}
-                for tag, member in roster.items()]
+        return [
+            profiles.get(tag) or {
+                **member, 'partial': True, 'clan_tag': clan['tag'], 'clan_name': clan['name'],
+                'clan_in_db': bool(clan.get('updated_at')),
+            }
+            for tag, member in roster.items()
+        ]
 
     # ---------- War Logs ----------
     def upsert_war_logs(self, logs: list[dict[str, Any]]) -> int:

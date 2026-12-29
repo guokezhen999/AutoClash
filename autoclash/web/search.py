@@ -293,6 +293,11 @@ async def search_clan_detail(request: Request, tag: str):
     return _svc(request).get_clan_detail(tag)
 
 
+@router.get('/api/search/clans/{tag}/resolve')
+async def search_resolve_clan_detail(request: Request, tag: str, refresh: bool = False):
+    return await _svc(request).resolve_clan_detail(tag, refresh=refresh)
+
+
 @router.delete('/api/search/clans/{tag}')
 async def search_delete_clan(request: Request, tag: str):
     _svc(request).delete_clan(tag)

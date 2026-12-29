@@ -156,6 +156,9 @@ class SearchService:
         normalized = normalize_player_payload(raw)
         self.store.record_player_lookup(normalized)
         normalized['in_groups'] = self.store.player_groups_for_tag(normalized['tag'])
+        normalized['clan_in_db'] = bool(
+            normalized.get('clan_tag') and self.store.has_saved_clan(normalized['clan_tag'])
+        )
         return normalized
 
     async def lookup_clan(self, tag: str) -> dict[str, Any]:
@@ -304,11 +307,13 @@ class SearchService:
     def delete_clan(self, tag: str) -> None:
         self.store.delete_clan(tag)
 
-    def get_clan_detail(self, tag: str, *, history: bool = False) -> dict[str, Any]:
-        clan = self.store.get_clan(tag, history=history)
-        if not clan:
-            raise KeyError(f'未找到部落 {tag}')
-        members = self.store.history_clan_members(clan) if history else self.store.list_clan_members(clan['tag'])
+    def _build_clan_detail(self, clan: dict[str, Any], *, history: bool = False) -> dict[str, Any]:
+        if history:
+            members = self.store.history_clan_members(clan)
+        else:
+            members = self.store.list_clan_members(clan['tag'])
+            if not members and clan.get('updated_at'):
+                members = self.store.history_clan_members(clan)
         logs = self.store.list_war_logs(clan['tag'])
         focus_tags = self.store.player_tags('focus_player')
         return {
@@ -317,6 +322,30 @@ class SearchService:
             'war_log_count': len(logs),
             'focus_tags': sorted(focus_tags),
         }
+
+    def get_clan_detail(self, tag: str, *, history: bool = False) -> dict[str, Any]:
+        clan = self.store.get_clan(tag, history=history)
+        if not clan:
+            raise KeyError(f'未找到部落 {tag}')
+        return self._build_clan_detail(clan, history=history)
+
+    async def resolve_clan_detail(self, tag: str, *, refresh: bool = False) -> dict[str, Any]:
+        """Return a clan detail from the local database when saved, falling back to the API once."""
+        clean = normalize_tag(tag)
+        if not refresh:
+            clan = self.store.get_clan(clean, history=True)
+            if clan and clan.get('updated_at'):
+                detail = self._build_clan_detail(clan, history=not clan['followed'])
+                detail['source'] = 'database'
+                return detail
+        raw = await self.client.get_clan(clean)
+        normalized = normalize_clan_payload(raw)
+        saved = self.store.upsert_clan_data(normalized, lookup_only=True)
+        if saved is None:
+            raise KeyError(f'未找到部落 {clean}')
+        detail = self._build_clan_detail(saved, history=not saved['followed'])
+        detail['source'] = 'api'
+        return detail
 
     # ---------- War Tracking (Regular + CWL) ----------
     async def query_wars_for_clans(

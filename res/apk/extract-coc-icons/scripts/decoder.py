@@ -1,4 +1,4 @@
-"""Read CoC SC6 UI exports and decode embedded SCTX ASTC 4x4 textures."""
+"""Read CoC SC6 UI/asset exports and decode embedded or standalone SCTX ASTC textures."""
 
 import csv
 import io
@@ -12,9 +12,84 @@ import texture2ddecoder
 import zstandard
 from PIL import Image, ImageDraw, ImageFont
 
+ASTC_BLOCKS = {
+    204: (4, 4),
+    205: (5, 4),
+    206: (5, 5),
+    207: (6, 5),
+    208: (6, 6),
+    209: (8, 5),
+    210: (8, 6),
+    211: (8, 8),
+    212: (10, 5),
+    213: (10, 6),
+    214: (10, 8),
+    215: (10, 10),
+    216: (12, 10),
+    217: (12, 12),
+}
+
 
 def uint(data, offset):
     return struct.unpack_from("<I", data, offset)[0]
+
+
+def _fb_fields(buf, obj):
+    vtable = obj - struct.unpack_from("<i", buf, obj)[0]
+    vt_len = struct.unpack_from("<H", buf, vtable)[0]
+    return [
+        obj + struct.unpack_from("<H", buf, p)[0] if struct.unpack_from("<H", buf, p)[0] else 0
+        for p in range(vtable + 4, vtable + vt_len, 2)
+    ]
+
+
+def decode_sctx(data, label="sctx"):
+    """Decode an SCTX texture (ASTC 4x4/6x6/..., raw 16-byte-aligned or Zstd-compressed) to BGRA array."""
+    if len(data) < 16 or data[8:12] != b"SCTX":
+        raise ValueError(f"Unsupported SCTX header for {label}")
+    h0 = uint(data, 0)
+    hdr = data[4 : 4 + h0]
+    fields = _fb_fields(hdr, uint(hdr, 0))
+    if len(fields) < 8 or not (fields[1] and fields[2] and fields[3] and fields[7]):
+        raise ValueError(f"Incomplete SCTX metadata for {label}")
+    fmt = struct.unpack_from("<I", hdr, fields[1])[0]
+    width = struct.unpack_from("<H", hdr, fields[2])[0]
+    height = struct.unpack_from("<H", hdr, fields[3])[0]
+    data_len = struct.unpack_from("<I", hdr, fields[7])[0]
+    if fmt not in ASTC_BLOCKS or not 0 < width * height <= 4096**2:
+        raise ValueError(f"Unsupported SCTX format for {label} ({width}x{height}, format {fmt})")
+    bw, bh = ASTC_BLOCKS[fmt]
+    expected = ((width + bw - 1) // bw) * ((height + bh - 1) // bh) * 16
+    if data_len < expected:
+        raise ValueError(f"Unexpected SCTX payload length for {label}: {data_len} < {expected}")
+
+    pos = 4 + h0
+    h1 = uint(data, pos)
+    payload_pos = pos + 4 + h1
+    payload = data[payload_pos:]
+    if payload[:4] == b"\x28\xb5\x2f\xfd":
+        raw = zstandard.ZstdDecompressor().decompress(payload, max_output_size=64 * 1024**2)
+    else:
+        aligned = (payload_pos + 15) & ~15
+        raw = data[aligned:]
+        if len(raw) < expected:
+            raw = payload
+    if len(raw) < expected:
+        raise ValueError(f"Truncated SCTX payload for {label}: {len(raw)} < {expected}")
+    pixels = texture2ddecoder.decode_astc(raw[:expected], width, height, bw, bh)
+    return np.frombuffer(pixels, np.uint8).reshape(height, width, 4)
+
+
+def sctx_to_image(data, label="sctx"):
+    """Decode a standalone SCTX file into a straight-RGBA Pillow image."""
+    bgra = decode_sctx(data, label=label)
+    arr = bgra.astype(np.float32) / 255.0
+    alpha = arr[:, :, 3:4]
+    # Unpremultiply only when RGB does not already exceed alpha (standalone textures can be premultiplied).
+    if np.all(arr[:, :, :3] <= alpha + 2 / 255):
+        arr[:, :, :3] /= np.maximum(alpha, 1 / 255)
+    pixels = np.clip(np.rint(arr * 255), 0, 255).astype(np.uint8)
+    return Image.fromarray(cv2.cvtColor(pixels, cv2.COLOR_BGRA2RGBA))
 
 
 def csv_stream(data):
@@ -31,40 +106,20 @@ def csv_stream(data):
     return io.StringIO(raw.decode("utf-8-sig"), newline="")
 
 
-class UI:
-    def __init__(self, apk):
-        self.apk = apk
-        self.attachments = {}
-        for name in apk.namelist():
-            if not name.endswith(".scattachment"):
-                continue
-            with apk.open(name) as f:
-                header = f.read(256)
-            length = uint(header, 8)
-            path = header[12 : 12 + length].decode().removeprefix("source_assets:/")
-            if path == "sc/ui.sc" or path.startswith("sc/ui_") and path.endswith(".sctx"):
-                self.attachments[path] = (name, uint(header, 4))
+class SCPackage:
+    """Decode one SC6 package (e.g. sc/ui.sc, ui/sc/icons.sc) and its sibling SCTX atlases."""
 
-        sc = self.attachment("sc/ui.sc")
+    def __init__(self, archive, sc_path):
+        self.archive = archive
+        self.apk = archive.apk
+        self.sc_path = sc_path
+        self.stem = sc_path.removesuffix(".sc")
+        sc = archive.attachment(sc_path)
         start = 12 + uint(sc, 8)
         if sc[:6] != b"SC\x06\0\0\0" or sc[start : start + 4] != b"\x28\xb5\x2f\xfd":
-            raise ValueError("Expected SC6 with a Zstandard payload in sc/ui.sc")
+            raise ValueError(f"Expected SC6 with a Zstandard payload in {sc_path}")
         self.data = zstandard.ZstdDecompressor().decompress(sc[start:], max_output_size=200_000_000)
         self.read_tables()
-
-    def attachment(self, path):
-        name, offset = self.attachments[path]
-        return self.apk.read(name)[offset:]
-
-    @lru_cache(None)
-    def table(self, name):
-        reader = csv.DictReader(csv_stream(self.apk.read(f"assets/logic/{name}.csv")))
-        next(reader)  # column types
-        return [row for row in reader if row["Name"]]
-
-    def locale(self, lang):
-        rows = csv.reader(csv_stream(self.apk.read(f"assets/localization/{lang}.csv")))
-        return {row[0]: row[1] for row in rows if len(row) > 1}
 
     # SC6 stores a sequence of size-prefixed FlatBuffers. Pointers are relative
     # to the field itself. A missing vtable slot denotes the default value.
@@ -78,11 +133,7 @@ class UI:
         return offset + self.u32(offset) if offset else 0
 
     def fields(self, obj):
-        vtable = obj - struct.unpack_from("<i", self.data, obj)[0]
-        return [
-            obj + self.u16(p) if self.u16(p) else 0
-            for p in range(vtable + 4, vtable + self.u16(vtable), 2)
-        ]
+        return _fb_fields(self.data, obj)
 
     def vector(self, offset):
         return [self.ptr(offset + 4 + 4 * i) for i in range(self.u32(offset))]
@@ -94,10 +145,11 @@ class UI:
             roots.append(self.ptr(pos + 4))
             pos += 4 + self.u32(pos)
         if len(roots) < 7 or pos != len(self.data):
-            raise ValueError("Unsupported SC6 chunk layout")
+            raise ValueError(f"Unsupported SC6 chunk layout in {self.sc_path}")
         base = list(map(self.ptr, self.fields(roots[0])))
         self.strings = [
-            self.data[p + 4 : p + 4 + self.u32(p)].decode() for p in self.vector(base[0])
+            self.data[p + 4 : p + 4 + self.u32(p)].decode(errors="replace")
+            for p in self.vector(base[0])
         ]
         self.timeline, self.vertices = base[4:6]
         self.banks = [tuple(map(self.ptr, self.fields(p))) for p in self.vector(base[6])]
@@ -131,23 +183,10 @@ class UI:
             index, transform, color = struct.unpack_from("<3H", self.data, start + 6 * j)
             yield self.u16(nodes + 4 + 2 * index), transform, color
 
-    @lru_cache(maxsize=8)
+    @lru_cache(maxsize=16)
     def atlas(self, index):
-        data = self.attachment(f"sc/ui_{index}.sctx")
-        fmt, width, height = struct.unpack_from("<IHH", data, 40)
-        if (
-            data[8:12] != b"SCTX"
-            or fmt != 204
-            or width % 4
-            or height % 4
-            or not 0 < width * height <= 4096**2
-            or len(data) != width * height + 112
-        ):
-            raise ValueError(
-                f"Unsupported SCTX layout for atlas {index} ({width}x{height}, format {fmt})"
-            )
-        pixels = texture2ddecoder.decode_astc(data[112:], width, height, 4, 4)
-        return np.frombuffer(pixels, np.uint8).reshape(height, width, 4)
+        path = f"{self.stem}_{index}.sctx"
+        return decode_sctx(self.archive.attachment(path), label=path)
 
     def layers(self, obj, transform, tier, opacity=1.0, depth=0):
         if depth > 48:
@@ -192,18 +231,19 @@ class UI:
                 return name
         return None
 
-    def render(self, export, rank=None, tier=None):
+    def render(self, export, rank=None, tier=None, min_size=30, trim=False):
         layers = list(self.layers(self.exports[export], np.eye(3), tier))
         if not layers:
-            raise ValueError(f"No shapes in {export}")
+            raise ValueError(f"No shapes in {self.sc_path}:{export}")
         _, xy, uv, _, _ = max(layers, key=lambda l: np.prod(np.ptp(l[1], axis=0)))
-        ratio = np.prod(np.ptp(uv, axis=0)) / np.prod(np.ptp(xy, axis=0))
+        xy_area = np.prod(np.ptp(xy, axis=0))
+        ratio = np.prod(np.ptp(uv, axis=0)) / xy_area if xy_area > 0 else 1.0
         scale = max(1, min(2, round(np.sqrt(ratio))))
         points = np.vstack([layer[1] for layer in layers])
         origin = points.min(axis=0)
         width, height = map(int, np.ceil(np.ptp(points, axis=0) * scale))
-        if min(width, height) < 30 or width * height > 4_000_000:
-            raise ValueError(f"Unexpected size for {export}: {width}x{height}")
+        if min(width, height) < min_size or width * height > 4_000_000:
+            raise ValueError(f"Unexpected size for {self.sc_path}:{export}: {width}x{height}")
         result = np.zeros((height, width, 4), np.float32)
         for tex, xy, uv, opacity, _ in layers:
             xy = (xy - origin) * scale
@@ -235,16 +275,16 @@ class UI:
             draw = ImageDraw.Draw(image)
             text = str(rank)
             font_data = self.apk.read("assets/font/Supercell-Magic_5.ttf")
-            if nested:
-                # The badge is a nested clip, the shield itself is a direct child.
+            if nested and isinstance(rank, int):
+                # Player league tiers: badge is a nested clip, shield is a direct child.
                 plate = np.vstack(nested)
                 center = ((plate.min(0) + plate.max(0)) / 2 - origin) * scale
                 font = ImageFont.truetype(io.BytesIO(font_data), 26 * scale)
                 left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
                 stroke_width = round(1.3 * scale)
             else:
-                # Builder Base and Capital leagues place the dark badge plate as the final top-level shape.
-                plate = layers[-1][1]
+                # Builder Base, Capital and Legacy leagues fit the label inside the dark badge plate.
+                plate = np.vstack(nested) if nested else layers[-1][1]
                 plate_px = np.ptp(plate, axis=0) * scale
                 center = ((plate.min(0) + plate.max(0)) / 2 - origin) * scale
                 size = max(10, round(plate_px[1] * 0.54))
@@ -263,6 +303,59 @@ class UI:
                 stroke_width=stroke_width,
                 stroke_fill="black",
             )
-        if not image.getbbox():
-            raise ValueError(f"Empty export {export}")
+        bbox = image.getbbox()
+        if not bbox:
+            raise ValueError(f"Empty export {self.sc_path}:{export}")
+        if trim:
+            image = image.crop(bbox)
         return image
+
+
+class UI:
+    """APK asset reader with cached SC6 packages, logic CSV tables and localization lookups."""
+
+    def __init__(self, apk):
+        self.apk = apk
+        self.attachments = {}
+        for name in apk.namelist():
+            if not name.endswith(".scattachment"):
+                continue
+            with apk.open(name) as f:
+                header = f.read(256)
+            length = uint(header, 8)
+            path = header[12 : 12 + length].decode(errors="replace").removeprefix("source_assets:/")
+            if path.endswith((".sc", ".sctx")):
+                self.attachments[path] = (name, uint(header, 4))
+        self._packages = {}
+        self.main = self.package("sc/ui.sc")
+        self.exports = self.main.exports
+
+    def attachment(self, path):
+        name, offset = self.attachments[path]
+        return self.apk.read(name)[offset:]
+
+    def package(self, sc_path):
+        pkg = self._packages.get(sc_path)
+        if pkg is None:
+            pkg = SCPackage(self, sc_path)
+            self._packages[sc_path] = pkg
+        return pkg
+
+    @lru_cache(None)
+    def table(self, name):
+        reader = csv.DictReader(csv_stream(self.apk.read(f"assets/logic/{name}.csv")))
+        next(reader)  # column types
+        return [row for row in reader if row["Name"]]
+
+    def locale(self, lang):
+        rows = csv.reader(csv_stream(self.apk.read(f"assets/localization/{lang}.csv")))
+        return {row[0]: row[1] for row in rows if len(row) > 1}
+
+    def badge_tid(self, export, sc_path="sc/ui.sc"):
+        return self.package(sc_path).badge_tid(export)
+
+    def render(self, export, rank=None, tier=None, sc_path="sc/ui.sc", min_size=30, trim=False):
+        return self.package(sc_path).render(export, rank=rank, tier=tier, min_size=min_size, trim=trim)
+
+    def render_sctx(self, asset_path):
+        return sctx_to_image(self.apk.read(asset_path), label=asset_path)

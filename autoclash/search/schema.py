@@ -12,7 +12,7 @@ from pathlib import Path
 
 from autoclash.search.catalog import DEFAULT_PLAYER_GROUPS
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 _SYNC_LOGS = '''CREATE TABLE sync_logs (
     id INTEGER PRIMARY KEY,
@@ -309,6 +309,7 @@ def _create_player_history(db: sqlite3.Connection) -> None:
         clan_tag TEXT,
         town_hall INTEGER,
         trophies INTEGER,
+        created_at TEXT,
         updated_at TEXT
     )''')
     db.execute('CREATE INDEX IF NOT EXISTS idx_history_time ON player_history(updated_at DESC, tag)')
@@ -321,6 +322,47 @@ def _create_player_history(db: sqlite3.Connection) -> None:
                       SELECT tag, name, clan_name, clan_tag, town_hall, trophies, recorded_at
                       FROM player_snapshots
                   ) ORDER BY updated_at DESC''')
+
+
+def _add_history_first_seen(db: sqlite3.Connection) -> None:
+    """Track when each historical player or clan was first recorded."""
+    if 'created_at' not in {row[1] for row in db.execute('PRAGMA table_info(player_history)')}:
+        db.execute('ALTER TABLE player_history ADD COLUMN created_at TEXT')
+    if 'created_at' not in {row[1] for row in db.execute('PRAGMA table_info(clans)')}:
+        db.execute("ALTER TABLE clans ADD COLUMN created_at TEXT NOT NULL DEFAULT ''")
+    db.execute('''
+        UPDATE player_history
+        SET created_at = (
+            SELECT MIN(ts) FROM (
+                SELECT created_at AS ts FROM player_group_members
+                WHERE tag = player_history.tag AND created_at IS NOT NULL
+                UNION ALL
+                SELECT recorded_at AS ts FROM player_snapshots
+                WHERE tag = player_history.tag AND recorded_at IS NOT NULL
+                UNION ALL
+                SELECT updated_at AS ts FROM players
+                WHERE tag = player_history.tag AND updated_at IS NOT NULL
+                UNION ALL
+                SELECT player_history.updated_at AS ts WHERE player_history.updated_at IS NOT NULL
+            )
+        )
+        WHERE created_at IS NULL
+    ''')
+    db.execute('''
+        UPDATE clans
+        SET created_at = COALESCE((
+            SELECT MIN(ts) FROM (
+                SELECT clans.created_at AS ts WHERE clans.created_at IS NOT NULL AND clans.created_at != ''
+                UNION ALL
+                SELECT recorded_at AS ts FROM clan_snapshots
+                WHERE tag = clans.tag AND recorded_at IS NOT NULL
+                UNION ALL
+                SELECT clans.updated_at AS ts WHERE clans.updated_at IS NOT NULL
+            )
+        ), clans.created_at)
+        WHERE EXISTS (SELECT 1 FROM clan_snapshots WHERE tag = clans.tag AND recorded_at IS NOT NULL)
+           OR (updated_at IS NOT NULL AND (created_at IS NULL OR created_at = '' OR updated_at < created_at))
+    ''')
 
 
 def _restore_history_profiles(db: sqlite3.Connection) -> None:
@@ -365,7 +407,7 @@ def initialize(db: sqlite3.Connection, path: Path | None) -> None:
         version = db.execute('PRAGMA user_version').fetchone()[0]
         if version == SCHEMA_VERSION:
             return
-        if version in (1, 2, 3, 4):
+        if version in (1, 2, 3, 4, 5):
             if version == 1:
                 db.execute(_SYNC_LOGS)
             if version < 3:
@@ -373,7 +415,9 @@ def initialize(db: sqlite3.Connection, path: Path | None) -> None:
             if version < 4:
                 _restore_history_profiles(db)
                 _create_membership_triggers(db)
-            _create_clan_follows(db)
+            if version < 5:
+                _create_clan_follows(db)
+            _add_history_first_seen(db)
             db.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
             return
         if version != 0:
@@ -399,6 +443,7 @@ def initialize(db: sqlite3.Connection, path: Path | None) -> None:
             _restore_history_profiles(db)
         _create_player_history(db)
         _create_clan_follows(db)
+        _add_history_first_seen(db)
         _create_cleanup_triggers(db)
         if db.execute('PRAGMA foreign_key_check').fetchone() is not None:
             raise RuntimeError('查询数据库迁移后存在无效关联，已取消迁移。')

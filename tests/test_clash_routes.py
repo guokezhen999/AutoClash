@@ -87,6 +87,8 @@ class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
             await self.request('POST', '/history/players/import', recent)
         first, second = (await self.request('GET', '/history/players'))['players']
         self.assertEqual((first['name'], second['name'], second['updated_at']), ('current', 'browser', None))
+        self.assertIsNotNone(first['created_at'])
+        self.assertIsNone(second['created_at'])
         self.client.get_player.assert_awaited_once()
 
     async def test_clan_history_shares_profiles_without_automatic_follow_or_live_detail(self):
@@ -113,6 +115,63 @@ class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.get_clan.await_count, 2)
         self.assertFalse(store.has_sync_targets())
         self.assertNotEqual(store.add_clan('CCC')['id'], followed['clan']['id'])
+
+    async def test_resolve_clan_uses_database_first_and_only_queries_api_when_missing(self):
+        store = self.service.store
+        raw_clan = {
+            'tag': '#CCC',
+            'name': 'Saved Clan',
+            'clanLevel': 15,
+            'members': 1,
+            'memberList': [{'tag': '#AAA', 'name': 'Alice', 'townHallLevel': 17, 'trophies': 5000}],
+        }
+        self.client.get_player = AsyncMock(return_value={
+            'tag': '#AAA',
+            'name': 'Alice',
+            'trophies': 5000,
+            'clan': {'tag': '#CCC', 'name': 'Saved Clan'},
+        })
+        self.client.get_clan = AsyncMock(return_value=raw_clan)
+
+        await self.request('POST', '/players/my_player', {'tag': '#AAA', 'fetch_now': True}, status=201)
+        players = (await self.request('GET', '/players/my_player'))['players']
+        self.assertFalse(players[0]['clan_in_db'])
+
+        # Legacy name-only stub (updated_at IS NULL) should still trigger a one-time API fetch.
+        await self.request('POST', '/history/clans/import', {'clans': [{'tag': '#CCC', 'name': 'Old Stub'}]})
+        players = (await self.request('GET', '/players/my_player'))['players']
+        self.assertFalse(players[0]['clan_in_db'])
+
+        first = await self.request('GET', '/clans/#CCC/resolve')
+        self.assertEqual(first['source'], 'api')
+        self.assertEqual(first['clan']['level'], 15)
+        self.assertFalse(first['clan']['followed'])
+        self.assertEqual(first['members'][0]['tag'], '#AAA')
+        self.assertFalse(first['members'][0].get('partial'))
+        self.client.get_clan.assert_awaited_once()
+
+        # Player listing now reports clan_in_db=True, and resolving again uses DB without calling API.
+        players = (await self.request('GET', '/players/my_player'))['players']
+        self.assertTrue(players[0]['clan_in_db'])
+        second = await self.request('GET', '/clans/#CCC/resolve')
+        self.assertEqual(second['source'], 'database')
+        self.assertEqual(second['clan']['level'], 15)
+        self.client.get_clan.assert_awaited_once()
+
+        # Following the clan keeps DB hits free of API calls, while refresh=true explicitly queries API.
+        await self.request('POST', '/clans', {'tag': '#CCC', 'fetch_now': False}, status=201)
+        third = await self.request('GET', '/clans/#CCC/resolve')
+        self.assertEqual(third['source'], 'database')
+        self.assertTrue(third['clan']['followed'])
+        self.client.get_clan.assert_awaited_once()
+
+        self.client.get_clan.return_value = {**raw_clan, 'clanLevel': 16}
+        refreshed = await self.request('GET', '/clans/#CCC/resolve', refresh='true')
+        self.assertEqual(refreshed['source'], 'api')
+        self.assertEqual(refreshed['clan']['level'], 16)
+        self.assertTrue(refreshed['clan']['followed'])
+        self.assertEqual(self.client.get_clan.await_count, 2)
+        self.assertEqual(store.get_clan('#CCC')['level'], 16)
 
     async def test_sync_logs_filter_and_page_completed_runs(self):
         self.assertEqual((await self.request('GET', '/sync/logs'))['logs'], [])

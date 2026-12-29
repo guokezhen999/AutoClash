@@ -30,13 +30,13 @@ python3.11 -m venv .venv
 
 - 打开 `icons/index.html`，按中文或英文搜索，检查人物方向、装备透明边缘、联赛数字和部落战徽章。橙点只表示旧版静态目录缺图。查询页直接读取 `icons/manifest.json` 和 `icons/translations-en-zh-CN.csv`，通过 `/search_icons/apk/` 加载图标。CSV 单独维护，提取脚本不会覆盖它。
 - `icons/manifest.json` 将中英文名、源表、内部名、导出符号、尺寸和相对路径对应起来。装备的 `allowed_heroes` 取自 APK。报告与 `autoclash/search/catalog.py` 的分组差异。
-- 对照已验证的素材版本 19.32.20，共有 356 张图，涵盖 166 个军队条目、37 个玩家联赛、23 个部落战联赛、42 个夜世界联赛、23 个都城联赛、36 个玩家及部落标签和 29 个大本营等级。其他版本按实际表与目录核对，不强制套用这组数量。
+- 对照已验证的素材版本 19.32.20，共有 789 张图，涵盖原有的 356 张查询页基础素材（166 个军队条目、37 个玩家联赛、23 个部落战联赛、42 个夜世界联赛、23 个都城联赛、36 个玩家及部落标签、29 个家乡与夜世界大本营），以及新增分类的 433 张素材（都城之巅与子城区大本 16、经典联赛 23、部落战联赛大图 23、资源与货币 16、魔法物品 26、魔法零食 13、都城兵种与法术 36、活动兵种与法术 39、大本营守护者 3、村庄助手 4、宝箱与卡包 13、村庄护盾 6、表情 15、系统功能图标 26、通用 UI 图标 89、属性面板图标 41、部落徽章边框 19、基础皮肤头像 11、基础场景缩略图 14）。其他版本按实际表与目录核对，不强制套用这组数量。
 - Git 应收录 `icons/`、本 skill 和项目入口 `.agents/skills/extract-coc-icons`。用 `git status --short -uall` 确认 APK、虚拟环境及临时产物不在待提交列表。
 
 ## 版本变化时排查
 
-1. 在 [decoder.py](scripts/decoder.py) 查看容器解析。APK 按 ZIP 读取，从 `.scattachment` 头部获取逻辑路径与载荷偏移，定位 `sc/ui.sc` 和 `sc/ui_N.sctx`。不按附件哈希名匹配。
-2. 逻辑 CSV 的 `Sig:` 前缀占 68 字节，语言表直接以 LZMA 开始。将 4 字节长度补为 8 字节后解压。用 `TID` 关联 `texts.csv` 与 `cn.csv`，通过 `IconSWF` 和 `IconExportName` 找到资源。部落战联赛用 `SmallIconExportName`。
-3. SC6 头后为 Zstandard 数据，解压后按带长度前缀的 FlatBuffers 解析名称、形状、动画、矩阵和 UV。当前 UI 图集为格式 204 的 ASTC 4×4，载荷从第 112 字节偏移开始。布局不符时先检查版本和头部，避免直接沿用旧偏移。
-4. 递归合成静态帧，处理旋转、镜像、透明度和预乘颜色。优先选择 `idle` 帧，部落战按 `wl_tier_N` 选帧。玩家联赛数字取英文显示名末尾的等级，夜世界联赛与都城联赛按子对象 `TID_LEAGUE_*` 分别取中文数字（`1`–`5`）和罗马数字（`I`–`III`），均按徽章底板位置用包内字体渲染。内部 `rank3` 后缀并不等于显示等级 3。传奇 II、III 在此版本中共用同一底图。
-5. [extract.py](scripts/extract.py) 按项目目录筛选军队条目，按 APK 表枚举四类联赛与两类标签，并从 UI 导出名识别家乡和夜世界大本营等级。新增单位未进项目目录时，先比对逻辑表、翻译和实际导出名，排除同名活动、测试和防御单位。确认所需条目后再调整映射。
+1. 在 [decoder.py](scripts/decoder.py) 查看容器解析。APK 按 ZIP 读取，从 `.scattachment` 头部获取逻辑路径与载荷偏移，按需加载 `sc/ui.sc`、`sc/buildings_cc.sc`、`sc/chiefs_journey.sc`、`sc/shop.sc`、`sc/emotes.sc`、`sc/hud.sc`、`sc/ui_bb2.sc`、`sc/medal_event_supertroop.sc`、`ui/sc/icons.sc` 及各自对应的 `*_N.sctx` 图集，也可直接解码 `assets/image/` 下的独立 `.sctx` 文件。不按附件哈希名匹配。
+2. 逻辑 CSV 的 `Sig:` 前缀占 68 字节，语言表直接以 LZMA 开始。将 4 字节长度补为 8 字节后解压。用 `TID` 关联 `texts.csv` 与 `cn.csv`，通过 `IconSWF` 和 `IconExportName` 找到资源。部落战联赛小图用 `SmallIconExportName`，大图用 `IconExportName`；经典联赛用 `LeagueBannerIconHUD` 并结合 `IconExportName` 的 `TID_LEAGUE_*` 绘制罗马数字。
+3. SC6 头后为 Zstandard 数据，解压后按带长度前缀的 FlatBuffers 解析名称、形状、动画、矩阵和 UV。SCTX 通过 FlatBuffers vtable 读取像素格式（支持 ASTC 4×4、6×6 等多种块尺寸）、宽高与数据长度，自动处理 Zstandard 压缩载荷与 16 字节对齐的未压缩载荷。
+4. 递归合成静态帧，处理旋转、镜像、透明度和预乘颜色。优先选择 `idle` 帧，部落战按 `wl_tier_N` 选帧。玩家联赛数字取英文显示名末尾的等级，夜世界联赛、都城联赛与经典联赛按子对象 `TID_LEAGUE_*` 分别取中文数字（`1`–`5`）和罗马数字（`I`–`III`），均按徽章底板位置用包内字体渲染。内部 `rank3` 后缀并不等于显示等级 3。传奇 II、III 在此版本中共用同一底图。
+5. [extract.py](scripts/extract.py) 按项目目录筛选核心军队条目，按 APK 表枚举五类联赛、两类标签、资源/魔法物品/零食/都城军队/活动单位/守护者/助手/宝箱/护盾/表情，并从多份 SC6 与直存 `.sctx` 补齐大本营、系统功能、通用 UI、属性面板、徽章边框及基础皮肤/场景素材。新增单位未进项目目录时，先比对逻辑表、翻译和实际导出名，排除同名活动、测试和防御单位。确认所需条目后再调整映射。

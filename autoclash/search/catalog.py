@@ -220,6 +220,8 @@ PLAYER_INFO_FIELDS: list[dict[str, Any]] = [
     {'key': 'email', 'label': '邮箱', 'type': 'str', 'default': True, 'chartable': False, 'my_only': True},
     {'key': 'bind_date', 'label': '绑定日期', 'type': 'str', 'default': False, 'chartable': False, 'my_only': True},
     {'key': 'note', 'label': '备注', 'type': 'str', 'default': False, 'chartable': False, 'my_only': True},
+    {'key': 'created_at', 'label': '首次收录', 'type': 'str', 'default': True, 'chartable': False, 'history_only': True},
+    {'key': 'updated_at', 'label': '最近更新', 'type': 'str', 'default': True, 'chartable': False, 'history_only': True},
 ]
 
 LEGEND_STATISTICS_FIELDS: list[dict[str, Any]] = [
@@ -260,6 +262,8 @@ CLAN_INFO_FIELDS: list[dict[str, Any]] = [
     {'key': 'required_builder_base_trophies', 'label': '需要夜杯', 'type': 'int'},
     {'key': 'required_townhall', 'label': '需要大本', 'type': 'int'},
     {'key': 'public_war_log', 'label': '公开日志', 'type': 'bool'},
+    {'key': 'created_at', 'label': '首次收录', 'type': 'str', 'history_only': True},
+    {'key': 'updated_at', 'label': '最近更新', 'type': 'str', 'history_only': True},
 ]
 
 

@@ -67,6 +67,7 @@ export function renderTrendCard(dates, chart, metricLabel) {
     }
 
     let currentSvg = null;
+    let width = 0;
 
     const rebuildChart = () => {
         wrap.replaceChildren();
@@ -74,7 +75,6 @@ export function renderTrendCard(dates, chart, metricLabel) {
             .map((s, idx) => ({s, idx, color: PALETTE[idx % PALETTE.length]}))
             .filter(entry => !hiddenSeries.has(entry.idx));
 
-        const width = 940;
         const height = 295;
         const pad = {top: 20, right: 24, bottom: 38, left: 72};
         const plotW = width - pad.left - pad.right;
@@ -156,12 +156,10 @@ export function renderTrendCard(dates, chart, metricLabel) {
             svg.append(label);
         }
 
-        // X ticks (at most 8 labels)
-        const maxXTicks = Math.min(dates.length, 8);
-        const step = Math.max(1, Math.ceil((dates.length - 1) / Math.max(1, maxXTicks - 1)));
-        const tickIndices = new Set([0, dates.length - 1]);
-        for (let i = 0; i < dates.length; i += step) tickIndices.add(i);
-        for (const idx of [...tickIndices].sort((a, b) => a - b)) {
+        // Keep both endpoints and leave room between dates on narrow screens.
+        const tickCount = Math.min(dates.length, 8, Math.floor(plotW / 56) + 1);
+        for (let i = 0; i < tickCount; i++) {
+            const idx = Math.round(i * (dates.length - 1) / Math.max(1, tickCount - 1));
             const x = xOf(idx);
             const label = svgEl('text', {
                 x, y: height - 11, 'text-anchor': 'middle',
@@ -340,7 +338,14 @@ export function renderTrendCard(dates, chart, metricLabel) {
         downloadBlob(svgStr, `clash_trend_${chart.metric.replace(/[^a-zA-Z0-9_-]/g, '_')}.svg`, 'image/svg+xml');
     };
 
-    rebuildChart();
+    // Cards are built before the dialog lays them out.
+    new ResizeObserver(([entry]) => {
+        if (!entry.contentRect.width) return;
+        const nextWidth = Math.max(260, Math.min(940, Math.round(entry.contentRect.width)));
+        if (nextWidth === width) return;
+        width = nextWidth;
+        rebuildChart();
+    }).observe(wrap);
     return card;
 }
 
