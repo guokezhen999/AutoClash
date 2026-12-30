@@ -286,6 +286,24 @@ def _normalize_member_summary(m: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _normalize_required_league_tier(raw: dict[str, Any]) -> dict[str, Any] | None:
+    tier = raw.get('requiredLeagueTier')
+    if not isinstance(tier, dict):
+        return None
+    tier_id = _optional_int(tier.get('id'))
+    name = tier.get('name') or None
+    icons = tier.get('iconUrls') if isinstance(tier.get('iconUrls'), dict) else {}
+    icon = icons.get('small') or icons.get('large') or None
+    result = {
+        k: v for k, v in (
+            ('id', tier_id),
+            ('name', name),
+            ('icon', icon),
+        ) if v is not None
+    }
+    return result or None
+
+
 def normalize_clan_payload(raw: dict[str, Any]) -> dict[str, Any]:
     """Normalize raw CoC Official API v1 /clans/{tag} response."""
     badge = (raw.get('badgeUrls') or {}).get('medium') or (raw.get('badgeUrls') or {}).get('small')
@@ -326,6 +344,7 @@ def normalize_clan_payload(raw: dict[str, Any]) -> dict[str, Any]:
                 for d in districts if isinstance(d, dict)
             ],
             'capital_league': (raw.get('capitalLeague') or {}).get('name'),
+            'required_league_tier': _normalize_required_league_tier(raw),
             'labels': [
                 {'name': lb.get('name'), 'icon': (lb.get('iconUrls') or {}).get('small')}
                 for lb in (raw.get('labels') or []) if isinstance(lb, dict)

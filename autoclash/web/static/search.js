@@ -159,6 +159,50 @@ function playerLeague(player) {
     };
 }
 
+function clanRequiredLeague(clan) {
+    const tier = clan?.payload?.required_league_tier;
+    if (!tier || typeof tier !== 'object' || !tier.name) return null;
+    const icons = catalog?.icons || {};
+    return {
+        id: typeof tier.id === 'number' ? tier.id : null,
+        name: tier.name,
+        label: translated('league_tier', tier.name),
+        icon: icons.league_tier?.[tier.name] || assetUrl(tier.icon) || '',
+    };
+}
+
+function clanSortValue(clan, key) {
+    if (key === 'required_league') {
+        const tier = clanRequiredLeague(clan);
+        if (!tier) return -1;
+        if (tier.id != null) return tier.id;
+        const keys = Object.keys(catalog?.translations?.league_tier || {});
+        const idx = keys.indexOf(tier.name);
+        return idx >= 0 ? idx : 0;
+    }
+    return clan[key];
+}
+
+function clanRequirementSummary(clan) {
+    const reqLeague = clanRequiredLeague(clan);
+    const parts = [`TH${clan.required_townhall || 1}`];
+    if (reqLeague) {
+        parts.push(reqLeague.label);
+    } else if (clan.required_trophies > 0) {
+        parts.push(`${fmtNum(clan.required_trophies)}杯`);
+    }
+    const bb = Number(clan.required_builder_base_trophies || 0);
+    const sub = bb > 0 ? `夜世界 ${fmtNum(bb)}杯` : '夜世界不限';
+    const icon = (reqLeague && reqLeague.name !== 'Unranked' && reqLeague.icon)
+        || '/search_icons/clan/info/required.png';
+    return {
+        main: parts.join(' · '),
+        sub,
+        full: `${parts.join(' · ')} · ${sub}`,
+        icon,
+    };
+}
+
 function catalogChip(group, name, fallbackIcon = '') {
     const chip = element('span', null, 'cs-meta-chip');
     const src = catalog?.icons?.[group]?.[name] || fallbackIcon;
@@ -2145,15 +2189,18 @@ function renderClansView() {
     const query = byId('clans-search').value.trim().toLowerCase();
     const visible = clansCache.filter(c => {
         if (!query) return true;
+        const reqLeague = clanRequiredLeague(c);
         return (c.name || '').toLowerCase().includes(query)
             || (c.tag || '').toLowerCase().includes(query)
             || (c.war_league || '').toLowerCase().includes(query)
-            || translated('war_league', c.war_league).toLowerCase().includes(query);
+            || translated('war_league', c.war_league).toLowerCase().includes(query)
+            || (reqLeague?.name || '').toLowerCase().includes(query)
+            || (reqLeague?.label || '').toLowerCase().includes(query);
     });
     visible.sort((a, b) => compareSortValues(
         clanSort.key,
-        a[clanSort.key],
-        b[clanSort.key],
+        clanSortValue(a, clanSort.key),
+        clanSortValue(b, clanSort.key),
         clanSort.asc,
     ));
 
@@ -2249,13 +2296,15 @@ function renderClansCards(visible) {
 
         // Mini 4-col stats
         const mini = element('div', null, 'cs-clan-mini-stats');
-        for (const [k, v] of [
-            ['成员', `${c.member_count || 0}/50`],
-            ['部落积分', fmtNum(c.points)],
-            ['都城之巅', `Lv.${c.capital_peak_level || 0}`],
-            ['加入门槛', `TH${c.required_townhall || 1}`],
+        const reqInfo = clanRequirementSummary(c);
+        for (const [k, v, tip] of [
+            ['成员', `${c.member_count || 0}/50`, ''],
+            ['部落积分', fmtNum(c.points), ''],
+            ['都城之巅', `Lv.${c.capital_peak_level || 0}`, ''],
+            ['加入门槛', `TH${c.required_townhall || 1}`, reqInfo.full],
         ]) {
             const cell = element('div', null, 'cs-clan-mini-stat');
+            if (tip) cell.title = tip;
             cell.append(element('span', k), element('strong', v));
             mini.append(cell);
         }
@@ -2340,7 +2389,13 @@ function renderClansTable(visible) {
         if (isSorted) th.textContent += clanSort.asc ? ' ↑' : ' ↓';
         th.onclick = () => {
             if (clanSort.key === f.key) clanSort.asc = !clanSort.asc;
-            else { clanSort.key = f.key; clanSort.asc = f.type === 'str' && f.key !== 'created_at' && f.key !== 'updated_at'; }
+            else {
+                clanSort.key = f.key;
+                clanSort.asc = f.type === 'str'
+                    && f.key !== 'created_at'
+                    && f.key !== 'updated_at'
+                    && f.key !== 'required_league';
+            }
             renderClansView();
         };
         headRow.append(th);
@@ -2384,6 +2439,16 @@ function renderClansTable(visible) {
                 td.append(element('span', val ? '公开' : '私密', `cs-bool-pill ${val ? 'yes' : 'no'}`));
             } else if (f.key === 'war_league' && val) {
                 td.append(catalogChip('war_league', val));
+            } else if (f.key === 'required_league') {
+                const tier = clanRequiredLeague(c);
+                if (tier) {
+                    td.append(catalogChip('league_tier', tier.name, tier.icon));
+                } else {
+                    td.textContent = '—';
+                    if (c.required_trophies > 0) {
+                        td.title = `旧版奖杯门槛 ${fmtNum(c.required_trophies)}，刷新部落资料后更新联赛门槛`;
+                    }
+                }
             } else if (f.key === 'location') {
                 td.textContent = translated('locations', val) || '—';
             } else if (f.key === 'clan_type') {
@@ -2416,6 +2481,7 @@ function buildClanStatsGrid(clan) {
     const icons = catalog?.icons || {};
     const warLeague = clan.war_league;
     const capitalLeague = clan.payload?.capital_league;
+    const reqInfo = clanRequirementSummary(clan);
     const items = [
         {label: '成员数', val: `${clan.member_count}/50`, icon: '/search_icons/clan/info/memberCount.png'},
         {label: '部落战联赛', val: translated('war_league', warLeague) || '未排名',
@@ -2424,7 +2490,7 @@ function buildClanStatsGrid(clan) {
         {label: '夜世界积分', val: fmtNum(clan.builder_base_points), icon: '/search_icons/player/info/builder_base_icon.png'},
         {label: '都城之巅 / 积分', val: `Lv.${clan.capital_peak_level} / ${fmtNum(clan.capital_points)}`, icon: icons.capital_peak?.[String(clan.capital_peak_level)] || ''},
         {label: '对战频率', val: warFreqLabel(clan.war_frequency), icon: '/search_icons/clan/info/warFrequency.png'},
-        {label: '加入门槛', val: `TH${clan.required_townhall} · ${fmtNum(clan.required_trophies)}杯`, icon: '/search_icons/clan/info/required.png'},
+        {label: '加入门槛', val: reqInfo.main, sub: reqInfo.sub, title: reqInfo.full, icon: reqInfo.icon},
     ];
     if (capitalLeague) {
         items.push({label: '都城联赛', val: translated('capital_league', capitalLeague),
@@ -2432,6 +2498,7 @@ function buildClanStatsGrid(clan) {
     }
     for (const it of items) {
         const box = element('div', null, 'cs-stat-box');
+        if (it.title) box.title = it.title;
         if (it.icon) {
             const ic = element('div', null, 'cs-stat-icon');
             ic.append(imgEl(it.icon, '', ''));
@@ -2439,6 +2506,7 @@ function buildClanStatsGrid(clan) {
         }
         const inner = element('div', null, 'cs-stat-content');
         inner.append(element('span', it.label), element('strong', it.val));
+        if (it.sub) inner.append(element('small', it.sub));
         box.append(inner);
         grid.append(box);
     }

@@ -258,7 +258,7 @@ CLAN_INFO_FIELDS: list[dict[str, Any]] = [
     {'key': 'war_ties', 'label': '平局', 'type': 'int'},
     {'key': 'location', 'label': '位置', 'type': 'str'},
     {'key': 'clan_type', 'label': '类型', 'type': 'str'},
-    {'key': 'required_trophies', 'label': '需要奖杯', 'type': 'int'},
+    {'key': 'required_league', 'label': '需要联赛', 'type': 'str'},
     {'key': 'required_builder_base_trophies', 'label': '需要夜杯', 'type': 'int'},
     {'key': 'required_townhall', 'label': '需要大本', 'type': 'int'},
     {'key': 'public_war_log', 'label': '公开日志', 'type': 'bool'},

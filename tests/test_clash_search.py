@@ -90,6 +90,14 @@ SAMPLE_CLAN_RAW = {
     'requiredTrophies': 2000,
     'requiredBuilderBaseTrophies': 1000,
     'requiredTownhallLevel': 15,
+    'requiredLeagueTier': {
+        'id': 105000001,
+        'name': 'Skeleton League 1',
+        'iconUrls': {
+            'small': 'https://api-assets.clashofclans.com/leaguetiers/125/test.png',
+            'large': 'https://api-assets.clashofclans.com/leaguetiers/326/test.png',
+        },
+    },
     'warFrequency': 'always',
     'warWinStreak': 5,
     'warWins': 300,
@@ -171,6 +179,14 @@ class CatalogAndClientTest(unittest.TestCase):
         c = normalize_clan_payload(SAMPLE_CLAN_RAW)
         self.assertEqual(c['capital_peak_level'], 10)
         self.assertEqual(c['member_tags'], ['#QRYU2892P'])
+        self.assertEqual(c['payload']['required_league_tier'], {
+            'id': 105000001,
+            'name': 'Skeleton League 1',
+            'icon': 'https://api-assets.clashofclans.com/leaguetiers/125/test.png',
+        })
+        c_legacy = normalize_clan_payload({k: v for k, v in SAMPLE_CLAN_RAW.items() if k != 'requiredLeagueTier'})
+        self.assertIsNone(c_legacy['payload']['required_league_tier'])
+        self.assertEqual(c_legacy['required_trophies'], 2000)
 
         w = normalize_war_payload(SAMPLE_WAR_RAW)
         self.assertEqual(w['clan']['members'][0]['attacks'][0]['defender_name'], '敌方一号')
@@ -190,6 +206,10 @@ class CatalogAndClientTest(unittest.TestCase):
         cat = catalog_payload()
         self.assertTrue(any(h['key'] == 'Dragon Duke' for h in cat['heroes']))
         self.assertTrue(any(p_item['key'] == 'Sneezy' for p_item in cat['pets']))
+        clan_fields = {f['key']: f['label'] for f in cat['clan_info_fields']}
+        self.assertEqual(clan_fields['required_league'], '需要联赛')
+        self.assertEqual(clan_fields['required_builder_base_trophies'], '需要夜杯')
+        self.assertNotIn('required_trophies', clan_fields)
 
     def test_apk_catalog_covers_all_exported_icons_and_equipment_owners(self):
         cat = catalog_payload()
