@@ -76,6 +76,10 @@ const clanMemberSort = {key: 'trophies', asc: false};
 
 // Warlog dialog state
 let activeWarLogClanTag = '';
+let activeWarLogTab = 'regular';
+let warLogCache = [];
+let cwlWarsCache = [];
+let warLogRequest = 0;
 
 // Trends state
 const TREND_LIMIT = 30; // TrendsBody limits both players and metrics.
@@ -2877,80 +2881,369 @@ function renderWarResults(res, subText) {
 }
 
 // ---------- War Logs Dialog ----------
+function isCwlWarLog(log) {
+    return Number(log.attacks_per_member) === 1;
+}
+
+function classifyWarLogResult(log) {
+    if (log.result === 'win') return {cls: 'win', label: '胜利', key: 'win'};
+    if (log.result === 'lose') return {cls: 'lose', label: '失败', key: 'lose'};
+    if (log.result === 'tie') return {cls: 'tie', label: '平局', key: 'tie'};
+    if (log.state === 'inWar') return {cls: 'tie', label: '战斗中', key: 'live'};
+    if (log.state === 'preparation') return {cls: 'tie', label: '准备中', key: 'live'};
+    return {cls: 'tie', label: '已结束', key: 'unknown'};
+}
+
+function summarizeWarLogs(logs) {
+    let wins = 0;
+    let losses = 0;
+    let ties = 0;
+    let live = 0;
+    let unknown = 0;
+    for (const log of logs) {
+        const key = classifyWarLogResult(log).key;
+        if (key === 'win') wins++;
+        else if (key === 'lose') losses++;
+        else if (key === 'tie') ties++;
+        else if (key === 'live') live++;
+        else unknown++;
+    }
+    const total = logs.length;
+    const decided = wins + losses + ties;
+    return {
+        total,
+        wins,
+        losses,
+        ties,
+        live,
+        unknown,
+        gray: ties + live + unknown,
+        decided,
+        winPct: decided ? Math.round((wins / decided) * 100) : null,
+    };
+}
+
+function warLogMonthKey(item) {
+    const season = String(item.season || '').trim();
+    if (/^\d{4}-\d{2}$/.test(season)) return season;
+    const raw = String(item.end_date || item.end_time || '');
+    const m = raw.match(/^(\d{4})-(\d{2})/);
+    return m ? `${m[1]}-${m[2]}` : 'unknown';
+}
+
+function formatWarLogMonthLabel(monthKey) {
+    if (monthKey === 'unknown') return '未知月份';
+    const [year, month] = monthKey.split('-');
+    return `${year}年${Number(month)}月`;
+}
+
+function buildCwlMonthlyCollections(summaryLogs, roundWars) {
+    const buckets = new Map();
+    const ensure = key => {
+        if (!buckets.has(key)) buckets.set(key, {key, label: formatWarLogMonthLabel(key), summaries: [], rounds: []});
+        return buckets.get(key);
+    };
+    for (const log of summaryLogs) {
+        ensure(warLogMonthKey(log)).summaries.push(log);
+    }
+    for (const war of roundWars) {
+        ensure(warLogMonthKey(war)).rounds.push(war);
+    }
+    const list = [...buckets.values()].sort((a, b) => {
+        if (a.key === 'unknown') return 1;
+        if (b.key === 'unknown') return -1;
+        return b.key.localeCompare(a.key);
+    });
+    for (const group of list) {
+        group.rounds.sort((a, b) => (Number(a.round_num) || 0) - (Number(b.round_num) || 0)
+            || String(a.end_time || '').localeCompare(String(b.end_time || '')));
+    }
+    return list;
+}
+
+function buildWarLogSummary(logs, {prefixPill = ''} = {}) {
+    const stats = summarizeWarLogs(logs);
+    const summary = element('div', null, 'cs-warlog-summary');
+    const pills = element('div', null, 'cs-war-badges');
+    if (prefixPill) pills.append(element('span', prefixPill, 'cs-pill streak'));
+    pills.append(
+        element('span', `胜 ${stats.wins}`, 'cs-pill win'),
+        element('span', `平 ${stats.ties}`, 'cs-pill tie'),
+        element('span', `负 ${stats.losses}`, 'cs-pill lose'),
+    );
+    if (stats.live > 0) {
+        pills.append(element('span', `进行中 ${stats.live}`, 'cs-pill tie'));
+    }
+    if (stats.unknown > 0) {
+        pills.append(element('span', `未定 ${stats.unknown}`, 'cs-pill tie'));
+    }
+    if (stats.winPct !== null) {
+        pills.append(element('span', `胜率 ${stats.winPct}%`, 'cs-pill streak'));
+    }
+
+    const bar = element('div', null, 'cs-winrate-bar');
+    if (stats.total > 0) {
+        const bWin = element('div', null, 'cs-winrate-win');
+        bWin.style.width = `${(stats.wins / stats.total) * 100}%`;
+        const bTie = element('div', null, 'cs-winrate-tie');
+        bTie.style.width = `${(stats.gray / stats.total) * 100}%`;
+        const bLose = element('div', null, 'cs-winrate-lose');
+        bLose.style.width = `${(stats.losses / stats.total) * 100}%`;
+        bar.append(bWin, bTie, bLose);
+    }
+    summary.append(pills, bar);
+    return summary;
+}
+
+function buildMatchupCard(war, {isCwlRound = false} = {}) {
+    const {cls, label} = classifyWarLogResult(war);
+    const card = element('article', null, `cs-warlog-card ${cls}${isCwlRound ? ' is-cwl' : ''}`);
+
+    const top = element('div', null, 'cs-warlog-top');
+    const metaText = isCwlRound
+        ? `${war.round_num ? `第 ${war.round_num} 轮 · ` : ''}${war.team_size} VS ${war.team_size}`
+        : `${war.team_size} VS ${war.team_size}`;
+    top.append(
+        element('span', metaText, 'cs-warlog-meta'),
+        element('span', label, `cs-pill ${cls}`),
+        element('span', war.end_date || '', 'cs-warlog-date'),
+    );
+
+    const vs = element('div', null, 'cs-warlog-vs');
+    const left = element('div', null, 'cs-warlog-clan');
+    if (war.clan_badge_url) left.append(imgEl(assetUrl(war.clan_badge_url), '', war.clan_name));
+    const lInfo = element('div');
+    lInfo.append(
+        element('strong', war.clan_name || war.clan_tag),
+        element('small', `Lv.${war.clan_level} · ★${war.stars} · ${war.destruction}%`),
+    );
+    left.append(lInfo);
+
+    const right = element('div', null, 'cs-warlog-clan right');
+    if (war.opponent_badge_url) right.append(imgEl(assetUrl(war.opponent_badge_url), '', war.opponent_name));
+    const rInfo = element('div');
+    rInfo.append(
+        element('strong', war.opponent_name || war.opponent_tag || '未知对手'),
+        element('small', `Lv.${war.opponent_level} · ★${war.opponent_stars} · ${war.opponent_destruction}%`),
+    );
+    right.append(rInfo);
+
+    vs.append(left, element('span', 'VS', 'cs-warlog-vs-sep'), right);
+    card.append(top, vs);
+
+    const footItems = [];
+    if (isCwlRound) {
+        const cap = Number(war.team_size) || 0;
+        if (war.attacks > 0 || cap > 0) {
+            footItems.push(cap ? `我方出刀 ${war.attacks}/${cap}` : `我方出刀 ${war.attacks}`);
+        }
+        if (war.opponent_attacks > 0 || cap > 0) {
+            footItems.push(cap ? `对手出刀 ${war.opponent_attacks}/${cap}` : `对手出刀 ${war.opponent_attacks}`);
+        }
+    } else {
+        if (war.attacks > 0) {
+            const maxAttacks = war.team_size > 0 ? war.team_size * (Number(war.attacks_per_member) || 2) : 0;
+            footItems.push(maxAttacks ? `出刀 ${war.attacks}/${maxAttacks}` : `出刀 ${war.attacks}`);
+        }
+        if (war.exp_earned > 0) {
+            footItems.push(`部落经验 +${war.exp_earned}`);
+        }
+    }
+    if (footItems.length) {
+        const foot = element('div', null, 'cs-warlog-foot');
+        for (const text of footItems) foot.append(element('span', text));
+        card.append(foot);
+    }
+    return card;
+}
+
+function buildCwlStatCell(label, value, sub = '') {
+    const cell = element('div', null, 'cs-cwl-stat');
+    cell.append(element('span', label), element('strong', value));
+    if (sub) cell.append(element('small', sub));
+    return cell;
+}
+
+function buildCwlMonthSection(group) {
+    const hasRounds = group.rounds.length > 0;
+    const summaryLog = group.summaries[0] || null;
+    const clanSource = summaryLog || group.rounds[0] || null;
+    const section = element('section', null, `cs-cwl-month${hasRounds ? ' has-rounds' : ''}`);
+
+    const head = element('header', null, 'cs-cwl-month-head');
+    const left = element('div', null, 'cs-cwl-month-left');
+
+    const idBox = element('div', null, 'cs-cwl-month-id');
+    idBox.append(element('span', group.label, 'cs-cwl-month-title'));
+    if (summaryLog?.end_date) {
+        idBox.append(element('span', `结束 ${summaryLog.end_date}`, 'cs-cwl-month-date'));
+    } else if (hasRounds) {
+        idBox.append(element('span', `已录 ${group.rounds.length} 轮`, 'cs-cwl-month-date'));
+    }
+    left.append(idBox);
+
+    if (clanSource) {
+        const clanBox = element('div', null, 'cs-cwl-month-clan');
+        if (clanSource.clan_badge_url) {
+            clanBox.append(imgEl(assetUrl(clanSource.clan_badge_url), '', clanSource.clan_name));
+        }
+        const clanInfo = element('div');
+        clanInfo.append(
+            element('strong', clanSource.clan_name || clanSource.clan_tag),
+            element('small', `Lv.${clanSource.clan_level || 0}`),
+        );
+        clanBox.append(clanInfo);
+        left.append(clanBox);
+    }
+
+    const right = element('div', null, 'cs-cwl-month-right');
+    const stats = element('div', null, 'cs-cwl-stats');
+    const teamSize = summaryLog?.team_size || group.rounds[0]?.team_size || 0;
+    if (teamSize > 0) {
+        stats.append(buildCwlStatCell('人数', `${teamSize} 人`));
+    }
+    if (summaryLog) {
+        const destrVal = Number(summaryLog.destruction) || 0;
+        const avgText = destrVal > 100 ? `场均 ${(destrVal / 7).toFixed(2)}%` : '';
+        stats.append(
+            buildCwlStatCell('总星数', `★ ${summaryLog.stars}`),
+            buildCwlStatCell('摧毁度', `${destrVal}%`, avgText),
+        );
+    } else if (hasRounds) {
+        const totalStars = group.rounds.reduce((acc, w) => acc + (Number(w.stars) || 0), 0);
+        const totalDestr = group.rounds.reduce((acc, w) => acc + (Number(w.destruction) || 0), 0);
+        stats.append(
+            buildCwlStatCell('总星数', `★ ${totalStars}`),
+            buildCwlStatCell('摧毁度', `${totalDestr.toFixed(2)}%`),
+        );
+    }
+    if (stats.childElementCount) right.append(stats);
+
+    if (hasRounds) {
+        const mStats = summarizeWarLogs(group.rounds);
+        const pills = element('div', null, 'cs-war-badges');
+        if (mStats.wins > 0) pills.append(element('span', `胜 ${mStats.wins}`, 'cs-pill win'));
+        if (mStats.ties > 0) pills.append(element('span', `平 ${mStats.ties}`, 'cs-pill tie'));
+        if (mStats.losses > 0) pills.append(element('span', `负 ${mStats.losses}`, 'cs-pill lose'));
+        if (mStats.live > 0) pills.append(element('span', `进行中 ${mStats.live}`, 'cs-pill tie'));
+        if (pills.childElementCount) right.append(pills);
+    }
+
+    head.append(left, right);
+    section.append(head);
+
+    if (hasRounds) {
+        const roundsWrap = element('div', null, 'cs-cwl-month-rounds');
+        const grid = element('div', null, `cs-warlog-grid${group.rounds.length === 1 ? ' is-single' : ''}`);
+        for (const war of group.rounds) {
+            grid.append(buildMatchupCard(war, {isCwlRound: true}));
+        }
+        roundsWrap.append(grid);
+        section.append(roundsWrap);
+    }
+    return section;
+}
+
+function syncWarLogTabUI() {
+    for (const btn of document.querySelectorAll('[data-wl-tab]')) {
+        const active = btn.dataset.wlTab === activeWarLogTab;
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+}
+
+function setWarLogTab(tab) {
+    activeWarLogTab = tab === 'cwl' ? 'cwl' : 'regular';
+    syncWarLogTabUI();
+    renderWarLogs();
+}
+
+function renderWarLogs() {
+    const regularLogs = warLogCache.filter(l => !isCwlWarLog(l));
+    const cwlSummaryLogs = warLogCache.filter(isCwlWarLog);
+    const months = buildCwlMonthlyCollections(cwlSummaryLogs, cwlWarsCache);
+
+    byId('wl-count-regular').textContent = String(regularLogs.length);
+    byId('wl-count-cwl').textContent = String(months.length);
+    byId('wl-sub').textContent = activeWarLogClanTag;
+
+    if (!regularLogs.length && !months.length) {
+        byId('wl-body').replaceChildren(element('p', '暂无已保存的历史战绩，请先同步关注部落。', 'placeholder'));
+        return;
+    }
+
+    if (activeWarLogTab === 'regular') {
+        if (!regularLogs.length) {
+            byId('wl-body').replaceChildren(element('p', '暂无普通部落战历史记录。', 'placeholder'));
+            return;
+        }
+        const summary = buildWarLogSummary(regularLogs);
+        const grid = element('div', null, `cs-warlog-grid${regularLogs.length === 1 ? ' is-single' : ''}`);
+        for (const log of regularLogs) {
+            grid.append(buildMatchupCard(log, {isCwlRound: false}));
+        }
+        byId('wl-body').replaceChildren(summary, grid);
+        return;
+    }
+
+    if (!months.length) {
+        byId('wl-body').replaceChildren(element('p', '暂无部落对战联赛历史记录。', 'placeholder'));
+        return;
+    }
+
+    const parts = [];
+    if (cwlWarsCache.length) {
+        parts.push(buildWarLogSummary(cwlWarsCache));
+    }
+
+    const list = element('div', null, 'cs-cwl-months');
+    for (const group of months) {
+        list.append(buildCwlMonthSection(group));
+    }
+    parts.push(list);
+    if (months.some(g => !g.rounds.length)) {
+        parts.push(element(
+            'p',
+            '历史月份仅包含官方 7 场汇总；在联赛期间同步关注部落后，各月将自动记录每轮单场对战。',
+            'cs-warlog-hint',
+        ));
+    }
+    byId('wl-body').replaceChildren(...parts);
+}
+
 async function openWarLogDialog(clanTag, clanName) {
     activeWarLogClanTag = clanTag;
-    byId('wl-title').textContent = `${clanName || clanTag} · 历史战绩`;
+    activeWarLogTab = 'regular';
+    warLogCache = [];
+    cwlWarsCache = [];
+    syncWarLogTabUI();
+    byId('wl-count-regular').textContent = '0';
+    byId('wl-count-cwl').textContent = '0';
+    byId('wl-title').textContent = clanName || clanTag;
     openDialog('warlog-dialog');
     await loadWarLogs();
 }
 
 async function loadWarLogs() {
     if (!activeWarLogClanTag) return;
-    const regularOnly = byId('wl-regular-only').checked;
+    const reqId = ++warLogRequest;
     byId('wl-sub').textContent = '加载中…';
+    byId('wl-body').replaceChildren(element('p', '正在加载历史战绩…', 'placeholder'));
     try {
-        const res = await api(`/search/clans/${encodeURIComponent(activeWarLogClanTag)}/warlog?regular_only=${regularOnly ? '1' : '0'}`);
-        const logs = res.logs || [];
-        byId('wl-sub').textContent = `共 ${logs.length} 场`;
-        if (!logs.length) {
-            byId('wl-body').replaceChildren(element('p', '暂无已保存的历史战绩，请先同步关注部落。', 'placeholder'));
-            return;
+        const res = await api(`/search/clans/${encodeURIComponent(activeWarLogClanTag)}/warlog`);
+        if (reqId !== warLogRequest) return;
+        warLogCache = res.logs || [];
+        cwlWarsCache = res.cwl_wars || [];
+        const regularCount = warLogCache.filter(l => !isCwlWarLog(l)).length;
+        const hasCwl = warLogCache.some(isCwlWarLog) || cwlWarsCache.length > 0;
+        if (activeWarLogTab === 'regular' && !regularCount && hasCwl) {
+            activeWarLogTab = 'cwl';
+            syncWarLogTabUI();
         }
-
-        const wins = logs.filter(l => l.result === 'win').length;
-        const ties = logs.filter(l => l.result === 'tie').length;
-        const losses = logs.length - wins - ties;
-        const winPct = Math.round((wins / logs.length) * 100);
-
-        const summary = element('div', null, 'cs-warlog-summary');
-        const pills = element('div', null, 'cs-war-badges');
-        pills.append(
-            element('span', `胜 ${wins}`, 'cs-pill win'),
-            element('span', `平 ${ties}`, 'cs-pill tie'),
-            element('span', `负 ${losses}`, 'cs-pill lose'),
-            element('span', `胜率 ${winPct}%`, 'cs-pill streak'),
-        );
-        const bar = element('div', null, 'cs-winrate-bar');
-        const bWin = element('div', null, 'cs-winrate-win');
-        bWin.style.width = `${(wins / logs.length) * 100}%`;
-        const bTie = element('div', null, 'cs-winrate-tie');
-        bTie.style.width = `${(ties / logs.length) * 100}%`;
-        const bLose = element('div', null, 'cs-winrate-lose');
-        bLose.style.width = `${(losses / logs.length) * 100}%`;
-        bar.append(bWin, bTie, bLose);
-        summary.append(pills, bar);
-
-        const grid = element('div', null, 'cs-warlog-grid');
-        for (const log of logs) {
-            const resCls = log.result === 'win' ? 'win' : log.result === 'lose' ? 'lose' : 'tie';
-            const resText = log.result === 'win' ? '胜利' : log.result === 'lose' ? '失败' : '平局';
-            const card = element('article', null, `cs-warlog-card ${resCls}`);
-            const top = element('div', null, 'cs-warlog-top');
-            top.append(
-                element('span', `${log.team_size} VS ${log.team_size} · ${log.attacks_per_member === 1 ? '联赛' : '普通战'}`, 'muted'),
-                element('span', resText, `cs-pill ${resCls}`),
-                element('span', log.end_date || '', 'muted'),
-            );
-            const vs = element('div', null, 'cs-warlog-vs');
-
-            const left = element('div', null, 'cs-warlog-clan');
-            if (log.clan_badge_url) left.append(imgEl(assetUrl(log.clan_badge_url), '', log.clan_name));
-            const lInfo = element('div');
-            lInfo.append(element('strong', log.clan_name), element('small', `Lv.${log.clan_level} · ★${log.stars} · ${log.destruction}%`, 'muted'));
-            left.append(lInfo);
-
-            const right = element('div', null, 'cs-warlog-clan right');
-            if (log.opponent_badge_url) right.append(imgEl(assetUrl(log.opponent_badge_url), '', log.opponent_name));
-            const rInfo = element('div');
-            rInfo.append(element('strong', log.opponent_name), element('small', `Lv.${log.opponent_level} · ★${log.opponent_stars} · ${log.opponent_destruction}%`, 'muted'));
-            right.append(rInfo);
-
-            vs.append(left, element('strong', 'VS', 'muted'), right);
-            card.append(top, vs);
-            grid.append(card);
-        }
-        byId('wl-body').replaceChildren(summary, grid);
+        renderWarLogs();
     } catch (err) {
+        if (reqId !== warLogRequest) return;
+        byId('wl-sub').textContent = '加载失败';
         byId('wl-body').replaceChildren(element('p', err.message, 'placeholder'));
     }
 }
@@ -3473,7 +3766,9 @@ function bindEvents() {
         clanPicked.clear();
         renderClansView();
     });
-    byId('wl-regular-only').addEventListener('change', loadWarLogs);
+    for (const btn of document.querySelectorAll('[data-wl-tab]')) {
+        btn.addEventListener('click', () => setWarLogTab(btn.dataset.wlTab));
+    }
 
     // Column picker modal buttons & search
     byId('col-search').addEventListener('input', filterColPicker);

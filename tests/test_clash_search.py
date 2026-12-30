@@ -518,6 +518,7 @@ class StoreAndServiceTest(unittest.IsolatedAsyncioTestCase):
                 'clan': {'tag': '#Q2JV2JRL', 'name': 'A', 'clanLevel': 22, 'attacks': 28, 'stars': 45, 'destructionPercentage': 100.0, 'expEarned': 200, 'badgeUrls': {}},
                 'opponent': {'tag': '#OPP', 'name': 'B', 'clanLevel': 20, 'stars': 30, 'destructionPercentage': 80.0, 'badgeUrls': {}},
             }])),
+            patch.object(self.client, 'get_cwl_wars', AsyncMock(return_value=[])),
             patch.object(self.client, 'get_current_war', AsyncMock(return_value=SAMPLE_WAR_RAW)),
         ):
             self.service.start_sync('all')

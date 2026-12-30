@@ -317,8 +317,10 @@ async def search_delete_clan(request: Request, tag: str):
 
 @router.get('/api/search/clans/{tag}/warlog')
 async def search_clan_warlog(request: Request, tag: str, regular_only: bool = False):
-    logs = _svc(request).list_war_logs(tag, regular_only=regular_only)
-    return {'clan_tag': tag, 'logs': logs}
+    svc = _svc(request)
+    logs = svc.list_war_logs(tag, regular_only=regular_only)
+    cwl_wars = [] if regular_only else svc.list_cwl_wars(tag)
+    return {'clan_tag': tag, 'logs': logs, 'cwl_wars': cwl_wars}
 
 
 @router.post('/api/search/wars/group/{group}')

@@ -444,6 +444,78 @@ def normalize_war_log_item(raw: dict[str, Any], clan_tag: str) -> dict[str, Any]
     }
 
 
+def normalize_cwl_war_item(
+    raw: dict[str, Any],
+    clan_tag: str,
+    *,
+    war_tag: str = '',
+    season: str = '',
+    round_num: int = 0,
+) -> dict[str, Any]:
+    """Normalize one individual CWL round war from /clanwarleagues/wars/{warTag}."""
+    clean_clan = normalize_tag(clan_tag)
+    clan = raw.get('clan') or {}
+    opponent = raw.get('opponent') or {}
+    opp_tag_raw = opponent.get('tag') or ''
+    if opp_tag_raw and normalize_tag(opp_tag_raw) == clean_clan:
+        clan, opponent = opponent, clan
+
+    start_time_iso = parse_coc_time(raw.get('startTime')) or ''
+    end_time_iso = parse_coc_time(raw.get('endTime')) or ''
+    end_date = end_time_iso[:10] if len(end_time_iso) >= 10 else ''
+    season_val = str(season or raw.get('_cwl_season') or '').strip()
+    if not season_val and len(end_date) >= 7:
+        season_val = end_date[:7]
+    raw_war_tag = war_tag or raw.get('_war_tag') or ''
+    clean_war_tag = normalize_tag(raw_war_tag) if raw_war_tag else ''
+
+    state = str(raw.get('state') or '')
+    stars = int(clan.get('stars') or 0)
+    opp_stars = int(opponent.get('stars') or 0)
+    raw_destr = float(clan.get('destructionPercentage') or 0)
+    raw_opp_destr = float(opponent.get('destructionPercentage') or 0)
+
+    if state == 'warEnded':
+        if stars > opp_stars:
+            result = 'win'
+        elif stars < opp_stars:
+            result = 'lose'
+        elif round(raw_destr, 4) > round(raw_opp_destr, 4):
+            result = 'win'
+        elif round(raw_destr, 4) < round(raw_opp_destr, 4):
+            result = 'lose'
+        else:
+            result = 'tie'
+    else:
+        result = ''
+
+    return {
+        'clan_tag': normalize_tag(clan.get('tag') or clean_clan),
+        'war_tag': clean_war_tag,
+        'season': season_val,
+        'round_num': int(round_num or raw.get('_cwl_round') or 0),
+        'state': state,
+        'result': result,
+        'team_size': int(raw.get('teamSize') or 0),
+        'start_time': start_time_iso,
+        'end_time': end_time_iso,
+        'end_date': end_date,
+        'clan_name': clan.get('name') or '',
+        'clan_level': int(clan.get('clanLevel') or 0),
+        'clan_badge_url': (clan.get('badgeUrls') or {}).get('medium') or (clan.get('badgeUrls') or {}).get('small'),
+        'attacks': int(clan.get('attacks') or 0),
+        'stars': stars,
+        'destruction': round(raw_destr, 2),
+        'opponent_tag': normalize_tag(opponent.get('tag')) if opponent.get('tag') else '',
+        'opponent_name': opponent.get('name') or '',
+        'opponent_level': int(opponent.get('clanLevel') or 0),
+        'opponent_badge_url': (opponent.get('badgeUrls') or {}).get('medium') or (opponent.get('badgeUrls') or {}).get('small'),
+        'opponent_attacks': int(opponent.get('attacks') or 0),
+        'opponent_stars': opp_stars,
+        'opponent_destruction': round(raw_opp_destr, 2),
+    }
+
+
 def extract_metric_value(record: dict[str, Any], metric: str) -> int | float | None:
     """Extract a numeric metric from a stored player or snapshot row (supporting dot-path payload metrics)."""
     if '.' not in metric:

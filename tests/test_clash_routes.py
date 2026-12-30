@@ -299,6 +299,42 @@ class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.get_clan.await_count, 2)
         self.assertEqual(store.get_clan('#CCC')['level'], 16)
 
+    async def test_clan_warlog_route_returns_logs_and_cwl_wars(self):
+        store = self.service.store
+        store.upsert_war_logs([
+            {
+                'clan_tag': '#CCC', 'end_time': '2026-12-25T10:00:00+00:00', 'end_date': '2026-12-25',
+                'clan_name': 'Clan C', 'clan_level': 20, 'clan_badge_url': None,
+                'opponent_name': 'Opp', 'opponent_tag': '#OPP', 'opponent_level': 18, 'opponent_badge_url': None,
+                'result': 'win', 'team_size': 15, 'attacks_per_member': 2, 'attacks': 28,
+                'stars': 45, 'destruction': 100.0, 'opponent_stars': 38, 'opponent_destruction': 90.0, 'exp_earned': 300,
+            },
+            {
+                'clan_tag': '#CCC', 'end_time': '2026-12-09T10:00:00+00:00', 'end_date': '2026-12-09',
+                'clan_name': 'Clan C', 'clan_level': 20, 'clan_badge_url': None,
+                'opponent_name': '', 'opponent_tag': '', 'opponent_level': 0, 'opponent_badge_url': None,
+                'result': 'unknown', 'team_size': 15, 'attacks_per_member': 1, 'attacks': 105,
+                'stars': 277, 'destruction': 655.67, 'opponent_stars': 301, 'opponent_destruction': 0.0, 'exp_earned': 0,
+            },
+        ])
+        store.upsert_cwl_wars([{
+            'clan_tag': '#CCC', 'war_tag': '#W1', 'season': '2026-12', 'round_num': 1,
+            'state': 'warEnded', 'result': 'win', 'team_size': 15,
+            'start_time': '2026-12-02T10:00:00+00:00', 'end_time': '2026-12-03T10:00:00+00:00', 'end_date': '2026-12-03',
+            'clan_name': 'Clan C', 'clan_level': 20, 'clan_badge_url': None,
+            'attacks': 15, 'stars': 42, 'destruction': 97.5,
+            'opponent_tag': '#E1', 'opponent_name': 'Enemy 1', 'opponent_level': 19, 'opponent_badge_url': None,
+            'opponent_attacks': 14, 'opponent_stars': 35, 'opponent_destruction': 86.0,
+        }])
+        all_data = await self.request('GET', '/clans/#CCC/warlog')
+        self.assertEqual(len(all_data['logs']), 2)
+        self.assertEqual(len(all_data['cwl_wars']), 1)
+        self.assertEqual((all_data['cwl_wars'][0]['season'], all_data['cwl_wars'][0]['opponent_name']), ('2026-12', 'Enemy 1'))
+
+        regular_only = await self.request('GET', '/clans/#CCC/warlog', regular_only='true')
+        self.assertEqual(len(regular_only['logs']), 1)
+        self.assertEqual(regular_only['cwl_wars'], [])
+
     async def test_sync_logs_filter_and_page_completed_runs(self):
         self.assertEqual((await self.request('GET', '/sync/logs'))['logs'], [])
         await self.request('GET', '/sync/logs', page=0, status=422)
@@ -416,3 +452,24 @@ class ClientAuthTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ClashAuthError):
                 await client.get_player('#AAA')
             api.assert_called_once()
+
+    async def test_split_proxy_invalid_ip_rebinds_developer_key_to_api_ip(self):
+        client = ClashApiClient()
+        client.save_credentials(mode='developer', email='test@example.org', password='test')
+        invalid_ip_err = ClashAuthError(
+            'API 令牌与当前出口 IP（203.0.113.9）不匹配。',
+            status_code=403,
+            reason='accessDenied.invalidIp',
+            ip='203.0.113.9',
+        )
+        with (
+            patch.object(
+                client.auth, '_login_developer_sync',
+                side_effect=[('portal-key', '198.51.100.2'), ('api-ip-key', '203.0.113.9')],
+            ) as login,
+            patch.object(client, '_api_request_sync', side_effect=[invalid_ip_err, {'tag': '#AAA'}]) as api,
+        ):
+            self.assertEqual(await client.get_player('#AAA'), {'tag': '#AAA'})
+        self.assertEqual([c.args[2] for c in api.call_args_list], ['portal-key', 'api-ip-key'])
+        self.assertEqual(login.call_args_list[1].kwargs, {'required_ip': '203.0.113.9'})
+        self.assertEqual(client.auth_state()['active_ip'], '203.0.113.9')

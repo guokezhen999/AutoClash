@@ -12,7 +12,7 @@
 | `GET /clans` | `search_clans` | 按 `name` 搜索，使用 `limit` 和 `paging.cursors.after` 分页，展示 `name`、`tag`、`badgeUrls`、`clanLevel`、`members`、`clanPoints`、`location.name` | 在线查部落名称，点击预览后再按标签查询并入库 |
 | `GET /clans/{clanTag}` | `get_clan` / `get_clans` | `tag`, `name`, `clanLevel`, `members`, `warLeague.name`, `clanPoints`, `clanBuilderBasePoints`, `clanCapital`(`capitalHallLevel`/`districts`), `clanCapitalPoints`, `capitalLeague.name`, `warFrequency`, `warWinStreak`, `warWins`, `warLosses`, `warTies`, `location.name`, `type`, `requiredTrophies`, `requiredBuilderBaseTrophies`, `requiredTownhallLevel`, `isWarLogPublic`, `description`, `badgeUrls`, `labels`, `memberList` | 在线查部落、关注部落（卡片/表格）、部落详情与成员同步 |
 | `GET /clans/{clanTag}/currentwar` | `get_current_war` / `get_current_wars` | `state`, `teamSize`, `attacksPerMember`, `preparationStartTime`, `startTime`, `endTime`, `clan`/`opponent`(`tag`/`name`/`clanLevel`/`badgeUrls`/`attacks`/`stars`/`destructionPercentage`), 我方 `members` 出刀记录（目标位置/名/大本/星数/摧毁率） | 当前部落战弹窗 |
-| `GET /clans/{clanTag}/currentwar/leaguegroup` + `GET /clanwarleagues/wars/{warTag}` | `get_league_group`, `get_league_war`, `_find_cwl_war` | 普通战为 `notInWar` 时自动查找当前/最近 1 轮 CWL 单场对战并复用部落战弹窗展示 | 当前部落战弹窗（联赛模式） |
+| `GET /clans/{clanTag}/currentwar/leaguegroup` + `GET /clanwarleagues/wars/{warTag}` | `get_league_group`, `get_league_war`, `_find_cwl_war`, `get_cwl_wars` | 普通战为 `notInWar` 时自动查找当前/最近 1 轮 CWL 单场对战并复用部落战弹窗展示；同步关注部落时拉取全部已生成轮次单场对战落库至 `cwl_wars` | 当前部落战弹窗（联赛模式）、关注部落「历史战绩」联赛月度集合 |
 | `GET /clans/{clanTag}/warlog` | `get_war_log` | `endTime`, `result`, `teamSize`, `attacksPerMember`, `clan`/`opponent`(`tag`/`name`/`clanLevel`/`badgeUrls`/`stars`/`destructionPercentage`), `clan.attacks`, `clan.expEarned` | 关注部落「历史战绩」弹窗 |
 | `https://api-assets.clashofclans.com/...` | `get_cached_asset` | 部落徽章、联赛图标、标签图标（本地缓存代理 `/api/search/asset`） | 全查询页图标渲染 |
 
@@ -29,7 +29,7 @@
 | 部落每日历史快照趋势 | `schema.py` (`clan_snapshots`), `store.py` (`upsert_clan_data`) | 每次同步部落已自动记录每日快照（等级、人数、各类积分、都城等级、胜负连胜），但「历史趋势」页仅支持玩家趋势 |
 | 玩家 API Token 归属验证 | `client.py` (`verify_player_token`), `web/search.py` (`/api/search/verify-token`) | 后端已完成 `POST /players/{tag}/verifytoken` 接口封装，前端无入口 |
 | 当前部落战防守与敌方明细 | `normalize.py` (`normalize_war_payload`) | 已解析 `opponent_attacks`, `best_opponent_stars`, `best_opponent_destruction`, `attacks[].duration`, `attacks[].order`, `opponent.members`，但弹窗只展示我方出刀情况 |
-| 历史战绩出刀数与部落经验 | `schema.py` (`war_logs`), `normalize.py` (`normalize_war_log_item`) | 已存 `attacks` 与 `exp_earned`，战绩卡片未渲染 |
+| 历史战绩出刀数与部落经验 | `schema.py` (`war_logs`, `cwl_wars`), `normalize.py` (`normalize_war_log_item`, `normalize_cwl_war_item`) | 已存并在历史战绩弹窗卡片底部渲染（普通战出刀/经验、联赛单场双方出刀） |
 | 成就目标值与村庄归属 | `normalize.py` (`achievements`) | 已存 `target` 与 `village`，详情页仅显示 `value` 与星数 |
 | 传奇联赛赛季战绩与排位分组元数据 | `normalize.py` (`legend_statistics`, `ranked_league`), `catalog.py` (`LEGEND_STATISTICS_FIELDS`) | 后端已入库 `current_season`/`previous_season`/`best_season`、`previous_builder_base_season`/`best_builder_base_season` 及 `tier_id`/周赛分组标签与赛季 ID，并支持 `legend_statistics.*` 趋势提取；玩家详情已展示 `best_season` 与 `best_builder_base_season`，其余赛季字段与 `ranked_league` 前端待展示 |
 
@@ -46,9 +46,7 @@
   - `memberList[].builderBaseTrophies`、`memberList[].builderBaseLeague`、`memberList[].playerHouse`
   - `location.countryCode`、`location.isCountry`
 - **`GET /clans/{clanTag}/currentwar/leaguegroup`**
-  - `season`（赛季月份，如 `2026-12`）、`state`
-  - `clans`（同组全部 8 个部落的名单、大本营分布与成员池）
-  - `rounds`（全部 7 轮对战汇总与实时小组积分榜；目前仅取当前/最近 1 轮）
+  - `state`、`clans`（同组全部 8 个部落的名单、大本营分布与成员池）；`season` 与 `rounds` 中本部落已生成的全部轮次单场对战已随同步落库到 `cwl_wars`（小组实时总积分榜尚未单独展示）
 - **`GET /clans/{clanTag}/currentwar` 与 `GET /clans/{clanTag}/warlog`**
   - `battleModifier`（对战规则修饰符，如 `none` / `hardMode`）
 

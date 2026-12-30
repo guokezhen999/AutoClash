@@ -304,6 +304,7 @@ class SearchStore:
         counts['history'] = self.db.execute('SELECT COUNT(*) FROM player_history').fetchone()[0]
         counts['snapshots'] = self.db.execute('SELECT COUNT(*) FROM player_snapshots').fetchone()[0]
         counts['war_logs'] = self.db.execute('SELECT COUNT(*) FROM war_logs').fetchone()[0]
+        counts['cwl_wars'] = self.db.execute('SELECT COUNT(*) FROM cwl_wars').fetchone()[0]
         return counts
 
     # ---------- Player history ----------
@@ -816,6 +817,69 @@ class SearchStore:
                 'SELECT * FROM war_logs WHERE clan_tag=? ORDER BY end_time DESC',
                 (clean,),
             ).fetchall()
+        return [dict(row) for row in rows]
+
+    # ---------- Individual CWL Round Wars ----------
+    def finished_cwl_war_tags(self, clan_tag: str) -> set[str]:
+        clean = normalize_tag(clan_tag)
+        rows = self.db.execute(
+            "SELECT war_tag FROM cwl_wars WHERE clan_tag=? AND state='warEnded'",
+            (clean,),
+        ).fetchall()
+        return {row['war_tag'] for row in rows}
+
+    def upsert_cwl_wars(self, wars: list[dict[str, Any]]) -> int:
+        if not wars:
+            return 0
+        count = 0
+        with self.db:
+            for item in wars:
+                if not item.get('war_tag'):
+                    continue
+                self.db.execute(
+                    '''INSERT INTO cwl_wars(
+                           clan_tag, war_tag, season, round_num, state, result, team_size,
+                           start_time, end_time, end_date,
+                           clan_name, clan_level, clan_badge_url, attacks, stars, destruction,
+                           opponent_tag, opponent_name, opponent_level, opponent_badge_url,
+                           opponent_attacks, opponent_stars, opponent_destruction
+                       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                       ON CONFLICT(clan_tag, war_tag) DO UPDATE SET
+                           season=excluded.season, round_num=excluded.round_num,
+                           state=excluded.state, result=excluded.result,
+                           team_size=excluded.team_size,
+                           start_time=excluded.start_time, end_time=excluded.end_time,
+                           end_date=excluded.end_date,
+                           clan_name=excluded.clan_name, clan_level=excluded.clan_level,
+                           clan_badge_url=excluded.clan_badge_url,
+                           attacks=excluded.attacks, stars=excluded.stars,
+                           destruction=excluded.destruction,
+                           opponent_tag=excluded.opponent_tag, opponent_name=excluded.opponent_name,
+                           opponent_level=excluded.opponent_level,
+                           opponent_badge_url=excluded.opponent_badge_url,
+                           opponent_attacks=excluded.opponent_attacks,
+                           opponent_stars=excluded.opponent_stars,
+                           opponent_destruction=excluded.opponent_destruction''',
+                    (
+                        item['clan_tag'], item['war_tag'], item['season'], item['round_num'],
+                        item['state'], item['result'], item['team_size'],
+                        item['start_time'], item['end_time'], item['end_date'],
+                        item['clan_name'], item['clan_level'], item['clan_badge_url'],
+                        item['attacks'], item['stars'], item['destruction'],
+                        item['opponent_tag'], item['opponent_name'], item['opponent_level'],
+                        item['opponent_badge_url'], item['opponent_attacks'],
+                        item['opponent_stars'], item['opponent_destruction'],
+                    ),
+                )
+                count += 1
+        return count
+
+    def list_cwl_wars(self, clan_tag: str) -> list[dict[str, Any]]:
+        clean = normalize_tag(clan_tag)
+        rows = self.db.execute(
+            'SELECT * FROM cwl_wars WHERE clan_tag=? ORDER BY season DESC, round_num ASC, end_time ASC',
+            (clean,),
+        ).fetchall()
         return [dict(row) for row in rows]
 
     # ---------- Trends / Historical Snapshots ----------

@@ -158,6 +158,14 @@ class SearchMigrationTest(unittest.TestCase):
         with closing(SearchStore(self.path)) as store:
             self.assertEqual(store.counts()['history'], 2)
             self.assertEqual(store.counts()['snapshots'], 3)
+
+    def test_v6_upgrade_creates_cwl_wars_table(self):
+        with closing(SearchStore(self.path)) as store:
+            store.db.executescript('DROP TABLE cwl_wars; PRAGMA user_version = 6;')
+        with closing(SearchStore(self.path)) as store:
+            self.assertEqual(store.db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
+            self.assertEqual(store.list_cwl_wars('#CCC'), [])
+            self.assertEqual(store.counts()['cwl_wars'], 0)
             self.assertEqual(store.sync_logs()['total'], 0)
             for i in range(101):
                 store.record_sync({'result': 'success', 'label': str(i), 'errors': []})

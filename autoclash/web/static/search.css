@@ -1722,7 +1722,43 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
 .cs-war-atk img.th-sm,
 .cs-war-member-row img.th-sm { width: 22px; height: 22px; object-fit: contain }
 
-/* War Log Summary & Cards */
+/* War Log Dialog, Tabs, Summary, Monthly Groups & Cards */
+#warlog-dialog {
+    height: min(840px, 90dvh);
+}
+#warlog-dialog .heading { min-width: 0 }
+#wl-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#wl-body {
+    scrollbar-gutter: stable;
+}
+.cs-wl-tabs .seg-btn {
+    padding: 4px 11px;
+    gap: 6px;
+    font-size: 13px;
+}
+.cs-wl-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    background: rgba(22, 36, 54, 0.08);
+    color: var(--ink-soft);
+}
+.cs-wl-tabs .seg-btn[aria-pressed=true] .cs-wl-tab-count {
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
 .cs-warlog-summary {
     display: flex;
     align-items: center;
@@ -1753,22 +1789,56 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
     gap: 12px;
 }
+.cs-warlog-grid.is-single {
+    grid-template-columns: minmax(0, 1fr);
+}
+
 .cs-warlog-card {
     border: 1px solid var(--line);
     border-left-width: 4px;
     border-radius: var(--radius);
     padding: 13px 15px;
     background: var(--surface);
+    transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
 }
-.cs-warlog-card.win { border-left-color: #14965b }
-.cs-warlog-card.lose { border-left-color: var(--red) }
-.cs-warlog-card.tie { border-left-color: #94a3b8 }
+.cs-warlog-card:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(22, 36, 54, 0.08);
+}
+.cs-warlog-card.win {
+    background: linear-gradient(180deg, #ecfbf2 0%, #dff6e9 100%);
+    border-color: #96ddb8;
+    border-left-color: #14965b;
+}
+.cs-warlog-card.lose {
+    background: linear-gradient(180deg, #fef2f2 0%, #fde4e3 100%);
+    border-color: #f0b5b2;
+    border-left-color: var(--red);
+}
+.cs-warlog-card.tie {
+    background: linear-gradient(180deg, #f3f5f8 0%, #e9eef4 100%);
+    border-color: #c7d2df;
+    border-left-color: #7b8ba1;
+}
+.cs-warlog-card .cs-pill.win { background: #ccf2de; color: #0b6b40; border: 1px solid #8bd7b0 }
+.cs-warlog-card .cs-pill.lose { background: #fad3d1; color: #a52d28; border: 1px solid #eaa39f }
+.cs-warlog-card .cs-pill.tie { background: #dce3ec; color: #475569; border: 1px solid #bcc7d6 }
+
 .cs-warlog-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     margin-bottom: 11px;
     font-size: 12px;
+}
+.cs-warlog-meta {
+    color: var(--ink-soft);
+    font-weight: 550;
+}
+.cs-warlog-date {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
 }
 .cs-warlog-vs {
     display: grid;
@@ -1776,17 +1846,177 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     align-items: center;
     gap: 10px;
 }
+.cs-warlog-vs-sep {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.58);
+}
 .cs-warlog-clan { display: flex; align-items: center; gap: 9px; min-width: 0 }
 .cs-warlog-clan.right { flex-direction: row-reverse; text-align: right }
 .cs-warlog-clan img { width: 38px; height: 38px; object-fit: contain; flex: none }
+.cs-warlog-clan > div { min-width: 0 }
 .cs-warlog-clan strong {
     display: block;
     font-size: 13.5px;
+    color: var(--ink);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.cs-warlog-clan small { font-size: 12px; font-variant-numeric: tabular-nums }
+.cs-warlog-clan small {
+    display: block;
+    font-size: 12px;
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+}
+.cs-warlog-foot {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(22, 36, 54, 0.08);
+    font-size: 12px;
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+}
+.cs-warlog-card.win .cs-warlog-foot { border-top-color: rgba(20, 150, 91, 0.16) }
+.cs-warlog-card.lose .cs-warlog-foot { border-top-color: rgba(194, 57, 52, 0.16) }
+.cs-warlog-card.tie .cs-warlog-foot { border-top-color: rgba(100, 117, 138, 0.18) }
+
+/* CWL Monthly Collections (Flat, Non-Collapsible) */
+.cs-cwl-months {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.cs-cwl-month {
+    border: 1px solid var(--line-strong);
+    border-left: 4px solid var(--blue);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+}
+.cs-cwl-month-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 18px;
+    padding: 13px 16px;
+    background: linear-gradient(180deg, #f6f9fd 0%, #eef4fa 100%);
+}
+.cs-cwl-month.has-rounds .cs-cwl-month-head {
+    border-bottom: 1px solid var(--line);
+}
+.cs-cwl-month-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    flex: 1 1 280px;
+}
+.cs-cwl-month-id {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: none;
+    padding-right: 14px;
+    border-right: 1px solid rgba(29, 111, 184, 0.18);
+}
+.cs-cwl-month-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+}
+.cs-cwl-month-date {
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+.cs-cwl-month-clan {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+}
+.cs-cwl-month-clan img {
+    width: 36px;
+    height: 36px;
+    object-fit: contain;
+    flex: none;
+}
+.cs-cwl-month-clan > div { min-width: 0 }
+.cs-cwl-month-clan strong {
+    display: block;
+    font-size: 14px;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cs-cwl-month-clan small {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+.cs-cwl-month-right {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+}
+.cs-cwl-stats {
+    display: flex;
+    align-items: stretch;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.cs-cwl-stat {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 88px;
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(29, 111, 184, 0.16);
+}
+.cs-cwl-stat span {
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.25;
+}
+.cs-cwl-stat strong {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+}
+.cs-cwl-stat small {
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+}
+.cs-cwl-month-rounds {
+    padding: 12px;
+    background: var(--surface);
+}
+.cs-warlog-hint {
+    margin: 12px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+}
 
 /* ---------- 6. Player Trends Dialog ---------- */
 #trends-dialog { height: min(840px, 90dvh) }
@@ -2354,6 +2584,8 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     .cs-war-side.right .cs-war-metrics { justify-content: flex-start }
     .cs-war-side.right .cs-war-destr-bar { margin-left: 0 }
     .cs-warlog-grid { grid-template-columns: minmax(0, 1fr) }
+    .cs-cwl-stats { width: 100% }
+    .cs-cwl-stat { flex: 1 1 0; min-width: 0 }
     .cs-equip-list { grid-template-columns: minmax(0, 1fr) }
     .cs-profile-banner { padding: 14px }
     .cs-detail-body-pad { padding: 14px }

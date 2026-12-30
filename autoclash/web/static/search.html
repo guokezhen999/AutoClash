@@ -660,14 +660,20 @@
     <dialog id="warlog-dialog" class="dialog cs-dialog cs-dialog-xl" aria-labelledby="wl-title">
         <header class="dialog-head">
             <div class="heading">
-                <h2 id="wl-title">历史战绩</h2>
+                <h2 id="wl-title"></h2>
                 <span id="wl-sub" class="badge"></span>
             </div>
             <div class="cs-dialog-head-tools">
-                <label class="ha-switch cs-inline-switch">
-                    <input type="checkbox" id="wl-regular-only">
-                    <span>仅普通部落战</span>
-                </label>
+                <div class="segmented segmented-sm cs-wl-tabs" role="tablist" aria-label="战绩类型">
+                    <button type="button" class="seg-btn" role="tab" data-wl-tab="regular" aria-selected="true" aria-pressed="true">
+                        <span>部落战</span>
+                        <span class="cs-wl-tab-count" id="wl-count-regular">0</span>
+                    </button>
+                    <button type="button" class="seg-btn" role="tab" data-wl-tab="cwl" aria-selected="false" aria-pressed="false">
+                        <span>联赛</span>
+                        <span class="cs-wl-tab-count" id="wl-count-cwl">0</span>
+                    </button>
+                </div>
                 <button type="button" class="icon-btn" data-close-dialog="warlog-dialog" aria-label="关闭">
                     <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
                 </button>

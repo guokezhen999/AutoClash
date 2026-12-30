@@ -16,7 +16,7 @@ from typing import Any
 from autoclash.search import USER_AGENT
 from autoclash.search.auth import ClashAuth, _extract_ip_from_jwt as _extract_ip_from_jwt
 from autoclash.search.errors import (
-    ClashApiError, ClashAuthError, ClashNotFoundError, ClashPrivateLogError, parse_api_error,
+    ClashApiError, ClashAuthError, ClashNotFoundError, ClashPrivateLogError, extract_invalid_ip, parse_api_error,
 )
 from autoclash.search.normalize import normalize_tag
 
@@ -83,7 +83,8 @@ class ClashApiClient:
             if exc.code == 403 and reason == 'accessDenied':
                 raise ClashPrivateLogError(msg, status_code=exc.code, reason=reason) from exc
             if exc.code in (401, 403):
-                raise ClashAuthError(msg, status_code=exc.code, reason=reason) from exc
+                ip = extract_invalid_ip(err_body) if reason == 'accessDenied.invalidIp' else ''
+                raise ClashAuthError(msg, status_code=exc.code, reason=reason, ip=ip) from exc
             raise ClashApiError(msg, status_code=exc.code, reason=reason) from exc
         except urllib.error.URLError as exc:
             raise ClashApiError(f'无法连接官方 API：{exc.reason}') from exc
@@ -93,9 +94,9 @@ class ClashApiClient:
         for attempt in range(3):
             try:
                 return await asyncio.to_thread(self._api_request_sync, method, path, token, body)
-            except ClashAuthError:
+            except ClashAuthError as exc:
                 if attempt == 0 and self.auth.can_refresh:
-                    token = await self.auth.ensure_token(rejected_token=token)
+                    token = await self.auth.ensure_token(rejected_token=token, required_ip=exc.ip)
                     continue
                 raise
             except ClashApiError as exc:
@@ -183,6 +184,60 @@ class ClashApiClient:
     async def get_league_war(self, war_tag: str) -> dict[str, Any]:
         clean = normalize_tag(war_tag)
         return await self._request('GET', f'/clanwarleagues/wars/{urllib.parse.quote(clean)}')
+
+    async def get_cwl_wars(
+        self,
+        clan_tag: str,
+        *,
+        skip_war_tags: set[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch all generated CWL round wars involving clan_tag from the current league group."""
+        clean = normalize_tag(clan_tag)
+        try:
+            group = await self.get_league_group(clean)
+        except (ClashNotFoundError, ClashPrivateLogError):
+            return []
+        season = str(group.get('season') or '').strip()
+        rounds = group.get('rounds') or []
+        skipped = {normalize_tag(t) for t in (skip_war_tags or ()) if t}
+        matched: list[dict[str, Any]] = []
+        for round_idx, round_data in enumerate(rounds):
+            war_tags = [t for t in (round_data.get('warTags') or []) if t and t != '#0']
+            if not war_tags:
+                continue
+            normalized_tags = [normalize_tag(t) for t in war_tags]
+            if skipped and any(t in skipped for t in normalized_tags):
+                continue
+            wars = await asyncio.gather(
+                *(self.get_league_war(wt) for wt in normalized_tags),
+                return_exceptions=True,
+            )
+            found = False
+            for wt, war in zip(normalized_tags, wars):
+                if isinstance(war, ClashAuthError):
+                    raise war
+                if not isinstance(war, dict):
+                    continue
+                c_tag = (war.get('clan') or {}).get('tag')
+                o_tag = (war.get('opponent') or {}).get('tag')
+                c_norm = normalize_tag(c_tag) if c_tag else ''
+                o_norm = normalize_tag(o_tag) if o_tag else ''
+                if c_norm == clean or o_norm == clean:
+                    if o_norm == clean:
+                        war = {**war, 'clan': war['opponent'], 'opponent': war['clan']}
+                    else:
+                        war = dict(war)
+                    war['_war_tag'] = wt
+                    war['_cwl_season'] = season
+                    war['_cwl_round'] = round_idx + 1
+                    matched.append(war)
+                    found = True
+                    break
+            if not found:
+                for error in wars:
+                    if isinstance(error, ClashAuthError):
+                        raise error
+        return matched
 
     async def _find_cwl_war(self, clan_tag: str) -> tuple[dict[str, Any] | None, int | None]:
         try:

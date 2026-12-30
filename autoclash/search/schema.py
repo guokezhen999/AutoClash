@@ -12,13 +12,45 @@ from pathlib import Path
 
 from autoclash.search.catalog import DEFAULT_PLAYER_GROUPS
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 _SYNC_LOGS = '''CREATE TABLE sync_logs (
     id INTEGER PRIMARY KEY,
     result TEXT NOT NULL,
     details TEXT NOT NULL
 )'''
+
+_CWL_WARS = '''CREATE TABLE IF NOT EXISTS cwl_wars (
+    clan_tag TEXT NOT NULL,
+    war_tag TEXT NOT NULL,
+    season TEXT NOT NULL DEFAULT '',
+    round_num INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL DEFAULT '',
+    team_size INTEGER NOT NULL DEFAULT 0,
+    start_time TEXT NOT NULL DEFAULT '',
+    end_time TEXT NOT NULL DEFAULT '',
+    end_date TEXT NOT NULL DEFAULT '',
+    clan_name TEXT NOT NULL DEFAULT '',
+    clan_level INTEGER NOT NULL DEFAULT 0,
+    clan_badge_url TEXT,
+    attacks INTEGER NOT NULL DEFAULT 0,
+    stars INTEGER NOT NULL DEFAULT 0,
+    destruction REAL NOT NULL DEFAULT 0,
+    opponent_tag TEXT NOT NULL DEFAULT '',
+    opponent_name TEXT NOT NULL DEFAULT '',
+    opponent_level INTEGER NOT NULL DEFAULT 0,
+    opponent_badge_url TEXT,
+    opponent_attacks INTEGER NOT NULL DEFAULT 0,
+    opponent_stars INTEGER NOT NULL DEFAULT 0,
+    opponent_destruction REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY(clan_tag, war_tag)
+)'''
+
+_CWL_WARS_INDEX = (
+    'CREATE INDEX IF NOT EXISTS idx_cwl_wars_clan_season '
+    'ON cwl_wars(clan_tag, season DESC, round_num DESC)'
+)
 
 # Only these identifiers are interpolated into write and trend queries.
 SNAPSHOT_METRICS = (
@@ -107,6 +139,7 @@ _TABLES = (
         exp_earned INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(clan_tag, end_time)
     )''',
+    _CWL_WARS,
     '''CREATE TABLE IF NOT EXISTS meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -192,6 +225,7 @@ _TABLES = (
 
 _INDEXES = (
     'CREATE INDEX IF NOT EXISTS idx_war_logs_clan_end ON war_logs(clan_tag, end_time DESC)',
+    _CWL_WARS_INDEX,
     'CREATE INDEX idx_group_members_order ON player_group_members(group_type, id)',
     'CREATE INDEX idx_clan_members_tag ON clan_members(tag)',
     'CREATE INDEX idx_payload_digest ON player_payloads(digest)',
@@ -407,7 +441,7 @@ def initialize(db: sqlite3.Connection, path: Path | None) -> None:
         version = db.execute('PRAGMA user_version').fetchone()[0]
         if version == SCHEMA_VERSION:
             return
-        if version in (1, 2, 3, 4, 5):
+        if version in (1, 2, 3, 4, 5, 6):
             if version == 1:
                 db.execute(_SYNC_LOGS)
             if version < 3:
@@ -417,7 +451,11 @@ def initialize(db: sqlite3.Connection, path: Path | None) -> None:
                 _create_membership_triggers(db)
             if version < 5:
                 _create_clan_follows(db)
-            _add_history_first_seen(db)
+            if version < 6:
+                _add_history_first_seen(db)
+            if version < 7:
+                db.execute(_CWL_WARS)
+                db.execute(_CWL_WARS_INDEX)
             db.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
             return
         if version != 0:

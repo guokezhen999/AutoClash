@@ -18,7 +18,7 @@ from autoclash.search.normalize import (
 )
 from autoclash.search.scheduler import DailySchedule
 from autoclash.search.store import SYNC_LOG_LIMIT, SearchStore
-from autoclash.search.sync import SyncJob, refresh_war_logs
+from autoclash.search.sync import SyncJob, refresh_cwl_wars, refresh_war_logs
 
 _TAG_FINDER = re.compile(r'#[0-9A-Za-z]{3,16}')
 
@@ -320,6 +320,9 @@ class SearchService:
     def list_war_logs(self, tag: str, *, regular_only: bool = False) -> list[dict[str, Any]]:
         return self.store.list_war_logs(tag, regular_only=regular_only)
 
+    def list_cwl_wars(self, tag: str) -> list[dict[str, Any]]:
+        return self.store.list_cwl_wars(tag)
+
     async def add_clan(self, tag: str, *, fetch_now: bool = True) -> dict[str, Any]:
         clan = self.store.add_clan(tag)
         warning = None
@@ -335,7 +338,8 @@ class SearchService:
                 else:
                     clan = updated
                     if norm_clan['public_war_log']:
-                        await refresh_war_logs(self.store, self.client, clan['tag'], clan['id'], 20)
+                        await refresh_war_logs(self.store, self.client, clan['tag'], clan['id'], 50)
+                        await refresh_cwl_wars(self.store, self.client, clan['tag'], clan['id'])
             except Exception as exc:
                 warning = f'已添加部落标签，但即时拉取数据失败：{exc}'
         return {'clan': clan, 'warning': warning}
@@ -351,11 +355,13 @@ class SearchService:
             if not members and clan.get('updated_at'):
                 members = self.store.history_clan_members(clan)
         logs = self.store.list_war_logs(clan['tag'])
+        cwl_wars = self.store.list_cwl_wars(clan['tag'])
         focus_tags = self.store.player_tags('focus_player')
         return {
             'clan': clan,
             'members': members,
             'war_log_count': len(logs),
+            'cwl_war_count': len(cwl_wars),
             'focus_tags': sorted(focus_tags),
         }
 

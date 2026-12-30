@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import http.cookiejar
+import ipaddress
 import json
 import logging
 import os
@@ -28,6 +29,15 @@ def _mask_secret(value: str) -> str:
         head = local[:2] if len(local) > 2 else local[:1]
         return f'{head}***@{domain}'
     return ('••••' + value[-4:]) if len(value) >= 8 else '••••'
+
+
+def _is_ipv4(value: str) -> bool:
+    if not value:
+        return False
+    try:
+        return isinstance(ipaddress.ip_address(value), ipaddress.IPv4Address)
+    except ValueError:
+        return False
 
 
 def _extract_ip_from_jwt(token: str) -> str | None:
@@ -172,7 +182,7 @@ class ClashAuth:
         except urllib.error.URLError as exc:
             raise ClashApiError(f'无法连接 CoC 开发者后台：{exc.reason}') from exc
 
-    def _login_developer_sync(self, email: str, password: str) -> tuple[str, str]:
+    def _login_developer_sync(self, email: str, password: str, *, required_ip: str = '') -> tuple[str, str]:
         cj = http.cookiejar.CookieJar()
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
 
@@ -181,14 +191,18 @@ class ClashAuth:
         if not temp_token:
             raise ClashAuthError('开发者账号登录失败：未返回临时令牌，请检查邮箱和密码。')
 
-        current_ip = _extract_ip_from_jwt(temp_token)
+        portal_ip = _extract_ip_from_jwt(temp_token)
+        # When developer.clashofclans.com and api.clashofclans.com egress via
+        # different IPs (e.g. split proxy routing), bind the key to the IP that
+        # api.clashofclans.com actually observed.
+        current_ip = required_ip if _is_ipv4(required_ip) else (portal_ip or '')
         if not current_ip:
             raise ClashAuthError('无法从登录令牌中解析当前公网 IP。')
 
         list_resp = self._portal_post(opener, '/apikey/list', {})
         keys = list_resp.get('keys') or []
 
-        # Reuse an existing key matching the current IP, preferring AutoClash.
+        # Reuse an existing key matching the target IP, preferring AutoClash.
         for preferred in (True, False):
             for key_obj in keys:
                 cidrs = key_obj.get('cidrRanges') or []
@@ -222,7 +236,7 @@ class ClashAuth:
         creds, _ = self._effective_credentials()
         return creds.get('mode') == 'developer'
 
-    async def ensure_token(self, *, rejected_token: str | None = None) -> str:
+    async def ensure_token(self, *, rejected_token: str | None = None, required_ip: str = '') -> str:
         async with self._auth_lock:
             creds, _ = self._effective_credentials()
             mode = creds.get('mode')
@@ -232,9 +246,18 @@ class ClashAuth:
             if mode != 'developer':
                 raise ClashAuthError('尚未配置 CoC 官方 API 凭证，请先在「更新设置」中绑定开发者账号或 API Token。')
             # A concurrent request may already have replaced the rejected key.
-            if self._active_token and self._active_token != rejected_token:
+            if self._active_token and self._active_token != rejected_token and (
+                not required_ip or self._active_ip == required_ip
+            ):
                 return self._active_token
-            token, ip = await asyncio.to_thread(self._login_developer_sync, creds['email'], creds['password'])
+            if required_ip:
+                token, ip = await asyncio.to_thread(
+                    self._login_developer_sync, creds['email'], creds['password'], required_ip=required_ip,
+                )
+            else:
+                token, ip = await asyncio.to_thread(
+                    self._login_developer_sync, creds['email'], creds['password'],
+                )
             # Saving or clearing credentials can happen while login runs in a thread.
             current, _ = self._effective_credentials()
             if current != creds:

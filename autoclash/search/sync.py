@@ -10,9 +10,9 @@ from datetime import datetime
 from typing import Any
 
 from autoclash.search.client import ClashApiClient
-from autoclash.search.errors import ClashPrivateLogError
+from autoclash.search.errors import ClashNotFoundError, ClashPrivateLogError
 from autoclash.search.normalize import (
-    normalize_clan_payload, normalize_player_payload, normalize_tag, normalize_war_log_item,
+    normalize_clan_payload, normalize_cwl_war_item, normalize_player_payload, normalize_tag, normalize_war_log_item,
 )
 from autoclash.search.store import SearchStore
 
@@ -29,6 +29,17 @@ async def refresh_war_logs(store: SearchStore, client: ClashApiClient, tag: str,
     if not store.follows_clan(tag, row_id):
         return 0
     return store.upsert_war_logs([normalize_war_log_item(item, tag) for item in logs])
+
+
+async def refresh_cwl_wars(store: SearchStore, client: ClashApiClient, tag: str, row_id: int) -> int:
+    finished = store.finished_cwl_war_tags(tag)
+    try:
+        wars = await client.get_cwl_wars(tag, skip_war_tags=finished)
+    except (ClashPrivateLogError, ClashNotFoundError):
+        return 0
+    if not store.follows_clan(tag, row_id):
+        return 0
+    return store.upsert_cwl_wars([normalize_cwl_war_item(item, tag) for item in wars])
 
 
 def _roster(members: Any, count: int | None) -> list[str]:
@@ -156,6 +167,10 @@ class SyncJob:
                 self.state['message'] = f"正在同步部落「{clan['name']}」历史战绩…"
                 try:
                     self.state['updated_war_logs'] += await refresh_war_logs(self.store, self.client, tag, clan['id'], 50)
+                except Exception as exc:
+                    self._error(tag, exc)
+                try:
+                    self.state['updated_war_logs'] += await refresh_cwl_wars(self.store, self.client, tag, clan['id'])
                 except Exception as exc:
                     self._error(tag, exc)
 

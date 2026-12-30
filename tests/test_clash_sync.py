@@ -31,6 +31,7 @@ class SyncTest(unittest.IsolatedAsyncioTestCase):
         self.client.get_player = AsyncMock(side_effect=ClashApiError('offline'))
         self.client.get_clan = AsyncMock(return_value=CLAN)
         self.client.get_war_log = AsyncMock(return_value=[])
+        self.client.get_cwl_wars = AsyncMock(return_value=[])
 
     async def sync(self, scope='all'):
         self.svc.start_sync(scope)
@@ -268,6 +269,72 @@ class SyncTest(unittest.IsolatedAsyncioTestCase):
         await self.sync('clans')
         self.client.get_war_log.assert_awaited_once()
         self.assertEqual(self.db.list_war_logs('#CCC'), [])
+
+    async def test_sync_persists_cwl_rounds_and_skips_finished_on_resync(self):
+        self.svc.set_auto_daily_sync(False, min_update_minutes=0)
+        self.db.add_clan('#CCC')
+        self.client.get_clan.return_value = {**CLAN, 'members': 0, 'memberList': [], 'isWarLogPublic': True}
+        # Use the real get_cwl_wars implementation backed by mocked leaguegroup + league wars.
+        self.client.get_cwl_wars = ClashApiClient.get_cwl_wars.__get__(self.client, ClashApiClient)
+        league_group = {
+            'season': '2026-12',
+            'rounds': [
+                {'warTags': ['#W1A', '#W1B']},
+                {'warTags': ['#W2A', '#W2B']},
+                {'warTags': ['#0', '#0']},
+            ],
+        }
+        round_wars = {
+            '#W1A': {
+                'state': 'warEnded', 'teamSize': 15,
+                'startTime': '20261202T100000.000Z', 'endTime': '20261203T100000.000Z',
+                'clan': {'tag': '#OTHER1', 'name': 'Other 1', 'clanLevel': 10, 'attacks': 15, 'stars': 30, 'destructionPercentage': 80.0},
+                'opponent': {'tag': '#OTHER2', 'name': 'Other 2', 'clanLevel': 11, 'attacks': 15, 'stars': 28, 'destructionPercentage': 75.0},
+            },
+            '#W1B': {
+                'state': 'warEnded', 'teamSize': 15,
+                'startTime': '20261202T100000.000Z', 'endTime': '20261203T100000.000Z',
+                'clan': {'tag': '#OPP1', 'name': 'Enemy 1', 'clanLevel': 20, 'attacks': 15, 'stars': 36, 'destructionPercentage': 92.5},
+                'opponent': {'tag': '#CCC', 'name': 'My Clan', 'clanLevel': 25, 'attacks': 15, 'stars': 40, 'destructionPercentage': 96.2},
+            },
+            '#W2A': {
+                'state': 'inWar', 'teamSize': 15,
+                'startTime': '20261203T100000.000Z', 'endTime': '20261204T100000.000Z',
+                'clan': {'tag': '#CCC', 'name': 'My Clan', 'clanLevel': 25, 'attacks': 10, 'stars': 25, 'destructionPercentage': 62.0},
+                'opponent': {'tag': '#OPP2', 'name': 'Enemy 2', 'clanLevel': 19, 'attacks': 12, 'stars': 30, 'destructionPercentage': 74.0},
+            },
+            '#W2B': {
+                'state': 'inWar', 'teamSize': 15,
+                'clan': {'tag': '#OTHER1', 'name': 'Other 1'}, 'opponent': {'tag': '#OTHER2', 'name': 'Other 2'},
+            },
+        }
+        self.client.get_league_group = AsyncMock(return_value=league_group)
+        self.client.get_league_war = AsyncMock(side_effect=lambda wt: round_wars[wt])
+
+        await self.sync('clans')
+        saved = self.db.list_cwl_wars('#CCC')
+        self.assertEqual(len(saved), 2)
+        # Round 1 had #CCC on the opponent side in API payload and must be swapped + marked win.
+        self.assertEqual((saved[0]['war_tag'], saved[0]['season'], saved[0]['round_num']), ('#W1B', '2026-12', 1))
+        self.assertEqual((saved[0]['clan_name'], saved[0]['opponent_name'], saved[0]['result']), ('My Clan', 'Enemy 1', 'win'))
+        self.assertEqual((saved[0]['stars'], saved[0]['opponent_stars']), (40, 36))
+        # Round 2 is still inWar, so result must remain empty until warEnded.
+        self.assertEqual((saved[1]['war_tag'], saved[1]['round_num'], saved[1]['state'], saved[1]['result']), ('#W2A', 2, 'inWar', ''))
+
+        # On resync, round 1 (#W1B already warEnded) should be skipped, while round 2 updates to warEnded + lose.
+        self.client.get_league_war.reset_mock()
+        round_wars['#W2A'] = {
+            **round_wars['#W2A'], 'state': 'warEnded',
+            'clan': {'tag': '#CCC', 'name': 'My Clan', 'clanLevel': 25, 'attacks': 15, 'stars': 38, 'destructionPercentage': 91.0},
+            'opponent': {'tag': '#OPP2', 'name': 'Enemy 2', 'clanLevel': 19, 'attacks': 15, 'stars': 38, 'destructionPercentage': 93.4},
+        }
+        await self.sync('clans')
+        fetched_tags = [call.args[0] for call in self.client.get_league_war.call_args_list]
+        self.assertNotIn('#W1A', fetched_tags)
+        self.assertNotIn('#W1B', fetched_tags)
+        self.assertIn('#W2A', fetched_tags)
+        updated = self.db.list_cwl_wars('#CCC')
+        self.assertEqual((updated[1]['state'], updated[1]['result']), ('warEnded', 'lose'))
 
     async def test_timed_failure_does_not_loop_or_claim_success(self):
         self.db.add_player(GROUP, '#AAA')
