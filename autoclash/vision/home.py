@@ -16,6 +16,14 @@ _RESOURCE_BARS = {
     'elixir': (1244, 1252, 1536, 1579, 92, 94, 124, 128, (192, 39, 192), 96, 122, 90, 131),
     'dark_elixir': (1326, 1335, 1537, 1579, 153, 155, 186, 190, (51, 13, 39), 158, 184, 152, 193),
 }
+# Gem bar rows at 1600×900: normal (below dark elixir) and low-TH (no dark elixir bar).
+# (x1, x2, text_y1, text_y2, border_top, border_bot, plus_box, gem_box)
+_GEM_BARS = (
+    (1374, 1532, 220, 247, 215, 257, (1326, 217, 1369, 253), (1538, 217, 1577, 255)),
+    (1374, 1532, 158, 185, 153, 195, (1326, 155, 1369, 191), (1538, 155, 1577, 193)),
+)
+_GREEN_LOW = (35, 100, 100)
+_GREEN_HIGH = (75, 255, 255)
 _BAR_BOT_TOL = 24
 _BAR_TOP_TOL = 36
 _BAR_MAX_GAP = 4
@@ -63,6 +71,22 @@ def _bar_visible(frame, x1, x2, border_top, border_bot):
     )
 
 
+def _read_white_digits(crop):
+    # OCR can silently drop a digit in grouped amounts. Check the white glyphs
+    # before using the result.
+    mask = cv2.inRange(crop, (215, 215, 215), (255, 255, 255))
+    components = cv2.connectedComponentsWithStats(mask)[2][1:]
+    digits = sum(1 for x, y, w, h, area in components if h >= 12 and w >= 4)
+    if digits == 0:
+        return None
+    amount = read_int(crop, mode='auto', min_value=0)
+    if amount is None or len(str(amount)) != digits:
+        amount = read_int(255 - mask, mode='raw', min_value=0)
+        if amount is not None and len(str(amount)) != digits:
+            amount = None
+    return amount
+
+
 def _read_bar(frame, spec):
     x_left, x1, x2, x_right, top_y1, top_y2, bot_y1, bot_y2, bgr, text_y1, text_y2, border_top, border_bot = spec
     if not _bar_visible(frame, x1, x2, border_top, border_bot):
@@ -103,21 +127,40 @@ def _read_bar(frame, spec):
         ratio = round(min(100.0, max(0.0, (x_right - edge_x) / (x_right - x_left) * 100.0)), 1)
 
     crop = frame[text_y1:text_y2, x1:x2 - 2]
-    # OCR can silently drop a digit in grouped amounts. Check the white glyphs
-    # before using the result as a spending budget.
-    mask = cv2.inRange(crop, (215, 215, 215), (255, 255, 255))
-    components = cv2.connectedComponentsWithStats(mask)[2][1:]
-    digits = sum(1 for x, y, w, h, area in components if h >= 12 and w >= 4)
-    amount = read_int(crop, mode='auto', min_value=0)
-    if amount is None or len(str(amount)) != digits:
-        amount = read_int(255 - mask, mode='raw', min_value=0)
-        if amount is not None and len(str(amount)) != digits:
-            amount = None
-    return {'amount': amount, 'ratio': ratio}
+    return {'amount': _read_white_digits(crop), 'ratio': ratio}
+
+
+def _gem_bar_visible(frame, hsv, spec):
+    x1, x2, _, _, border_top, border_bot, plus_box, gem_box = spec
+    if not _bar_visible(frame, x1, x2, border_top, border_bot):
+        return False
+    px1, py1, px2, py2 = plus_box
+    gx1, gy1, gx2, gy2 = gem_box
+    return (
+        color_coverage(hsv[py1:py2, px1:px2], _GREEN_LOW, _GREEN_HIGH) >= 0.45
+        and color_coverage(hsv[gy1:gy2, gx1:gx2], _GREEN_LOW, _GREEN_HIGH) >= 0.50
+    )
+
+
+def _read_gems_normalized(frame):
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    for spec in _GEM_BARS:
+        if _gem_bar_visible(frame, hsv, spec):
+            x1, x2, text_y1, text_y2 = spec[:4]
+            return _read_white_digits(frame[text_y1:text_y2, x1:x2])
+    return None
+
+
+def read_home_gems(frame):
+    """Read gem balance on HOME; returns int or None."""
+    normalized = normalize_16_9_frame(frame)
+    if normalized is None or detect_home(normalized)[0] != 'HOME':
+        return None
+    return _read_gems_normalized(normalized)
 
 
 def read_home_resources(frame):
-    """Read gold, elixir, and dark elixir amounts and approximate bar fill ratios on HOME."""
+    """Read gold, elixir, dark elixir (amounts + bar ratios), and gems on HOME."""
     normalized = normalize_16_9_frame(frame)
     if normalized is None:
         return None
@@ -126,6 +169,7 @@ def read_home_resources(frame):
     result = {name: _read_bar(normalized, spec) for name, spec in _RESOURCE_BARS.items()}
     if result['gold']['ratio'] is None and result['elixir']['ratio'] is None:
         return None
+    result['gems'] = {'amount': _read_gems_normalized(normalized)}
     return result
 
 

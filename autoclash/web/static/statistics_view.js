@@ -2,7 +2,7 @@ import {api, byId, element, formatDateTime} from './api.js';
 import {accountLabel, accountName} from './account_names.js';
 
 const columns = [
-    ['name', '账号'], ['weekly_capital', '本周都城'], ['raid_medals', '突袭奖章'], ['cwl_medals', '联赛奖章'],
+    ['name', '账号'], ['weekly_capital', '本周都城'], ['gems', '宝石'], ['raid_medals', '突袭奖章'], ['cwl_medals', '联赛奖章'],
     ['executions', '累计执行'],
     ['home_attacks', '家乡进攻'], ['capital_attacks', '都城进攻'], ['total', '累计进攻'],
     ['last_execution', '最近执行'],
@@ -36,7 +36,7 @@ export function renderStatisticsRows() {
     const rows = accounts.filter(item => (filter === 'all' || item.group === filter)
         && (item.name.toLowerCase().includes(query) || item.village?.toLowerCase().includes(query)));
     rows.sort((left, right) => {
-        if (sortKey.endsWith('_medals') && (left[sortKey] == null || right[sortKey] == null)) {
+        if ((sortKey === 'gems' || sortKey.endsWith('_medals')) && (left[sortKey] == null || right[sortKey] == null)) {
             return Number(left[sortKey] == null) - Number(right[sortKey] == null)
                 || compareAccounts(left, right);
         }
@@ -53,6 +53,11 @@ export function renderStatisticsRows() {
                 row.insertCell().append(accountLabel(item.name, item.village));
             }
             else if (key === 'weekly_capital') row.append(progress(item[key]));
+            else if (key === 'gems') {
+                const cell = element('td', item.gems?.toLocaleString('zh-CN') ?? '—');
+                cell.title = item.gems_updated_at ? `家乡宝石读取于 ${formatDateTime(item.gems_updated_at)}` : '暂无宝石记录';
+                row.append(cell);
+            }
             else if (key.endsWith('_medals')) {
                 const cell = element('td', item[key]?.toLocaleString('zh-CN') ?? '—');
                 const time = key === 'raid_medals' ? item.medals_updated_at : item.cwl_medals_updated_at;

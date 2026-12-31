@@ -131,6 +131,8 @@ def _vision_lines(prepared, scale, pad, orig_h, orig_w, *, lang='chi_sim+eng'):
     prep_h, prep_w = prepared.shape[:2]
     boxes = []
     for obs in request.results() or []:
+        if obs.topLeft().x > obs.topRight().x:
+            continue
         cands = obs.topCandidates_(1)
         if not cands:
             continue

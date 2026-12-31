@@ -8,7 +8,7 @@ from autoclash.runner.queue import RESOURCES, TASKS, has_active_advanced_search,
 from autoclash.vision.army_catalog import normalize_army_units
 from autoclash.vision.battle import load_templates
 from autoclash.vision.clan_games_catalog import normalize_clan_games_config
-from autoclash.vision.home import read_home_resources, resources_exceed_ratio
+from autoclash.vision.home import read_home_gems, read_home_resources, resources_exceed_ratio
 from autoclash.vision.magic_item_catalog import ITEM_LABELS
 from autoclash.workflows.account import detect_accounts, detect_current_account, switch_account
 from autoclash.workflows.buy_magic_item import buy_verified
@@ -145,6 +145,9 @@ def _format_resources(resources):
         amount_text = f'{amount:,}' if amount is not None else '?'
         ratio_text = f' ({round(ratio)}%)' if ratio is not None else ''
         parts.append(f'{label} {amount_text}{ratio_text}')
+    gems = (resources.get('gems') or {}).get('amount')
+    if gems is not None:
+        parts.append(f'宝石 {gems:,}')
     return ' · '.join(parts)
 
 
@@ -431,7 +434,10 @@ def execute_cwl_medals(device, queue, emit, capture=None, *, account_directory=N
     for account in ordered:
         ordinal = account['ordinal']
 
-        def body(_home_frame, report, begin_task):
+        def body(home_frame, report, begin_task):
+            gems = read_home_gems(home_frame)
+            if gems is not None:
+                report('log', f'当前宝石：{gems:,}', {'gems': gems})
             record, on_error = begin_task('cwl_medals')
             report('running', '查看联赛奖章')
             balance = check_cwl_medals(device, record=record, on_error=on_error)
@@ -463,7 +469,10 @@ def execute_clan_war(device, queue, emit, capture=None, *, account_directory=Non
         siege_priority = account.get('siege_priority') or None
         restart = bool(account.get('restart_after_deploy'))
 
-        def body(_home_frame, report, begin_task):
+        def body(home_frame, report, begin_task):
+            gems = read_home_gems(home_frame)
+            if gems is not None:
+                report('log', f'当前宝石：{gems:,}', {'gems': gems})
             record, _ = begin_task('clan_war')
             target_desc = '、'.join(f"{t['index']}号({t['direction']})" for t in targets)
             start = account.get('auto_start_index')
