@@ -6,6 +6,7 @@ import logging
 
 from autoclash.device.jitter import sleep_jitter
 from autoclash.vision.chest import detect_chest
+from autoclash.vision.crafted_defense import detect_crafted_defense_dialog
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.league import detect_league_dialog
 from autoclash.vision.raid_weekend import detect_raid_weekend_dialog, is_raid_weekend_loading
@@ -18,6 +19,7 @@ from autoclash.workflows.chest import MAX_RATING_TAPS, open_chest
 logger = logging.getLogger(__name__)
 MAX_UPDATE_TAPS = 3
 MAX_LEAGUE_TAPS = 3
+MAX_CRAFTED_DEFENSE_TAPS = 3
 MAX_RAID_WEEKEND_TAPS = 6
 MAX_RAID_WEEKEND_WAITS = 12
 MAX_WELCOME_TAPS = 3
@@ -148,6 +150,9 @@ def handle_interrupt(device, frame, *, record=None, allow_chest=True, allow_reco
          '识别到更新弹窗，点击窗口外关闭：%s', '点击更新弹窗窗口外后弹窗未关闭'),
         ('league', 'LEAGUE_DIALOG', detect_league_dialog, MAX_LEAGUE_TAPS, CLOSE_JITTER,
          '识别到联赛页面，点击关闭：%s', '点击联赛页面关闭按钮后页面未关闭'),
+        ('crafted_defense', 'CRAFTED_DEFENSE_DIALOG', detect_crafted_defense_dialog,
+         MAX_CRAFTED_DEFENSE_TAPS, WELCOME_JITTER,
+         '识别到精工防御阶段结束弹窗，点击继续：%s', '点击精工防御弹窗「继续」后弹窗未关闭'),
     )
     for key, state, detector, max_taps, jitter, log_message, limit_error in popups:
         handled = _dismiss_popup(
