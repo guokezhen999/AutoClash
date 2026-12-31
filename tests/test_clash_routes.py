@@ -175,19 +175,22 @@ class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
     async def test_clan_name_matches_forward_cursor_and_do_not_save_partial_profiles(self):
         self.client._request = AsyncMock(side_effect=[
             {'items': [
-                {'tag': '#AAA', 'name': '星 & 月', 'clanLevel': 20, 'members': 42, 'clanPoints': 12345},
-                {'tag': '#BBB', 'name': '星 & 月', 'badgeUrls': {'small': 'badge'}},
+                {'tag': '#AAA', 'name': '星 & 月', 'type': 'inviteOnly', 'clanLevel': 20, 'members': 42, 'clanPoints': 12345},
+                {'tag': '#BBB', 'name': '星 & 月', 'type': 'closed', 'badgeUrls': {'small': 'badge'}},
             ], 'paging': {'cursors': {'after': 'a+b/='}}},
             {'items': [{'tag': '#CCC', 'name': '星 & 月'}]},
         ])
         path = '/lookup/clan/matches'
         page = await self.request('GET', path, name='星 & 月')
         a, b = page['items']
-        self.assertEqual((a['tag'], a['level'], a['member_count'], a['points']), ('#AAA', 20, 42, 12345))
-        self.assertEqual((b['tag'], b['badge_url']), ('#BBB', 'badge'))
+        self.assertEqual(
+            (a['tag'], a['level'], a['member_count'], a['points'], a['clan_type']),
+            ('#AAA', 20, 42, 12345, 'inviteOnly'),
+        )
+        self.assertEqual((b['tag'], b['badge_url'], b['clan_type']), ('#BBB', 'badge', 'closed'))
         self.assertEqual(page['after'], 'a+b/=')
         last = await self.request('GET', path, name='星 & 月', after=page['after'])
-        self.assertEqual(last['items'][0]['tag'], '#CCC')
+        self.assertEqual((last['items'][0]['tag'], last['items'][0]['clan_type']), ('#CCC', 'open'))
         self.assertIsNone(last['after'])
         self.client._request.assert_awaited_with(
             'GET', '/clans?' + urlencode({'name': '星 & 月', 'limit': 100, 'after': 'a+b/='}),

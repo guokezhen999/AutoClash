@@ -162,7 +162,7 @@ class SearchService:
             return {'items': self.store.find_players_by_name(name), 'after': None}
 
         page = await self.client.search_clans(name, after=after)
-        fields = ('tag', 'name', 'level', 'member_count', 'points', 'badge_url', 'location')
+        fields = ('tag', 'name', 'level', 'member_count', 'points', 'badge_url', 'location', 'clan_type')
         items = []
         for raw in page.get('items') or []:
             clan = normalize_clan_payload(raw)

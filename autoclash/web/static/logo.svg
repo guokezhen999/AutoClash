@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+    <defs>
+        <linearGradient id="ac-bg" x1="8" y1="4" x2="56" y2="62" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#17a896"/>
+            <stop offset="52%" stop-color="#0d7a6f"/>
+            <stop offset="100%" stop-color="#064e47"/>
+        </linearGradient>
+        <radialGradient id="ac-glow" cx="22" cy="14" r="42" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="ac-shield-rim" x1="14" y1="10" x2="50" y2="55" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#ffeda8"/>
+            <stop offset="48%" stop-color="#f5ba33"/>
+            <stop offset="100%" stop-color="#d28312"/>
+        </linearGradient>
+        <linearGradient id="ac-gold" x1="27" y1="31" x2="37" y2="48" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#fff2b2"/>
+            <stop offset="48%" stop-color="#f9c23c"/>
+            <stop offset="100%" stop-color="#dc8b14"/>
+        </linearGradient>
+        <linearGradient id="ac-white" x1="32" y1="16" x2="32" y2="43" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="100%" stop-color="#e7f6f3"/>
+        </linearGradient>
+    </defs>
+
+    <!-- App tile -->
+    <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#ac-bg)"/>
+    <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#ac-glow)"/>
+    <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1.5"/>
+
+    <!-- Clash heraldic shield -->
+    <path d="M32 9.5 50.5 16v15.8c0 11.4-7.9 19.1-18.5 22.8C21.4 50.9 13.5 43.2 13.5 31.8V16L32 9.5Z"
+          fill="#053833" fill-opacity="0.34"/>
+    <path d="M32 9.5v45.1C21.4 50.9 13.5 43.2 13.5 31.8V16L32 9.5Z"
+          fill="#ffffff" fill-opacity="0.08"/>
+    <path d="M32 9.5 50.5 16v15.8c0 11.4-7.9 19.1-18.5 22.8C21.4 50.9 13.5 43.2 13.5 31.8V16L32 9.5Z"
+          stroke="url(#ac-shield-rim)" stroke-width="2.8" stroke-linejoin="round"/>
+
+    <!-- Geometric 'A' spearhead monogram -->
+    <path d="M32 16.5 43.4 41.5h-5.8L32 28.6l-5.6 12.9h-5.8L32 16.5Z"
+          fill="url(#ac-white)"/>
+
+    <!-- Golden automation lightning bolt -->
+    <path d="M32.6 31.4 27.6 39.2h4.1l-1.1 7.6 5.9-8.2h-4.1l.2-7.2Z"
+          fill="url(#ac-gold)"/>
+</svg>

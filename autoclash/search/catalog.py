@@ -31,8 +31,8 @@ ROLE_LABELS = {
 }
 
 CLAN_TYPE_LABELS = {
-    'open': '任何人可加入',
-    'inviteOnly': '只有批准才可加入',
+    'open': '公开',
+    'inviteOnly': '仅受邀',
     'closed': '不可加入',
 }
 
@@ -259,7 +259,7 @@ CLAN_INFO_FIELDS: list[dict[str, Any]] = [
     {'key': 'war_losses', 'label': '失败', 'type': 'int'},
     {'key': 'war_ties', 'label': '平局', 'type': 'int'},
     {'key': 'location', 'label': '位置', 'type': 'str'},
-    {'key': 'clan_type', 'label': '类型', 'type': 'str'},
+    {'key': 'clan_type', 'label': '加入类型', 'type': 'str'},
     {'key': 'required_league', 'label': '需要联赛', 'type': 'str'},
     {'key': 'required_builder_base_trophies', 'label': '需要夜杯', 'type': 'int'},
     {'key': 'required_townhall', 'label': '需要大本', 'type': 'int'},

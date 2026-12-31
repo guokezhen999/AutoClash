@@ -71,8 +71,7 @@ body.drawer-open { overflow: hidden }
     color: var(--ink);
     flex: none;
 }
-.brand svg { width: 28px; height: 28px; fill: var(--accent); flex: none }
-.brand path, .brand circle { fill: #ffffff }
+.brand-logo { width: 30px; height: 30px; flex: none; display: block; border-radius: 7px }
 
 .main-nav {
     display: flex;

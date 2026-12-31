@@ -3,7 +3,7 @@
 import re
 from urllib.parse import urlsplit
 
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect
+from playwright.sync_api import Error, TimeoutError as PlaywrightTimeoutError, expect
 
 STORE_URL = 'https://store.supercell.com/zh-cn/clashofclans'
 
@@ -85,25 +85,28 @@ def sign_in(page, account):
         raise ValueError('点击账号后未完成商城跳转，请检查是否需要重新登录。') from None
 
 
+def _goto_store(page):
+    for attempt in range(3):
+        try:
+            if page.url == STORE_URL:
+                page.reload(wait_until='domcontentloaded', timeout=30000)
+            else:
+                page.goto(STORE_URL, wait_until='domcontentloaded', timeout=30000)
+            return
+        except Error as exc:
+            if 'ERR_ABORTED' not in str(exc) or attempt == 2:
+                raise
+            page.wait_for_timeout(1500)
+
+
 def open_rewards(page, email):
-    if page.url == STORE_URL:
-        page.reload(wait_until='domcontentloaded', timeout=30000)
-    else:
-        page.goto(STORE_URL, wait_until='domcontentloaded', timeout=30000)
+    _goto_store(page)
     check_store(page)
     try:
         button(page, '打开购物袋').wait_for(state='attached', timeout=20000)
     except PlaywrightTimeoutError:
         raise ValueError('商城未加载账号信息，请检查登录状态。') from None
-    page.evaluate('window.scrollTo(0, 0)')
-    button(page, '打开主菜单').click(timeout=10000)
-    identity = page.get_by_role('link', name=re.compile(r'^当前登录账号为'))
-    identity.wait_for(state='visible', timeout=10000)
-    if identity.inner_text().strip().casefold().split() != ['当前登录账号为', email.casefold()]:
-        raise ValueError('商城当前登录邮箱与指定账号不一致，已停止。')
-    button(page, '关闭主菜单').click()
-    identity.wait_for(state='hidden')
-    page.evaluate('window.scrollBy(0, window.innerHeight * 1.3)')
+    page.evaluate('window.scrollTo(0, Math.round(window.innerHeight * 1.3))')
     toggle = button(page, '奖励之路')
     toggle.wait_for(state='visible', timeout=15000)
     footer = toggle.locator('xpath=ancestor::aside[1]').inner_text()
@@ -158,7 +161,7 @@ def claim_account_rewards(page, identifier, *, progress=None, preview=False, on_
     account = select_account(read_accounts(page), identifier)
     update(f"正在切换账号：{account['name']}")
     sign_in(page, account)
-    update('正在核对商城邮箱和奖励')
+    update('正在打开商城奖励之路')
     pending = open_rewards(page, account['email'])
     claimed = [] if preview else claim_all(page, account['email'], pending, update, on_redeemed=on_redeemed)
     return {'account': account, 'pending': pending, 'claimed': claimed}

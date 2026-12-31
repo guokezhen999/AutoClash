@@ -141,6 +141,17 @@ function clanTypeLabel(t) {
     return catalog?.clan_types?.[t] || t || '';
 }
 
+function clanTypeChip(clanType) {
+    const label = clanTypeLabel(clanType);
+    if (!label) return null;
+    const tone = clanType === 'open' || clanType === 'inviteOnly' || clanType === 'closed'
+        ? ` cs-clan-type-${clanType}`
+        : '';
+    const chip = element('span', label, `cs-meta-chip cs-clan-type${tone}`);
+    chip.title = `加入类型：${label}`;
+    return chip;
+}
+
 function warFreqLabel(f) {
     return catalog?.war_frequencies?.[f] || f || '';
 }
@@ -687,6 +698,8 @@ function buildMatchStats(kind, item) {
             matchChip(`奖杯 ${item.points}`, '/search_icons/clan/info/trophy.png?v=2'),
             matchChip(translated('locations', item.location) || '未设置'),
         );
+        const typeChip = clanTypeChip(item.clan_type);
+        if (typeChip) stats.append(typeChip);
     } else {
         if (item.town_hall) {
             stats.append(matchChip(`${item.town_hall}本`, '', TOWN_HALL_COLORS[item.town_hall]));
@@ -2299,7 +2312,8 @@ function renderClansView() {
             || (c.war_league || '').toLowerCase().includes(query)
             || translated('war_league', c.war_league).toLowerCase().includes(query)
             || (reqLeague?.name || '').toLowerCase().includes(query)
-            || (reqLeague?.label || '').toLowerCase().includes(query);
+            || (reqLeague?.label || '').toLowerCase().includes(query)
+            || clanTypeLabel(c.clan_type).toLowerCase().includes(query);
     });
     visible.sort((a, b) => compareSortValues(
         clanSort.key,
@@ -2556,7 +2570,9 @@ function renderClansTable(visible) {
             } else if (f.key === 'location') {
                 td.textContent = translated('locations', val) || '—';
             } else if (f.key === 'clan_type') {
-                td.textContent = clanTypeLabel(val);
+                const typeChip = clanTypeChip(val);
+                if (typeChip) td.append(typeChip);
+                else td.textContent = '—';
             } else if (f.key === 'war_frequency') {
                 td.textContent = warFreqLabel(val);
             } else if (f.key === 'war_win_streak' && val > 0) {
@@ -2642,6 +2658,13 @@ function buildClanRequirementRow(clan) {
     ));
 
     row.append(items);
+
+    const typeChip = clanTypeChip(clan.clan_type);
+    if (typeChip) {
+        const typeGroup = element('div', null, 'cs-clan-strip-group');
+        typeGroup.append(element('span', '加入类型', 'cs-clan-strip-label'), typeChip);
+        row.append(typeGroup);
+    }
     return row;
 }
 
@@ -3049,6 +3072,99 @@ async function openWarDialogForClans(clanTags, title = '关注部落 · 当前�
     }
 }
 
+function buildWarMembersTable(war, members, icons) {
+    if (!members.length) {
+        return element('p', '暂无成员出刀数据', 'placeholder cs-war-empty');
+    }
+    const attackSlots = Math.max(
+        1,
+        Number(war.attacks_per_member || 0),
+        ...members.map(m => (m.attacks || []).length),
+    );
+    const tableWrap = element('div', null, 'table-wrap cs-war-table-wrap');
+    const tbl = element('table', null, 'data-table cs-table cs-war-table');
+    tbl.classList.toggle('is-single-atk', attackSlots === 1);
+
+    const colgroup = element('colgroup');
+    colgroup.append(
+        element('col', null, 'col-war-pos'),
+        element('col', null, 'col-war-member'),
+        element('col', null, 'col-war-count'),
+    );
+    for (let i = 0; i < attackSlots; i++) {
+        colgroup.append(element('col', null, 'col-war-atk'));
+    }
+    tbl.append(colgroup);
+
+    const thead = element('thead');
+    const htr = element('tr');
+    htr.append(
+        element('th', '#', 'col-war-pos'),
+        element('th', '成员', 'align-left col-war-member'),
+        element('th', '出刀数', 'col-war-count'),
+    );
+    for (let i = 0; i < attackSlots; i++) {
+        const label = i === 0 ? '第一刀' : i === 1 ? '第二刀' : `第${i + 1}刀`;
+        htr.append(element('th', label, 'align-left col-war-atk'));
+    }
+    thead.append(htr);
+
+    const tbody = element('tbody');
+    for (const m of members) {
+        const tr = element('tr');
+
+        const posTd = element('td', null, 'col-war-pos');
+        posTd.append(element('span', `#${m.map_position}`, 'cs-war-pos'));
+        tr.append(posTd);
+
+        const memberTd = element('td', null, 'align-left col-war-member');
+        const who = element('div', null, 'cs-war-member-cell');
+        const thSrc = icons.town_hall?.[String(m.town_hall)];
+        if (thSrc) who.append(imgEl(thSrc, 'th-sm', `TH${m.town_hall}`));
+        const nameEl = element('strong', m.name, 'cs-war-member-name');
+        nameEl.title = m.name;
+        who.append(nameEl);
+        memberTd.append(who);
+        tr.append(memberTd);
+
+        const used = (m.attacks || []).length;
+        const statusCls = used >= war.attacks_per_member ? 'win' : used > 0 ? 'streak' : 'tie';
+        const countTd = element('td', null, 'col-war-count');
+        countTd.append(element('span', `${used}/${war.attacks_per_member} 刀`, `cs-pill ${statusCls}`));
+        tr.append(countTd);
+
+        for (let i = 0; i < attackSlots; i++) {
+            const atkTd = element('td', null, 'align-left col-war-atk');
+            const atk = (m.attacks || [])[i];
+            if (!atk) {
+                atkTd.append(element('span', '—', 'muted cs-war-atk-empty'));
+            } else {
+                const chip = element('div', null, `cs-war-atk${atk.stars >= 3 ? ' stars-3' : ''}`);
+                chip.append(element('span', `#${atk.defender_position}`, 'cs-war-atk-pos'));
+                const dTh = icons.town_hall?.[String(atk.defender_town_hall)];
+                if (dTh) chip.append(imgEl(dTh, 'th-sm', `TH${atk.defender_town_hall}`));
+                const defName = element('span', atk.defender_name, 'cs-war-atk-name');
+                defName.title = atk.defender_name;
+                chip.append(defName);
+                const result = element('span', null, 'cs-war-atk-result');
+                result.append(
+                    imgEl(`/search_icons/war/${Math.min(3, Math.max(0, atk.stars))}star.png`, 'star-img', `${atk.stars}星`),
+                    element('strong', `${atk.destruction}%`, 'cs-war-atk-pct'),
+                );
+                chip.append(result);
+                atkTd.append(chip);
+            }
+            tr.append(atkTd);
+        }
+
+        tbody.append(tr);
+    }
+
+    tbl.append(thead, tbody);
+    tableWrap.append(tbl);
+    return tableWrap;
+}
+
 function renderWarResults(res, subText) {
     const wars = res.wars || [];
     byId('war-sub').textContent = `${subText} · ${wars.length} 场对战`;
@@ -3097,38 +3213,57 @@ function renderWarResults(res, subText) {
         banner.append(makeSide(war.clan, false), center, makeSide(war.opponent, true));
         card.append(banner);
 
-        const membersWrap = element('div', null, 'cs-war-members');
-        for (const m of (war.matched_members || [])) {
-            const row = element('div', null, 'cs-war-member-row');
-            const who = element('div', null, 'cs-war-member-who');
-            who.append(element('span', `#${m.map_position}`, 'cs-war-pos'));
-            const thSrc = icons.town_hall?.[String(m.town_hall)];
-            if (thSrc) who.append(imgEl(thSrc, 'th-sm', `TH${m.town_hall}`));
-            who.append(element('strong', m.name));
-            const used = m.attacks.length;
-            const statusCls = used >= war.attacks_per_member ? 'win' : used > 0 ? 'streak' : 'tie';
-            who.append(element('span', `${used}/${war.attacks_per_member} 刀`, `cs-pill ${statusCls}`));
-            row.append(who);
+        const clanMembers = war.matched_members || [];
+        const allClanCount = (war.clan?.members || []).length;
+        const oppMembers = war.opponent?.members || [];
+        const clanAtks = war.state === 'preparation' ? 0 : (war.clan?.attacks || 0);
+        const oppAtks = war.state === 'preparation' ? 0 : (war.opponent?.attacks || 0);
 
-            const atks = element('div', null, 'cs-war-atks');
-            if (!used) {
-                atks.append(element('span', '尚未出刀', 'muted'));
+        const sideBar = element('div', null, 'cs-war-side-bar');
+        const tabs = element('div', null, 'segmented segmented-sm cs-war-side-tabs');
+        tabs.setAttribute('role', 'tablist');
+        tabs.setAttribute('aria-label', '切换进攻方');
+
+        const makeTab = (sideKey, label, countText) => {
+            const btn = element('button', null, 'seg-btn');
+            btn.type = 'button';
+            btn.setAttribute('role', 'tab');
+            btn.dataset.warSide = sideKey;
+            btn.append(element('span', label), element('span', countText, 'cs-wl-tab-count'));
+            return btn;
+        };
+        const clanTab = makeTab('clan', '我方进攻', `${clanAtks}/${totalAtks}`);
+        const oppTab = makeTab('opponent', '对方进攻', `${oppAtks}/${totalAtks}`);
+        tabs.append(clanTab, oppTab);
+
+        const sideMeta = element('span', '', 'cs-war-side-meta muted');
+        sideBar.append(tabs, sideMeta);
+        card.append(sideBar);
+
+        const tableHost = element('div', null, 'cs-war-table-host');
+        const selectSide = (sideKey) => {
+            const isOpp = sideKey === 'opponent';
+            clanTab.setAttribute('aria-selected', String(!isOpp));
+            clanTab.setAttribute('aria-pressed', String(!isOpp));
+            oppTab.setAttribute('aria-selected', String(isOpp));
+            oppTab.setAttribute('aria-pressed', String(isOpp));
+            card.classList.toggle('is-opponent-view', isOpp);
+            if (isOpp) {
+                sideMeta.textContent = `${war.opponent?.name || '对方'} · ${oppMembers.length} 人`;
+                tableHost.replaceChildren(buildWarMembersTable(war, oppMembers, icons));
             } else {
-                m.attacks.forEach((atk, i) => {
-                    const chip = element('span', null, `cs-war-atk${atk.stars >= 3 ? ' stars-3' : ''}`);
-                    chip.append(document.createTextNode(`第${i + 1}刀 → #${atk.defender_position}`));
-                    const dTh = icons.town_hall?.[String(atk.defender_town_hall)];
-                    if (dTh) chip.append(imgEl(dTh, 'th-sm', `TH${atk.defender_town_hall}`));
-                    chip.append(document.createTextNode(atk.defender_name));
-                    chip.append(imgEl(`/search_icons/war/${Math.min(3, Math.max(0, atk.stars))}star.png`, 'star-img', `${atk.stars}星`));
-                    chip.append(element('strong', `${atk.destruction}%`));
-                    atks.append(chip);
-                });
+                const countDesc = allClanCount && clanMembers.length < allClanCount
+                    ? `已筛选 ${clanMembers.length}/${allClanCount} 人`
+                    : `${clanMembers.length} 人`;
+                sideMeta.textContent = `${war.clan?.name || '我方'} · ${countDesc}`;
+                tableHost.replaceChildren(buildWarMembersTable(war, clanMembers, icons));
             }
-            row.append(atks);
-            membersWrap.append(row);
-        }
-        card.append(membersWrap);
+        };
+        clanTab.onclick = () => selectSide('clan');
+        oppTab.onclick = () => selectSide('opponent');
+        selectSide('clan');
+        card.append(tableHost);
+
         frag.append(card);
     }
     body.replaceChildren(frag);

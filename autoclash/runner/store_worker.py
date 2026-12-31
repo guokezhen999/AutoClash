@@ -24,6 +24,13 @@ def claim(page, account):
     send('finish', status='claimed' if outcome['pending'] else 'empty', message='')
 
 
+def _format_error(exc):
+    if isinstance(exc, ValueError):
+        return str(exc)
+    lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
+    return f'页面未就绪或连接中断（{lines[0][:160]}）' if lines else '页面未就绪或连接中断，请核对商城状态。'
+
+
 def run(job):
     token = extension_token(manual=False, prompt=False)
     with store_window(token) as page:
@@ -37,8 +44,7 @@ def run(job):
             try:
                 claim(page, account)
             except (Error, ValueError) as exc:
-                message = str(exc) if isinstance(exc, ValueError) else '页面未就绪或连接中断，请核对商城状态。'
-                send('finish', status='failed', message=message)
+                send('finish', status='failed', message=_format_error(exc))
                 if page.is_closed():
                     break
 
