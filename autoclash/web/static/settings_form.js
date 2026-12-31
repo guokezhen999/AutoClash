@@ -3,7 +3,7 @@ import {openClanGamesDialog} from './clan_games_view.js';
 import {openHomeArmyDialog} from './home_army_view.js';
 import {checkbox, element} from './api.js';
 import {
-    ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS,
+    ACCOUNT_THRESHOLDS, HOME_MODE_SWITCHES, HOME_SWITCH_DEFS, MAX_INT, NUMBERS, RESOURCES, TASKS,
     advancedSearchSummary, armyStylesIssue, armyUnitsIssue, armyUnitsSummary, clanGamesSummary, getField,
     getMagicItemCatalog, hasConfiguredAdvancedRules, normalizeAdvancedSearch,
     normalizeArmyUnits, normalizeClanGames,
@@ -11,7 +11,7 @@ import {
 
 export function settingsValues(account) {
     const switches = {};
-    for (const key of ['selected', ...Object.keys(TASKS), ...HOME_SWITCH_DEFS.map(def => def.key)]) {
+    for (const key of ['selected', ...Object.keys(TASKS), ...HOME_MODE_SWITCHES, ...HOME_SWITCH_DEFS.map(def => def.key)]) {
         switches[key] = getField(account, key);
     }
     const numbers = {};
@@ -269,13 +269,39 @@ export function renderSettings(
     cgBar.append(cgLeft, cgBtn);
     syncClanGamesBar(currentClanGames);
 
-    const home = section('家乡进攻设置');
-    const options = element('div', null, 'home-options');
-    for (const {key, label} of HOME_SWITCH_DEFS) options.append(toggle(key, label));
-    home.append(
+    const home = section('家乡设置');
+
+    function modeCard(key, title, hint, ...children) {
+        const card = element('div', null, `home-mode-card${switches[key] ? ' is-on' : ''}`);
+        const head = element('div', null, 'home-mode-head');
+        const label = element('label');
+        const input = checkbox(title, switches[key], value => {
+            card.classList.toggle('is-on', value);
+            onSwitch(key, value);
+        });
+        input.disabled = locked;
+        label.append(input, element('span', title, 'home-mode-title'));
+        head.append(label, element('span', hint, 'home-mode-hint'));
+        card.append(head, ...children);
+        return card;
+    }
+
+    const rankedCard = modeCard(
+        'ranked_enabled', '排位战', '优先执行，无需搜索对手',
+        fields(['ranked_battles']),
+    );
+    const regularCard = modeCard(
+        'regular_enabled', '普通家乡进攻', '排位战后执行，完成后请求援兵',
         fields(['battles', 'max_skips', 'skip_storage_ratio']),
         fields(RESOURCES),
         advBar,
+    );
+
+    const options = element('div', null, 'home-options');
+    for (const {key, label} of HOME_SWITCH_DEFS) options.append(toggle(key, label));
+    home.append(
+        rankedCard,
+        regularCard,
         armyBar,
         cgBar,
         fields(['wall_threshold', 'wall_spend_percent']),
@@ -283,10 +309,13 @@ export function renderSettings(
     );
 
     const battles = home.querySelector('[name=battles]');
+    const rankedBattles = home.querySelector('[name=ranked_battles]');
     function syncBattles(restart) {
-        if (batch && restart && !battles.validity.valid) onNumber('battles', '1');
-        battles.disabled = locked || restart;
-        battles.value = restart ? 1 : numbers.battles;
+        for (const [key, input] of [['battles', battles], ['ranked_battles', rankedBattles]]) {
+            if (batch && restart && !input.validity.valid) onNumber(key, '1');
+            input.disabled = locked || restart;
+            input.value = restart ? 1 : numbers[key];
+        }
     }
     syncBattles(switches.restart_after_deploy);
     container.replaceChildren(tasks, sellItems, buyItems, capital, home);

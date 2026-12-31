@@ -18,8 +18,9 @@ from autoclash.workflows.clan_war import attack_clan_war
 from autoclash.workflows.cwl_medal import check_cwl_medals
 from autoclash.workflows.interrupt import ReconnectedToHome, account_reconnect_scope
 from autoclash.workflows.launcher import recover_home, wait_home
+from autoclash.workflows import reinforcement
 from autoclash.workflows.reinforcement import donate_loop
-from autoclash.workflows.search_opponent import search_opponent
+from autoclash.workflows.search_opponent import attack_ranked, search_opponent
 from autoclash.workflows.sell_magic_item import sell_magic_item
 from autoclash.workflows.upgrade_wall import upgrade_walls
 
@@ -153,6 +154,8 @@ def _format_resources(resources):
 
 def _home(device, settings, report, *, account_name=None, capture=None,
           skip_storage_ratio=None, stats=None, deadline=None):
+    ranked_enabled = bool(settings.get('ranked_enabled', False))
+    regular_enabled = bool(settings.get('regular_enabled', True))
     minimums = {key: settings[key] for key in RESOURCES if settings[key] is not None}
     advanced_search = normalize_advanced_search(settings.get('advanced_search'))
     deploy_units = (
@@ -160,8 +163,11 @@ def _home(device, settings, report, *, account_name=None, capture=None,
         if settings.get('deploy_units') is not None else None
     )
     restart = bool(settings.get('restart_after_deploy'))
-    total = 1 if restart else settings['battles']
+    ranked_total = (1 if restart else settings.get('ranked_battles', 1)) if ranked_enabled else 0
+    regular_total = (1 if restart else settings['battles']) if regular_enabled else 0
     maximum = settings['max_skips']
+    want_donate = bool(settings.get('donate_reinforcements', False))
+    want_request = bool(settings.get('request_reinforcements', True))
     progress = dict(completed_battles=0, skip_count=0)
     record = capture.opponent_recorder(account=account_name, task='home') if capture else None
 
@@ -172,6 +178,7 @@ def _home(device, settings, report, *, account_name=None, capture=None,
     clan_games = normalize_clan_games_config(settings.get('clan_games'))
     clan_games_record = capture.screen_recorder(account=account_name, task='clan_games') if clan_games['enabled'] and capture else None
     clan_games_stop = False
+    need_post_reinforcement = False
 
     def maybe_run_clan_games():
         nonlocal clan_games_stop
@@ -201,6 +208,18 @@ def _home(device, settings, report, *, account_name=None, capture=None,
                 details['resources'] = stats['resources']
         return details
 
+    def flush_deferred_reinforcement():
+        nonlocal need_post_reinforcement
+        if not need_post_reinforcement or not (want_donate or want_request):
+            return
+        need_post_reinforcement = False
+        home_record = (lambda s, img: record('HOME', s, img)) if record else None
+        frame = wait_home(device, timeout=45, record=home_record, zoom_out=True)
+        chat_record = (lambda s, img: record('REINFORCEMENT', s, img)) if record else None
+        reinforcement.handle_reinforcements(
+            device, frame, donate=want_donate, request=want_request, record=chat_record,
+        )
+
     if stats is not None and stats.get('resources') is None:
         refresh_resources()
 
@@ -211,7 +230,66 @@ def _home(device, settings, report, *, account_name=None, capture=None,
     if clan_games['enabled'] and clan_games['mode'] == 'abandon_only':
         maybe_run_clan_games()
 
-    for number in range(1, total + 1):
+    common_kwargs = dict(
+        record=record,
+        event_rewards=settings['event_rewards'],
+        restart_after_deploy=restart,
+    )
+    if deploy_units is not None:
+        common_kwargs['deploy_units'] = deploy_units
+    if settings.get('siege_priority'):
+        common_kwargs['siege_priority'] = settings['siege_priority']
+    if settings.get('army_styles'):
+        common_kwargs['army_styles'] = settings['army_styles']
+
+    ranked_completed = 0
+    ranked_skip_message = None
+    defer_ranked_reinforcement = regular_total > 0
+    for number in range(1, ranked_total + 1):
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        if threshold is not None:
+            frame = upgrade_walls(device, stats.get('resources'), threshold,
+                                  settings['wall_spend_percent'], record=wall_record)
+            if frame is not None:
+                refresh_resources(frame)
+        if clan_games['enabled'] and clan_games['mode'] != 'abandon_only':
+            maybe_run_clan_games()
+        progress['skip_count'] = 0
+        report('running', f'排位战第 {number}/{ranked_total} 场 · 进入排位赛', progress)
+        result = attack_ranked(
+            device, _templates(), **common_kwargs,
+            donate_reinforcements=False if defer_ranked_reinforcement else want_donate,
+            request_reinforcements=False if defer_ranked_reinforcement else want_request,
+        )
+        if result['status'] == 'RANKED_REGISTERED':
+            ranked_skip_message = '排位战已报名（锦标赛筹备中），跳过本轮排位赛'
+            report('log', ranked_skip_message, build_details())
+            break
+        if result['status'] == 'RANKED_COOLDOWN':
+            ranked_skip_message = '排位战进攻需等待，跳过本轮剩余排位赛'
+            report('log', ranked_skip_message, build_details())
+            break
+        if result['status'] == 'RANKED_UNAVAILABLE':
+            ranked_skip_message = '排位战当前不可进攻，跳过本轮排位赛'
+            report('log', ranked_skip_message, build_details())
+            break
+        if result['status'] == 'RECONNECTED':
+            details = build_details(refresh=True)
+            report('log', f'排位战第 {number}/{ranked_total} 场中途掉线重连回营，跳过当前步骤', details)
+            continue
+        if result['status'] != 'DEPLOYED':
+            raise ValueError(f"{result['phase']} · {result['status']} {result.get('reason', '')}")
+        ranked_completed += 1
+        progress['completed_battles'] += 1
+        if defer_ranked_reinforcement:
+            need_post_reinforcement = True
+        details = build_details(refresh=True, increment_attacks=True)
+        res_text = f" · {_format_resources(details.get('resources'))}" if details.get('resources') else ''
+        report('running', f"排位战已回营 · 完成 {ranked_completed}/{ranked_total} 场{res_text}", details)
+
+    regular_completed = 0
+    for number in range(1, regular_total + 1):
         if deadline is not None and time.monotonic() >= deadline:
             break
         if threshold is not None:
@@ -220,42 +298,52 @@ def _home(device, settings, report, *, account_name=None, capture=None,
             if frame is not None:
                 refresh_resources(frame)
         if stats is not None and resources_exceed_ratio(stats.get('resources'), skip_storage_ratio):
+            flush_deferred_reinforcement()
             summary = _format_resources(stats['resources'])
-            message = f'资源储量均 ≥ {skip_storage_ratio}%，跳过剩余家乡进攻（{summary}）'
+            prefix = f'完成 {ranked_completed} 场排位战；' if ranked_completed else ''
+            message = f'{prefix}资源储量均 ≥ {skip_storage_ratio}%，跳过剩余家乡进攻（{summary}）'
             return 'full', message, build_details()
         if clan_games['enabled'] and clan_games['mode'] != 'abandon_only':
             maybe_run_clan_games()
         progress['skip_count'] = 0
-        report('running', f'家乡第 {number}/{total} 场 · 搜索对手', progress)
+        report('running', f'家乡第 {number}/{regular_total} 场 · 搜索对手', progress)
         search_kwargs = dict(
-            record=record, max_skips=maximum,
-            event_rewards=settings['event_rewards'], on_skip=skipped,
-            donate_reinforcements=settings.get('donate_reinforcements', False),
-            request_reinforcements=settings.get('request_reinforcements', True),
-            restart_after_deploy=restart,
+            common_kwargs,
+            max_skips=maximum,
+            on_skip=skipped,
+            donate_reinforcements=want_donate,
+            request_reinforcements=want_request,
             advanced_search=advanced_search,
         )
-        if deploy_units is not None:
-            search_kwargs['deploy_units'] = deploy_units
-        if settings.get('siege_priority'):
-            search_kwargs['siege_priority'] = settings['siege_priority']
-        if settings.get('army_styles'):
-            search_kwargs['army_styles'] = settings['army_styles']
         result = search_opponent(device, minimums, _templates(), **search_kwargs)
         if result['status'] == 'ATTACK_COOLDOWN':
-            return 'skipped', '常规战进攻需等待，已回营，跳过本轮剩余家乡进攻', build_details()
+            flush_deferred_reinforcement()
+            prefix = f'完成 {ranked_completed} 场排位战；' if ranked_completed else ''
+            return 'skipped', f'{prefix}常规战进攻需等待，已回营，跳过本轮剩余家乡进攻', build_details()
         if result['status'] == 'LIMIT':
-            return 'limit', f'换人达到上限，已回营，本轮完成 {number - 1}/{total} 场', progress
+            flush_deferred_reinforcement()
+            prefix = f'完成 {ranked_completed} 场排位战；' if ranked_completed else ''
+            return 'limit', f'{prefix}换人达到上限，已回营，本轮完成 {number - 1}/{regular_total} 场', progress
         if result['status'] == 'RECONNECTED':
             details = build_details(refresh=True)
-            report('log', f'家乡第 {number}/{total} 场中途掉线重连回营，跳过当前步骤', details)
+            report('log', f'家乡第 {number}/{regular_total} 场中途掉线重连回营，跳过当前步骤', details)
             continue
         if result['status'] != 'DEPLOYED':
             raise ValueError(f"{result['phase']} · {result['status']} {result.get('reason', '')}")
+        need_post_reinforcement = False
+        regular_completed += 1
         progress['completed_battles'] += 1
         details = build_details(refresh=True, increment_attacks=True)
         res_text = f" · {_format_resources(details.get('resources'))}" if details.get('resources') else ''
-        report('running', f"已回营 · 完成 {progress['completed_battles']}/{total} 场{res_text}", details)
+        report('running', f"已回营 · 完成 {regular_completed}/{regular_total} 场{res_text}", details)
+
+    flush_deferred_reinforcement()
+    if ranked_total > 0 and regular_total == 0:
+        if ranked_completed == 0 and ranked_skip_message:
+            return 'skipped', ranked_skip_message, build_details()
+        return 'done', f'完成 {ranked_completed} 场排位战', build_details()
+    if ranked_completed > 0:
+        return 'done', f'完成 {ranked_completed} 场排位战、{regular_completed} 场家乡进攻', build_details()
     return 'done', f"完成 {progress['completed_battles']} 场家乡进攻", build_details()
 
 
@@ -553,6 +641,8 @@ def execute_donate(device, queue, emit, capture=None, *, account_directory=None,
 
                 home_settings = dict(
                     account['home'],
+                    ranked_enabled=False,
+                    regular_enabled=True,
                     wall_threshold=None,
                     donate_reinforcements=False,
                     request_reinforcements=False,

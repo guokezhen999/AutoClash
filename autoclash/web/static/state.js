@@ -28,6 +28,7 @@ export const ACCOUNT_THRESHOLDS = ['skip_storage_ratio', 'capital_donate_thresho
 export const NUMBERS = {
     skip_storage_ratio: {label: '满仓跳过 (%)', min: 1, max: 100, required: false, placeholder: '关闭'},
     capital_donate_threshold: {label: '都城币捐献阈值', min: 1, required: false, placeholder: '不捐献'},
+    ranked_battles: {label: '排位场数', min: 1, required: true},
     battles: {label: '目标场数', min: 1, required: true},
     max_skips: {label: '每场最大换人', min: 0, required: true},
     wall_threshold: {label: '城墙升级阈值 (%)', min: 1, max: 100, required: false, placeholder: '关闭'},
@@ -37,6 +38,7 @@ export const NUMBERS = {
     dark_elixir: {label: '最低黑油', min: 0, required: false},
 };
 export const RESOURCES = ['gold', 'elixir', 'dark_elixir'];
+export const HOME_MODE_SWITCHES = ['ranked_enabled', 'regular_enabled'];
 export const HOME_SWITCH_DEFS = [
     {key: 'event_rewards', label: '自动领取活动奖励'},
     {key: 'donate_reinforcements', label: '自动捐献'},
@@ -257,13 +259,18 @@ export function formatResolution(device) {
 
 export function getField(account, key) {
     if (key === 'home') return Boolean(account.home.enabled);
-    if (HOME_SWITCH_DEFS.some(def => def.key === key)) return Boolean(account.home[key]);
+    if (key === 'regular_enabled') return account.home.regular_enabled !== false;
+    if (HOME_MODE_SWITCHES.includes(key) || HOME_SWITCH_DEFS.some(def => def.key === key)) {
+        return Boolean(account.home[key]);
+    }
     return Boolean(account[key]);
 }
 
 export function makeChange(key, value) {
     if (key === 'home') return {home: {enabled: value}};
-    if (HOME_SWITCH_DEFS.some(def => def.key === key)) return {home: {[key]: value}};
+    if (HOME_MODE_SWITCHES.includes(key) || HOME_SWITCH_DEFS.some(def => def.key === key)) {
+        return {home: {[key]: value}};
+    }
     return {[key]: value};
 }
 
@@ -378,14 +385,21 @@ export function accountIssue(account) {
         return '已开启购买，请至少选择一种要购买的魔法物品';
     }
     if (home.enabled) {
-        const advError = advancedSearchIssue(home.advanced_search);
-        if (advError) return advError;
+        const regularEnabled = home.regular_enabled !== false;
+        const rankedEnabled = Boolean(home.ranked_enabled);
+        if (!regularEnabled && !rankedEnabled) {
+            return '已开启家乡，请至少开启排位战或普通家乡进攻';
+        }
         const cgError = clanGamesIssue(home.clan_games);
         if (cgError) return cgError;
         const armyError = armyUnitsIssue(home.deploy_units) || armyStylesIssue(home.army_styles);
         if (armyError) return armyError;
-        if (RESOURCES.every(key => home[key] == null) && !hasActiveAdvancedSearch(home.advanced_search)) {
-            return '已开启家乡进攻，请至少填写一项资源门槛或启用高级条件';
+        if (regularEnabled) {
+            const advError = advancedSearchIssue(home.advanced_search);
+            if (advError) return advError;
+            if (RESOURCES.every(key => home[key] == null) && !hasActiveAdvancedSearch(home.advanced_search)) {
+                return '已开启普通家乡进攻，请至少填写一项资源门槛或启用高级条件';
+            }
         }
     }
     return '';

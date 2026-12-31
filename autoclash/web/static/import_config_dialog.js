@@ -123,7 +123,7 @@ function renderPreview() {
         ),
         summaryRow(
             '家乡策略',
-            `${home.restart_after_deploy ? 1 : home.battles} 场 · 换人 ${home.max_skips} 次 · ${resText}`,
+            `${home.ranked_enabled ? `排位 ${home.restart_after_deploy ? 1 : (home.ranked_battles ?? 1)} 场` : '排位关'} · ${home.regular_enabled !== false ? `普通 ${home.restart_after_deploy ? 1 : home.battles} 场 · 换人 ${home.max_skips} 次 · ${resText}` : '普通关'}`,
         ),
         summaryRow(
             '高级条件',

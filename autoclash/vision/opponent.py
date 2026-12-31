@@ -103,6 +103,18 @@ def _preview(crop, width, include_loot):
     }
 
 
+def _is_searching(frame):
+    return cv2.mean(cv2.inRange(frame[::8, ::8], (218,) * 3, (255,) * 3))[0] > 185
+
+
+def _in_battle(crop):
+    return color_coverage(crop(25, 678, 200, 729), *END_BATTLE_RED) >= 0.65
+
+
+def _scale_point(point, scale):
+    return tuple(round(coord * scale) for coord in point)
+
+
 def inspect_opponent(frame, *, include_loot=False, previous=None):
     scale = frame_scale(frame)
     if scale is None:
@@ -117,11 +129,11 @@ def inspect_opponent(frame, *, include_loot=False, previous=None):
         if include_loot and previous and previous.get('loot') == preview['loot']:
             preview['multiplier'] = previous['multiplier']
         return preview
-    if cv2.mean(cv2.inRange(frame[::8, ::8], (218,) * 3, (255,) * 3))[0] > 185:
+    if _is_searching(frame):
         return {'state': 'SEARCHING'}
     if is_home(frame):
         return {'state': 'HOME'}
-    if color_coverage(crop(25, 678, 200, 729), *END_BATTLE_RED) >= 0.65:
+    if _in_battle(crop):
         return {'state': 'IN_BATTLE'}
     # The disabled regular battle button has a fixed label above a changing timer.
     if (color_coverage(crop(75, 625, 415, 714), (135,) * 3, (195,) * 3) >= 0.65
@@ -131,4 +143,61 @@ def inspect_opponent(frame, *, include_loot=False, previous=None):
         return {'state': 'SEARCH_MENU'}
     if has_text(crop(1369, 775, 1488, 828), '进攻', exact=False):
         return {'state': 'ARMY_CONFIRM'}
+    return {'state': 'UNKNOWN'}
+
+
+def inspect_ranked(frame):
+    """Inspect ranked-battle entry, signup, confirmation, loading, and battle states."""
+    scale = frame_scale(frame)
+    if scale is None:
+        return {'state': 'UNKNOWN'}
+
+    def crop(left, top, right, bottom):
+        return crop_scaled(frame, (left, top, right, bottom), scale)
+
+    if _is_searching(frame):
+        return {'state': 'SEARCHING'}
+    if is_home(frame):
+        return {'state': 'HOME'}
+    if _in_battle(crop):
+        return {'state': 'IN_BATTLE'}
+
+    # Check the "确认进攻" modal before ARMY_CONFIRM because the bottom-right button stays dimmed behind it.
+    if (color_coverage(crop(830, 545, 1090, 645), (0, 155, 60), (130, 255, 230)) >= 0.55
+            and color_coverage(crop(505, 545, 765, 645), (0, 60, 185), (135, 210, 255)) >= 0.65
+            and has_text(crop(700, 210, 900, 270), '确认进攻', exact=False)
+            and has_text(crop(830, 545, 1090, 650), '进攻', exact=False)):
+        return {'state': 'RANKED_ATTACK_CONFIRM', 'confirm_button': _scale_point((960, 600), scale)}
+
+    # Check the "参加一次锦标赛" modal before the attack menu because the left card remains partially visible.
+    signup_btn_hsv = cv2.cvtColor(crop(920, 660, 1265, 760), cv2.COLOR_BGR2HSV)
+    if (color_coverage(signup_btn_hsv, (90, 100, 120), (120, 255, 255)) >= 0.55
+            and has_text(crop(650, 115, 950, 170), '参加一次锦标赛', '锦标赛', exact=False)
+            and has_text(crop(920, 660, 1270, 765), '参加锦标赛', exact=False)):
+        return {'state': 'RANKED_SIGNUP_CONFIRM', 'confirm_button': _scale_point((1095, 712), scale)}
+
+    if has_text(crop(1369, 775, 1488, 828), '进攻', exact=False):
+        return {'state': 'ARMY_CONFIRM', 'attack_button': _scale_point((1413, 803), scale)}
+
+    on_attack_menu = (
+        has_text(crop(620, 555, 770, 610), '排位战', exact=False)
+        or has_text(crop(192, 629, 299, 664), '搜索对手')
+        or (color_coverage(crop(75, 625, 415, 714), (135,) * 3, (195,) * 3) >= 0.65
+            and has_text(crop(162, 623, 326, 665), '进攻需等待'))
+    )
+    if on_attack_menu:
+        btn_hsv = cv2.cvtColor(crop(530, 620, 865, 718), cv2.COLOR_BGR2HSV)
+        if (color_coverage(btn_hsv, (90, 100, 120), (120, 255, 255)) >= 0.50
+                and has_text(crop(530, 618, 860, 722), '参加锦标赛', '报名', exact=False)):
+            return {'state': 'RANKED_SIGNUP', 'button': _scale_point((697, 670), scale)}
+        if (color_coverage(btn_hsv, (12, 120, 160), (32, 255, 255)) >= 0.50
+                and has_text(crop(530, 618, 860, 675), '搜索对手', exact=False)):
+            return {'state': 'RANKED_READY', 'button': _scale_point((697, 670), scale)}
+        if color_coverage(btn_hsv, (0, 0, 80), (179, 35, 210)) >= 0.50:
+            if has_text(crop(530, 618, 860, 722), '已报名', '筹备中', exact=False):
+                return {'state': 'RANKED_REGISTERED'}
+            if has_text(crop(530, 618, 860, 722), '进攻需等待', exact=False):
+                return {'state': 'RANKED_COOLDOWN'}
+        return {'state': 'RANKED_UNAVAILABLE'}
+
     return {'state': 'UNKNOWN'}

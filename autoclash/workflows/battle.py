@@ -530,6 +530,12 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
         if not in_battle_now:
             return False
     state = inspect_opponent(frame)['state']
+    has_preview = state == 'OPPONENT_PREVIEW'
+
+    def _battle_started(current_frame):
+        if has_preview:
+            return inspect_opponent(current_frame)['state'] == 'IN_BATTLE'
+        return destruction_percent(current_frame) is not None
 
     def selected(kind):
         return [name for name, card in cards.items()
@@ -626,7 +632,7 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
         )
         if not in_battle_now:
             return False
-        if not any_deployed and inspect_opponent(frame)['state'] == 'IN_BATTLE':
+        if not any_deployed and _battle_started(frame):
             any_deployed = True
         if record:
             record('BATTLE', dict(state='AFTER_AREA_TAP', point=area_tap), area_frame)
@@ -678,7 +684,7 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
                 )
                 if not in_battle_now:
                     return False
-                if not any_deployed and inspect_opponent(current)['state'] == 'IN_BATTLE':
+                if not any_deployed and _battle_started(current):
                     any_deployed = True
             if selected_unit != name:
                 device.tap(*card.center, jitter=CARD_JITTER, rng=rng)
@@ -700,7 +706,7 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
                         )
                         if not in_battle_now:
                             return False
-                        if not any_deployed and inspect_opponent(current)['state'] == 'IN_BATTLE':
+                        if not any_deployed and _battle_started(current):
                             any_deployed = True
                         if card_faded(current, card):
                             logger.info('%s已耗尽，停止继续放置', name)
@@ -713,7 +719,7 @@ def _deploy_army(device, frame, templates, rng, record, *, event_rewards=False, 
         )
         if not in_battle_now:
             return False
-        if not any_deployed and inspect_opponent(frame)['state'] == 'IN_BATTLE':
+        if not any_deployed and _battle_started(frame):
             any_deployed = True
         if record:
             record('BATTLE', dict(state='AFTER_ROUND', round=round_index,

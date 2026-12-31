@@ -73,9 +73,12 @@ function openDetails(account) {
         detailValue(NUMBERS.capital_donate_threshold.label, account.capital_donate_threshold == null
             ? '不捐献' : account.capital_donate_threshold.toLocaleString('zh-CN')),
     );
+    const rankedBattles = home.restart_after_deploy ? 1 : (home.ranked_battles ?? 1);
+    const regularBattles = home.restart_after_deploy ? 1 : home.battles;
+    const regularEnabled = home.regular_enabled !== false;
     byId('details-strategy').replaceChildren(
-        detailValue(NUMBERS.battles.label, `${home.restart_after_deploy ? 1 : home.battles} 场`),
-        detailValue(NUMBERS.max_skips.label, `${home.max_skips} 次`),
+        detailValue('排位战', home.ranked_enabled ? `${rankedBattles} 场` : '关闭', home.ranked_enabled ? 'is-on' : ''),
+        detailValue('普通家乡进攻', regularEnabled ? `${regularBattles} 场 · 换${home.max_skips}` : '关闭', regularEnabled ? 'is-on' : ''),
         detailValue('满仓跳过', account.skip_storage_ratio == null ? '关闭' : `${account.skip_storage_ratio}%`),
     );
     byId('details-walls').replaceChildren(

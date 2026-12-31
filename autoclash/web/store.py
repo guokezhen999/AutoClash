@@ -30,7 +30,8 @@ RUN_LABELS = {'run': '任务运行', 'scan': '账号检测', 'cwl_medals': '查�
 _ERRORS_ONLY = 2
 _ACCOUNT_CONFIG_COLUMNS = (
     'sell', 'buy', 'sell_items', 'buy_items', 'capital',
-    'home_enabled', 'battles', 'max_skips', 'gold', 'elixir', 'dark_elixir',
+    'home_enabled', 'regular_enabled', 'ranked_enabled', 'ranked_battles',
+    'battles', 'max_skips', 'gold', 'elixir', 'dark_elixir',
     'advanced_search', 'clan_games', 'deploy_units', 'siege_priority', 'army_styles', 'event_rewards',
     'donate_reinforcements', 'request_reinforcements', 'restart_after_deploy',
     'wall_threshold', 'wall_spend_percent',
@@ -59,6 +60,9 @@ _TABLE_MIGRATIONS = {
         ('deploy_units', 'TEXT'),
         ('siege_priority', 'TEXT'),
         ('army_styles', 'TEXT'),
+        ('regular_enabled', 'INTEGER NOT NULL DEFAULT 1'),
+        ('ranked_enabled', 'INTEGER NOT NULL DEFAULT 0'),
+        ('ranked_battles', 'INTEGER NOT NULL DEFAULT 1'),
     ),
     'runs': (
         ('capture_dir', 'TEXT'),
@@ -235,6 +239,9 @@ def _account(row):
                 capital=bool(row['capital']), skip_storage_ratio=row['skip_storage_ratio'],
                 capital_donate_threshold=row['capital_donate_threshold'],
                 home=dict(enabled=bool(row['home_enabled']),
+                regular_enabled=bool(row['regular_enabled']),
+                ranked_enabled=bool(row['ranked_enabled']),
+                ranked_battles=row['ranked_battles'],
                 battles=row['battles'], max_skips=row['max_skips'], gold=row['gold'], elixir=row['elixir'],
                 dark_elixir=row['dark_elixir'],
                 advanced_search=_parse_advanced_search(row['advanced_search']),
@@ -265,6 +272,9 @@ class Store:
                 scan_id TEXT, position INTEGER, selected INTEGER DEFAULT 0, sell INTEGER DEFAULT 0,
                 buy INTEGER DEFAULT 0, sell_items TEXT, buy_items TEXT,
                 capital INTEGER DEFAULT 0, home_enabled INTEGER DEFAULT 0,
+                regular_enabled INTEGER NOT NULL DEFAULT 1,
+                ranked_enabled INTEGER NOT NULL DEFAULT 0,
+                ranked_battles INTEGER NOT NULL DEFAULT 1,
                 skip_storage_ratio INTEGER, capital_donate_threshold INTEGER DEFAULT 25000,
                 battles INTEGER DEFAULT 1, max_skips INTEGER DEFAULT 0, gold INTEGER, elixir INTEGER,
                 dark_elixir INTEGER, advanced_search TEXT, clan_games TEXT, deploy_units TEXT,
@@ -780,7 +790,7 @@ class Store:
             kind = 'run'
             loop_count = start.loop_count
             queue = [
-                dict(account, home=dict(account['home'], battles=1))
+                dict(account, home=dict(account['home'], battles=1, ranked_battles=1))
                 if account['home'].get('restart_after_deploy') else account
                 for account in build_queue(data['accounts'])
             ]

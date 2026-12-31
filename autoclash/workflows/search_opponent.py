@@ -17,7 +17,7 @@ from autoclash.vision.battle_end import (
 )
 from autoclash.vision.disconnect import detect_disconnect
 from autoclash.vision.hud_ocr import is_home
-from autoclash.vision.opponent import inspect_opponent
+from autoclash.vision.opponent import inspect_opponent, inspect_ranked
 from autoclash.workflows._common import CONFIRM_JITTER, END_JITTER, RETURN_JITTER
 from autoclash.workflows.battle import (
     BattleDisconnected,
@@ -46,6 +46,12 @@ NEXT_RETRY_DELAY = 3.0
 ATTACK_JITTER = (18, 14)
 BUTTON_JITTER = (24, 12)
 MENU_DISMISS_POS = (1500, 565)
+
+
+def _dismiss_attack_menu(device, phase, *, record=None):
+    device.tap(*MENU_DISMISS_POS, jitter=BUTTON_JITTER)
+    home_record = (lambda s, img: record(phase, s, img)) if record else None
+    wait_home(device, timeout=10, record=home_record)
 
 
 def exit_preview(device):
@@ -242,9 +248,7 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                     record(phase, observation, frame)
                 if state == 'ATTACK_COOLDOWN':
                     logger.info('常规战进攻需等待，点击右侧空地退出进攻菜单')
-                    device.tap(*MENU_DISMISS_POS, jitter=BUTTON_JITTER)
-                    home_record = (lambda s, img: record(phase, s, img)) if record else None
-                    wait_home(device, timeout=10, record=home_record)
+                    _dismiss_attack_menu(device, phase, record=record)
                     return dict(status='ATTACK_COOLDOWN', phase=phase)
                 # The red end button also appears while the next opponent loads.
                 if state == 'IN_BATTLE' and phase != 'PREVIEW':
@@ -446,5 +450,236 @@ def search_opponent(device, minimums, templates, *, record=None, event_rewards=F
                 return dict(status='TIMEOUT', phase=phase)
             if restart:
                 break
+        if not restart:
+            break
+
+
+def _complete_ranked_signup(device, *, record=None, interrupt_counters=None, confirmed=False):
+    """Confirm the tournament signup dialog, wait for registered status, and dismiss the attack menu."""
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        sleep_jitter(0.45, 0.12)
+        frame = device.screenshot()
+        if frame is None or frame.shape != (900, 1600, 3):
+            return dict(status='UNSUPPORTED_SIZE', phase='SIGNUP')
+        observation = inspect_ranked(frame)
+        state = observation['state']
+        if record:
+            record('SIGNUP', observation, frame)
+        if state == 'RANKED_SIGNUP_CONFIRM' and not confirmed:
+            logger.info('确认参加排位战锦标赛，点击参加锦标赛')
+            device.tap(*observation['confirm_button'], jitter=BUTTON_JITTER)
+            confirmed = True
+            deadline = time.monotonic() + 12
+            continue
+        if state == 'RANKED_REGISTERED':
+            logger.info('排位战已报名（锦标赛筹备中），退出进攻菜单并跳过本轮排位赛')
+            _dismiss_attack_menu(device, 'MENU', record=record)
+            return dict(status='RANKED_REGISTERED', phase='MENU')
+        if state == 'HOME':
+            return dict(status='RANKED_REGISTERED', phase='MENU')
+        if state == 'UNKNOWN':
+            interrupt_record = (lambda s, img: record('SIGNUP', s, img)) if record else None
+            handle_interrupt(
+                device, frame, record=interrupt_record, counters=interrupt_counters,
+                raise_on_reconnect=True,
+            )
+    return dict(status='TIMEOUT', phase='SIGNUP')
+
+
+def attack_ranked(device, templates, *, record=None, event_rewards=False,
+                  restart_after_deploy=False, request_reinforcements=True,
+                  donate_reinforcements=False, deploy_units=None, army_styles=None,
+                  siege_priority=None):
+    """Enter a ranked battle from home (or sign up and skip this round), then reuse home battle deployment."""
+    reconnects = 0
+    interrupt_counters = {}
+    phase_timeouts = {
+        'HOME': 12,
+        'MENU': 10,
+        'CONFIRM': 15,
+        'RANKED_CONFIRM': 15,
+        'BATTLE_LOAD': 60,
+    }
+    while True:
+        phase = 'HOME'
+        committed = False
+        unavailable_streak = 0
+        deadline = time.monotonic() + phase_timeouts[phase]
+        restart = False
+
+        def advance(next_phase):
+            nonlocal phase, deadline, unavailable_streak
+            phase = next_phase
+            unavailable_streak = 0
+            deadline = time.monotonic() + phase_timeouts[phase]
+
+        while time.monotonic() < deadline:
+            frame = device.screenshot()
+            if frame is None or frame.shape != (900, 1600, 3):
+                return dict(status='UNSUPPORTED_SIZE', phase=phase)
+            observation = inspect_ranked(frame)
+            state = observation['state']
+            if record:
+                record(phase, observation, frame)
+
+            if state == 'HOME':
+                if phase == 'HOME':
+                    device.tap(103, 781, jitter=ATTACK_JITTER)
+                    sleep_jitter(0.45, 0.12)
+                    advance('MENU')
+                    continue
+                if phase in ('CONFIRM', 'RANKED_CONFIRM', 'BATTLE_LOAD'):
+                    return dict(status='RETURNED_HOME', phase=phase)
+            elif state == 'RANKED_SIGNUP':
+                if phase in ('HOME', 'MENU'):
+                    logger.info('排位战尚未报名，点击参加锦标赛')
+                    device.tap(*observation['button'], jitter=BUTTON_JITTER)
+                    try:
+                        return _complete_ranked_signup(
+                            device, record=record, interrupt_counters=interrupt_counters,
+                        )
+                    except ReconnectedToHome:
+                        return dict(status='RECONNECTED', phase='SIGNUP')
+            elif state == 'RANKED_SIGNUP_CONFIRM':
+                if phase in ('HOME', 'MENU'):
+                    logger.info('确认参加排位战锦标赛，点击参加锦标赛')
+                    device.tap(*observation['confirm_button'], jitter=BUTTON_JITTER)
+                    try:
+                        return _complete_ranked_signup(
+                            device, record=record, interrupt_counters=interrupt_counters, confirmed=True,
+                        )
+                    except ReconnectedToHome:
+                        return dict(status='RECONNECTED', phase='SIGNUP')
+            elif state == 'RANKED_REGISTERED':
+                if phase in ('HOME', 'MENU'):
+                    logger.info('排位战已报名（锦标赛筹备中），退出进攻菜单并跳过本轮排位赛')
+                    _dismiss_attack_menu(device, 'MENU', record=record)
+                    return dict(status='RANKED_REGISTERED', phase='MENU')
+            elif state == 'RANKED_COOLDOWN':
+                if phase in ('HOME', 'MENU'):
+                    logger.info('排位战进攻需等待，退出进攻菜单并跳过本轮排位赛')
+                    _dismiss_attack_menu(device, 'MENU', record=record)
+                    return dict(status='RANKED_COOLDOWN', phase='MENU')
+            elif state == 'RANKED_UNAVAILABLE':
+                if phase in ('HOME', 'MENU'):
+                    if phase == 'HOME':
+                        advance('MENU')
+                    unavailable_streak += 1
+                    if unavailable_streak >= 2:
+                        logger.info('排位战当前不可进攻，退出进攻菜单并跳过本轮排位赛')
+                        _dismiss_attack_menu(device, 'MENU', record=record)
+                        return dict(status='RANKED_UNAVAILABLE', phase='MENU')
+                    sleep_jitter(0.45, 0.12)
+                    continue
+            elif state == 'RANKED_READY':
+                if phase in ('HOME', 'MENU'):
+                    logger.info('排位战可进攻，点击搜索对手进入军队确认')
+                    device.tap(*observation['button'], jitter=BUTTON_JITTER)
+                    sleep_jitter(0.45, 0.12)
+                    advance('CONFIRM')
+                    continue
+            elif state == 'ARMY_CONFIRM':
+                if phase in ('HOME', 'MENU', 'CONFIRM'):
+                    device.tap(*observation['attack_button'], jitter=BUTTON_JITTER)
+                    sleep_jitter(0.45, 0.12)
+                    advance('RANKED_CONFIRM')
+                    continue
+            elif state == 'RANKED_ATTACK_CONFIRM':
+                if phase in ('HOME', 'MENU', 'CONFIRM', 'RANKED_CONFIRM'):
+                    logger.info('确认排位战进攻，点击进攻！')
+                    device.tap(*observation['confirm_button'], jitter=BUTTON_JITTER)
+                    committed = True
+                    sleep_jitter(0.45, 0.12)
+                    advance('BATTLE_LOAD')
+                    continue
+            elif state == 'SEARCHING':
+                if phase in ('CONFIRM', 'RANKED_CONFIRM'):
+                    committed = True
+                    advance('BATTLE_LOAD')
+                if phase == 'BATTLE_LOAD':
+                    sleep_jitter(0.45, 0.12)
+                    continue
+            elif state == 'IN_BATTLE':
+                if phase != 'BATTLE_LOAD':
+                    advance('BATTLE_LOAD')
+                # Wait briefly so cloud fade-out finishes before zooming and reading cards.
+                sleep_jitter(0.5, 0.1)
+                battle_frame = device.screenshot()
+                if battle_frame is None or battle_frame.shape != (900, 1600, 3):
+                    return dict(status='UNSUPPORTED_SIZE', phase='BATTLE_LOAD')
+                if inspect_ranked(battle_frame)['state'] != 'IN_BATTLE':
+                    continue
+                try:
+                    deploy_once(
+                        device, battle_frame, templates, record=record,
+                        event_rewards=event_rewards,
+                        donate_reinforcements=donate_reinforcements,
+                        request_reinforcements=request_reinforcements,
+                        restart_after_deploy=restart_after_deploy,
+                        deploy_units=deploy_units, army_styles=army_styles,
+                        siege_priority=siege_priority,
+                    )
+                except MissingDeploymentArea as error:
+                    try:
+                        _abort_battle(device, record=record, event_rewards=event_rewards)
+                    except ValueError as abort_error:
+                        return dict(status='DEPLOY_FAILED', phase='BATTLE', reason=str(abort_error))
+                    return dict(status='DEPLOY_FAILED', phase='BATTLE', reason=str(error))
+                except BattleReturnedHome as error:
+                    if error.deployed:
+                        try:
+                            finish_battle(device, record, request_reinforcements=request_reinforcements,
+                                          donate_reinforcements=donate_reinforcements)
+                        except ValueError as failure:
+                            return dict(status='DEPLOY_FAILED', phase='BATTLE', reason=str(failure))
+                        return dict(status='DEPLOYED', phase='BATTLE')
+                    return dict(status='RETURNED_HOME', phase='BATTLE')
+                except BattleDisconnected as error:
+                    try:
+                        consume_reconnect(counters=interrupt_counters)
+                    except ValueError as limit_error:
+                        return dict(status='DEPLOY_FAILED', phase='BATTLE', reason=str(limit_error))
+                    reconnects += 1
+                    battle_record = (lambda s, img: record('BATTLE', s, img)) if record else None
+                    reconnected = reconnect(device, frame=error.frame, record=battle_record)
+                    if reconnected != 'HOME':
+                        return dict(status='DEPLOY_FAILED', phase='BATTLE', reason='掉线重连超时，未能回到家乡')
+                    if error.deployed:
+                        try:
+                            finish_battle(device, record, request_reinforcements=request_reinforcements,
+                                          donate_reinforcements=donate_reinforcements)
+                        except ValueError as failure:
+                            return dict(status='DEPLOY_FAILED', phase='BATTLE', reason=str(failure))
+                        return dict(status='DEPLOYED', phase='BATTLE')
+                    return dict(status='RECONNECTED', phase='BATTLE')
+                except ValueError as error:
+                    return dict(status='DEPLOY_FAILED', phase='BATTLE', reason=str(error))
+                return dict(status='DEPLOYED', phase='BATTLE')
+
+            unavailable_streak = 0
+            if state == 'UNKNOWN' or phase in ('MENU', 'CONFIRM', 'RANKED_CONFIRM'):
+                interrupt_record = (lambda s, img: record(phase, s, img)) if record else None
+                try:
+                    if handle_interrupt(
+                        device, frame, record=interrupt_record, counters=interrupt_counters,
+                        raise_on_reconnect=phase != 'HOME',
+                    ) is not None:
+                        if committed:
+                            return dict(status='RECONNECTED', phase=phase)
+                        restart = True
+                        break
+                except ReconnectedToHome:
+                    if committed:
+                        return dict(status='RECONNECTED', phase=phase)
+                    reconnects += 1
+                    count, cap = reconnect_retry_status(reconnects)
+                    logger.info('排位战进入中途掉线重连已回到家乡，重新开始排位战流程（第 %d/%d 次重连）',
+                                count, cap)
+                    restart = True
+                    break
+            sleep_jitter(0.45, 0.12)
+        else:
+            return dict(status='TIMEOUT', phase=phase)
         if not restart:
             break

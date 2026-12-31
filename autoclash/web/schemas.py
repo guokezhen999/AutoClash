@@ -97,6 +97,9 @@ class ArmyStyle(SiegePreferences):
 
 class Home(SiegePreferences):
     enabled: bool = False
+    regular_enabled: bool = True
+    ranked_enabled: bool = False
+    ranked_battles: Positive = 1
     battles: Positive = 1
     max_skips: Count = 0
     gold: Optional[Count] = None

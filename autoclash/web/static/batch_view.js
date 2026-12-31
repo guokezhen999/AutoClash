@@ -3,7 +3,7 @@ import {accountLabel, accountName} from './account_names.js';
 import {setDrawerHeader, showDrawer} from './drawer.js';
 import {renderSettings, settingsValues} from './settings_form.js';
 import {
-    ACCOUNT_THRESHOLDS, HOME_SWITCH_DEFS, MAX_INT, NUMBERS,
+    ACCOUNT_THRESHOLDS, HOME_MODE_SWITCHES, HOME_SWITCH_DEFS, MAX_INT, NUMBERS,
     advancedSearchIssue, armyStylesIssue, armyUnitsIssue, clanGamesIssue, normalizeAdvancedSearch,
     normalizeArmyUnits, normalizeClanGames,
 } from './state.js';
@@ -37,6 +37,7 @@ function buildPayload() {
         sell_items: [...(draft.sell_items || [])],
         buy_items: [...(draft.buy_items || [])],
     };
+    for (const key of HOME_MODE_SWITCHES) home[key] = draft.switches[key];
     for (const {key} of HOME_SWITCH_DEFS) home[key] = draft.switches[key];
     for (const [key, meta] of Object.entries(NUMBERS)) {
         const target = ACCOUNT_THRESHOLDS.includes(key) ? changes : home;
