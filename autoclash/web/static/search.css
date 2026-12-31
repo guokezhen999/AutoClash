@@ -919,22 +919,36 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     gap: 8px;
 }
 .cs-player-banner .cs-detail-title,
-.cs-player-banner .cs-profile-id {
+.cs-player-banner .cs-profile-id,
+.cs-clan-banner .cs-detail-title,
+.cs-clan-banner .cs-profile-id {
     flex: 1;
     min-width: 0;
 }
-.cs-player-name-row {
+.cs-player-name-row,
+.cs-clan-name-row {
     flex-wrap: nowrap;
     justify-content: space-between;
     gap: 12px;
     width: 100%;
 }
-.cs-player-name-main {
+.cs-player-name-main,
+.cs-clan-name-main {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
     min-width: 0;
     flex: 1 1 auto;
+}
+.cs-clan-top-actions {
+    margin-left: auto;
+    flex: none;
+    flex-wrap: nowrap;
+}
+.cs-clan-top-actions button {
+    flex: none;
+    white-space: nowrap;
 }
 .cs-player-name-main h3 {
     min-width: 0;
@@ -1089,7 +1103,7 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     margin-bottom: 0;
 }
 .cs-clan-stats {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(215px, (100% - 30px) / 4)), 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .cs-stat-box {
     display: flex;
@@ -1540,11 +1554,87 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     font-size: 13px;
     line-height: 1.65;
     color: var(--ink-soft);
-    margin: 0 0 16px;
+    margin: 0 0 12px;
+}
+.cs-clan-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    padding: 10px 14px;
+    margin-bottom: 10px;
+    border-radius: var(--radius);
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+}
+.cs-clan-strip-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    flex: none;
+}
+.cs-clan-strip-items {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.cs-clan-strip-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-left: auto;
+    flex: none;
+}
+.cs-clan-strip-actions button {
+    height: 30px;
+    padding: 0 11px;
+    font-size: 12.5px;
+}
+.cs-clan-icon-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+}
+.cs-clan-icon-item img {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+    flex: none;
+}
+.cs-clan-icon-item strong {
+    font-weight: 650;
+}
+.cs-capital-section {
+    margin-top: 14px;
+    padding-top: 14px;
+}
+.cs-capital-head-main {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+}
+.cs-section-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.cs-section-head-actions button {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
 }
 .cs-district-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
     gap: 8px;
 }
 .cs-district-card {
@@ -1558,6 +1648,23 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     border: 1px solid var(--line);
     font-size: 12.5px;
 }
+.cs-district-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+.cs-district-name span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cs-district-icon {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    flex: none;
+}
 .cs-district-card strong {
     padding: 1px 7px;
     border-radius: 999px;
@@ -1565,6 +1672,7 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     color: var(--accent);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
+    flex: none;
 }
 .cs-modal-table-wrap { max-height: 440px; border: 1px solid var(--line); border-radius: var(--radius) }
 
@@ -2596,6 +2704,9 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
 }
 @media (max-width: 680px) {
     .cs-player-stats-primary { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    .cs-clan-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    .cs-clan-name-row { flex-wrap: wrap }
+    .cs-clan-strip-actions { margin-left: 0; width: 100% }
     .main-nav { gap: 0 }
     .main-nav .nav-link { font-size: 13px; padding-inline: 4px }
     .cs-unit-tiles { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)) }
@@ -2704,4 +2815,91 @@ body:has(.cs-tab:not([hidden]) > .cs-table-panel) {
     padding: 10px 18px;
     border-top: 1px solid var(--line);
     background: var(--surface-subtle);
+}
+
+/* Player Clan History Section */
+.cs-clan-history-empty {
+    margin: 4px 0 0;
+    font-size: 13px;
+}
+.cs-clan-history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.cs-clan-history-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+.cs-clan-history-row.is-current {
+    border-color: var(--accent-border);
+    background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+}
+.cs-clan-history-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+}
+.cs-clan-history-badge {
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+    flex: none;
+}
+.cs-clan-history-badge.is-placeholder {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--line);
+    color: var(--ink-muted);
+    font-size: 14px;
+    font-weight: 600;
+}
+.cs-clan-history-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1;
+}
+.cs-clan-history-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.cs-clan-history-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    font-size: 12px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+}
+.cs-clan-history-local {
+    color: var(--accent);
+    font-weight: 500;
+}
+.cs-clan-history-actions {
+    flex: none;
+}
+@media (max-width: 680px) {
+    .cs-clan-history-row {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .cs-clan-history-actions {
+        align-self: flex-end;
+    }
 }

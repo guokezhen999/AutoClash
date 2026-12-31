@@ -10,7 +10,8 @@ from typing import Any
 ICONS_DIR = Path(__file__).resolve().parents[1] / 'web' / 'static' / 'search_icons'
 APK_ICONS_DIR = Path(__file__).resolve().parents[2] / 'res' / 'apk' / 'icons'
 APK_ICON_FOLDERS = (
-    'army', 'leagueTier', 'warLeague', 'builderLeague', 'capitalLeague', 'playerLabels', 'clanLabels', 'halls',
+    'army', 'leagueTier', 'warLeague', 'builderLeague', 'capitalLeague',
+    'playerLabels', 'clanLabels', 'halls', 'uiIcons',
 )
 
 DEFAULT_PLAYER_GROUPS = (
@@ -151,6 +152,7 @@ _APK_CATEGORIES = {
     '英雄': 'heroes', '兵种与攻城机器': 'troops', '英雄装备': 'equipments',
     '超级兵种': 'super_troops', '夜世界英雄': 'builder_heroes', '夜世界兵种': 'builder_troops',
     '战宠': 'pets', '法术': 'spells', '大本营': 'town_hall', '建筑大师大本营': 'builder_hall',
+    '都城之巅': 'capital_peak', '都城子城区大本营': 'district_hall', '通用 UI 图标': 'ui_icons',
     '玩家联赛': 'league_tier', '部落战联赛': 'war_league', '夜世界联赛': 'builder_league',
     '都城联赛': 'capital_league', '玩家标签': 'player_labels', '部落标签': 'clan_labels',
     '地区': 'locations', '都城子城区': 'districts', '成就': 'achievements',
@@ -298,7 +300,7 @@ def icon_map() -> dict[str, dict[str, str]]:
     """Build URL mapping for bundled static icons so the frontend can gracefully degrade when missing."""
     icons: dict[str, dict[str, str]] = {key: {} for key in (
         'heroes', 'troops', 'super_troops', 'pets', 'spells', 'equipments', 'builder_heroes',
-        'builder_troops', 'town_hall', 'builder_hall', 'capital_peak', 'league',
+        'builder_troops', 'town_hall', 'builder_hall', 'capital_peak', 'district_hall', 'ui_icons', 'league',
     )}
     for key, files in _APK_FILES.items():
         icons[key] = {
@@ -331,7 +333,7 @@ def icon_map() -> dict[str, dict[str, str]]:
     for lvl in range(1, 15):
         url = _static_icon_url(f'clan/capitalPeak/Capital_Hall{lvl}.png')
         if url:
-            icons['capital_peak'][str(lvl)] = url
+            icons['capital_peak'].setdefault(str(lvl), url)
     league_dir = ICONS_DIR / 'league'
     if league_dir.is_dir():
         for f in league_dir.glob('*.png'):

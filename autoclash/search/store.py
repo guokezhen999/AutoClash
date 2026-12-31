@@ -525,11 +525,131 @@ class SearchStore:
             'SELECT 1 FROM clan_follows WHERE tag=? AND id=?', (tag, expected_id),
         ).fetchone() is not None
 
+    def _record_player_clan_observation(
+        self,
+        player_tag: str,
+        clan_tag: str | None,
+        clan_name: str | None,
+        clan_badge_url: str | None,
+        role: str | None,
+        observed_at: str,
+    ) -> None:
+        try:
+            p_tag = normalize_tag(player_tag)
+        except ValueError:
+            return
+        c_tag: str | None = None
+        if clan_tag:
+            try:
+                c_tag = normalize_tag(clan_tag)
+            except ValueError:
+                c_tag = None
+        c_name = (clan_name or '').strip()
+        c_badge = (clan_badge_url or '').strip() or None
+        c_role = (role or '').strip() or None
+
+        open_row = self.db.execute(
+            '''SELECT id, clan_tag, clan_name, clan_badge_url, role, last_seen_at
+               FROM player_clan_history
+               WHERE player_tag=? AND left_at IS NULL
+               ORDER BY id DESC LIMIT 1''',
+            (p_tag,),
+        ).fetchone()
+
+        if c_tag is None:
+            if open_row is not None:
+                self.db.execute(
+                    'UPDATE player_clan_history SET left_at=? WHERE player_tag=? AND left_at IS NULL',
+                    (observed_at, p_tag),
+                )
+            return
+
+        if open_row is not None and open_row['clan_tag'] == c_tag:
+            next_name = c_name or open_row['clan_name']
+            next_badge = c_badge or open_row['clan_badge_url']
+            next_role = c_role or open_row['role']
+            next_last = max(open_row['last_seen_at'], observed_at) if open_row['last_seen_at'] else observed_at
+            self.db.execute(
+                '''UPDATE player_clan_history
+                   SET clan_name=?, clan_badge_url=?, role=?, last_seen_at=?
+                   WHERE id=?''',
+                (next_name, next_badge, next_role, next_last, open_row['id']),
+            )
+            return
+
+        if open_row is not None:
+            self.db.execute(
+                'UPDATE player_clan_history SET left_at=? WHERE player_tag=? AND left_at IS NULL',
+                (observed_at, p_tag),
+            )
+        self.db.execute(
+            '''INSERT INTO player_clan_history(
+                   player_tag, clan_tag, clan_name, clan_badge_url, role,
+                   first_seen_at, last_seen_at, left_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)''',
+            (p_tag, c_tag, c_name, c_badge, c_role, observed_at, observed_at),
+        )
+
+    def _close_departed_clan_members(self, clan_tag: str, roster: list[str], observed_at: str) -> None:
+        clean_clan = normalize_tag(clan_tag)
+        valid_tags: list[str] = []
+        for raw in roster:
+            try:
+                valid_tags.append(normalize_tag(raw))
+            except ValueError:
+                continue
+        if valid_tags:
+            placeholders = ','.join('?' for _ in valid_tags)
+            self.db.execute(
+                f'''UPDATE player_clan_history SET left_at=?
+                    WHERE clan_tag=? AND left_at IS NULL AND player_tag NOT IN ({placeholders})''',
+                (observed_at, clean_clan, *valid_tags),
+            )
+        else:
+            self.db.execute(
+                'UPDATE player_clan_history SET left_at=? WHERE clan_tag=? AND left_at IS NULL',
+                (observed_at, clean_clan),
+            )
+
+    def player_clan_history(self, tag: str) -> list[dict[str, Any]]:
+        clean = normalize_tag(tag)
+        rows = self.db.execute(
+            '''SELECT h.id, h.player_tag, h.clan_tag,
+                      COALESCE(NULLIF(h.clan_name, ''), c.name, '') AS clan_name,
+                      COALESCE(NULLIF(h.clan_badge_url, ''), c.badge_url) AS clan_badge_url,
+                      h.role, h.first_seen_at, h.last_seen_at, h.left_at,
+                      CASE WHEN c.updated_at IS NOT NULL THEN 1 ELSE 0 END AS clan_in_db,
+                      CASE WHEN c.updated_at IS NOT NULL THEN c.level ELSE NULL END AS clan_level,
+                      CASE WHEN f.id IS NOT NULL THEN 1 ELSE 0 END AS clan_followed
+               FROM player_clan_history h
+               LEFT JOIN clans c ON c.tag = h.clan_tag
+               LEFT JOIN clan_follows f ON f.tag = h.clan_tag
+               WHERE h.player_tag = ?
+               ORDER BY (h.left_at IS NULL) DESC, h.last_seen_at DESC, h.id DESC''',
+            (clean,),
+        ).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            item['is_current'] = item['left_at'] is None
+            item['clan_in_db'] = bool(item['clan_in_db'])
+            item['clan_followed'] = bool(item['clan_followed'])
+            result.append(item)
+        return result
+
     def _save_profile(self, player: dict[str, Any], now: str) -> dict[str, Any]:
         text = json.dumps(player.get('payload') or {}, ensure_ascii=False)
         values = {**player, 'updated_at': now, 'payload_id': payload_id(self.db, text)}
         self.db.execute(_SAVE_PROFILE, values)
         self.db.execute(_SAVE_HISTORY, values)
+        self._record_player_clan_observation(
+            player['tag'],
+            player.get('clan_tag'),
+            player.get('clan_name'),
+            player.get('clan_badge_url'),
+            player.get('role'),
+            now,
+        )
         return values
 
     def refresh_player_groups(
@@ -682,6 +802,27 @@ class SearchStore:
             )
             if not changed.rowcount:
                 return None
+            member_summary = (normalized.get('payload') or {}).get('member_summary')
+            if isinstance(member_summary, list):
+                roster_tags: list[str] = []
+                for member in member_summary:
+                    if not isinstance(member, dict) or not member.get('tag'):
+                        continue
+                    try:
+                        m_tag = normalize_tag(member['tag'])
+                    except ValueError:
+                        continue
+                    roster_tags.append(m_tag)
+                    self._record_player_clan_observation(
+                        m_tag,
+                        tag,
+                        normalized.get('name'),
+                        normalized.get('badge_url'),
+                        member.get('role'),
+                        now,
+                    )
+                if len(set(roster_tags)) == len(roster_tags) and len(roster_tags) == int(normalized.get('member_count') or 0):
+                    self._close_departed_clan_members(tag, roster_tags, now)
             if record_snapshot and not lookup_only:
                 self.db.execute(_SAVE_CLAN_SNAPSHOT, {
                     **normalized, 'snapshot_date': snap_date, 'payload_json': payload_str, 'recorded_at': now,
@@ -728,6 +869,8 @@ class SearchStore:
                    SELECT ?, tag FROM players WHERE tag=? AND updated_at IS NOT NULL''',
                 ((clean_clan, tag) for tag in tags),
             )
+            if roster is not None:
+                self._close_departed_clan_members(clean_clan, tags, now)
 
     def clan_member_tags(self, clan_tag: str) -> list[str]:
         rows = self.db.execute('SELECT tag FROM clan_members WHERE clan_tag=?', (normalize_tag(clan_tag),))

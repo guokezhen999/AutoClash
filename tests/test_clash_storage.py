@@ -179,6 +179,49 @@ class SearchMigrationTest(unittest.TestCase):
             self.assertEqual((latest['error_count'], len(latest['errors'])), (51, 50))
             self.assertEqual(store.get_meta('auto_daily_sync'), '0')
 
+    def test_v7_upgrade_backfills_player_clan_history(self):
+        v7_path = self.path.with_name('v7.sqlite3')
+        with closing(SearchStore(v7_path)) as store:
+            store.db.executescript("""
+                DROP TABLE player_clan_history;
+                INSERT INTO clans(tag, name, level, badge_url, payload_json, created_at, updated_at)
+                VALUES (
+                    '#C11', 'Alpha', 18, 'https://api-assets.clashofclans.com/badges/a.png',
+                    '{"member_summary":[{"tag":"#MEM","name":"Mem","role":"admin"}]}',
+                    '2026-01-01T00:00:00+00:00', '2026-01-05T00:00:00+00:00'
+                );
+                INSERT INTO player_snapshots(tag, group_type, snapshot_date, name, clan_tag, clan_name, recorded_at) VALUES
+                    ('#P11', 'my_player', '2026-01-01', 'P11', '#C11', 'Alpha', '2026-01-01T10:00:00+00:00'),
+                    ('#P11', 'my_player', '2026-01-02', 'P11', '#C11', 'Alpha', '2026-01-02T10:00:00+00:00'),
+                    ('#P11', 'my_player', '2026-01-03', 'P11', '#C22', 'Beta', '2026-01-03T10:00:00+00:00'),
+                    ('#P11', 'my_player', '2026-01-04', 'P11', NULL, NULL, '2026-01-04T10:00:00+00:00');
+                INSERT INTO players(tag, name, clan_tag, clan_name, clan_badge_url, role, updated_at) VALUES
+                    ('#P11', 'P11', '#C11', 'Alpha', 'https://api-assets.clashofclans.com/badges/a.png', 'coLeader', '2026-01-06T10:00:00+00:00');
+                PRAGMA user_version = 7;
+            """)
+        with closing(SearchStore(v7_path)) as store:
+            self.assertEqual(store.db.execute('PRAGMA user_version').fetchone()[0], SCHEMA_VERSION)
+            history = store.player_clan_history('#P11')
+            self.assertEqual(len(history), 3)
+            self.assertEqual(
+                [(h['clan_tag'], h['is_current'], h['first_seen_at'], h['last_seen_at'], h['left_at']) for h in history],
+                [
+                    ('#C11', True, '2026-01-06T10:00:00+00:00', '2026-01-06T10:00:00+00:00', None),
+                    ('#C22', False, '2026-01-03T10:00:00+00:00', '2026-01-03T10:00:00+00:00', '2026-01-04T10:00:00+00:00'),
+                    ('#C11', False, '2026-01-01T10:00:00+00:00', '2026-01-02T10:00:00+00:00', '2026-01-03T10:00:00+00:00'),
+                ],
+            )
+            self.assertTrue(history[0]['clan_in_db'])
+            self.assertEqual(history[0]['clan_level'], 18)
+            self.assertEqual(history[0]['role'], 'coLeader')
+            self.assertFalse(history[1]['clan_in_db'])
+            self.assertEqual(history[2]['clan_badge_url'], 'https://api-assets.clashofclans.com/badges/a.png')
+
+            mem_history = store.player_clan_history('#MEM')
+            self.assertEqual(len(mem_history), 1)
+            self.assertEqual((mem_history[0]['clan_tag'], mem_history[0]['role'], mem_history[0]['is_current']),
+                             ('#C11', 'admin', True))
+
     def test_failed_ddl_and_data_copy_are_rolled_back(self):
         with patch('autoclash.search.schema._create_cleanup_triggers', side_effect=RuntimeError('interrupted')):
             with self.assertRaisesRegex(RuntimeError, 'interrupted'):
@@ -274,3 +317,60 @@ class SharedProfilesTest(unittest.TestCase):
             mixed = self.store.player_trends(group, ['#AAA'], ['heroes.King', 'trophies'], start_date='2026-01-01')
         decode.assert_called_once()
         self.assertEqual([c['series'][0]['values'] for c in mixed['charts']], [[5, 5], [10, 33]])
+
+    def test_player_clan_history_tracks_joins_switches_leaves_rejoins_and_clan_rosters(self):
+        from autoclash.search.normalize import normalize_clan_payload
+
+        def player_in(tag, clan_tag=None, clan_name=None, role=None):
+            raw = {'tag': tag, 'name': tag[1:], 'trophies': 100}
+            if clan_tag:
+                raw['clan'] = {'tag': clan_tag, 'name': clan_name or clan_tag}
+            if role:
+                raw['role'] = role
+            return normalize_player_payload(raw)
+
+        times = [
+            '2026-01-01T10:00:00+00:00',
+            '2026-01-02T10:00:00+00:00',
+            '2026-01-03T10:00:00+00:00',
+            '2026-01-04T10:00:00+00:00',
+            '2026-01-05T10:00:00+00:00',
+            '2026-01-06T10:00:00+00:00',
+            '2026-01-07T10:00:00+00:00',
+        ]
+        with patch('autoclash.search.store._now_iso', side_effect=times):
+            self.store.record_player_lookup(player_in('#AAA', '#C11', 'Alpha', 'member'))
+            self.store.record_player_lookup(player_in('#AAA', '#C11', 'Alpha', 'admin'))
+            self.store.record_player_lookup(player_in('#AAA', '#C22', 'Beta', 'member'))
+            self.store.record_player_lookup(player_in('#AAA', None))
+            self.store.record_player_lookup(player_in('#AAA', '#C11', 'Alpha New', 'coLeader'))
+
+            # Clan lookup records roster member and later marks them departed when missing from full roster.
+            self.store.upsert_clan_data(normalize_clan_payload({
+                'tag': '#C99', 'name': 'Nine', 'clanLevel': 12, 'members': 1,
+                'memberList': [{'tag': '#BBB', 'name': 'Bob', 'role': 'leader'}],
+            }), lookup_only=True)
+            self.store.upsert_clan_data(normalize_clan_payload({
+                'tag': '#C99', 'name': 'Nine', 'clanLevel': 12, 'members': 0,
+                'memberList': [],
+            }), lookup_only=True)
+
+        history = self.store.player_clan_history('#AAA')
+        self.assertEqual(len(history), 3)
+        self.assertEqual(
+            [(h['clan_tag'], h['clan_name'], h['role'], h['is_current'], h['first_seen_at'], h['last_seen_at'], h['left_at']) for h in history],
+            [
+                ('#C11', 'Alpha New', 'coLeader', True, times[4], times[4], None),
+                ('#C22', 'Beta', 'member', False, times[2], times[2], times[3]),
+                ('#C11', 'Alpha', 'admin', False, times[0], times[1], times[2]),
+            ],
+        )
+
+        bob_history = self.store.player_clan_history('#BBB')
+        self.assertEqual(len(bob_history), 1)
+        self.assertEqual(
+            (bob_history[0]['clan_tag'], bob_history[0]['role'], bob_history[0]['is_current'], bob_history[0]['left_at']),
+            ('#C99', 'leader', False, times[6]),
+        )
+        self.assertTrue(bob_history[0]['clan_in_db'])
+        self.assertEqual(bob_history[0]['clan_level'], 12)

@@ -182,7 +182,12 @@ class SearchService:
             player['source'] = 'database'
         player['in_groups'] = self.store.player_groups_for_tag(tag)
         player['clan_in_db'] = bool(player.get('clan_tag') and self.store.has_saved_clan(player['clan_tag']))
+        player['clan_history'] = self.store.player_clan_history(tag)
         return player
+
+    def player_clan_history(self, tag: str) -> dict[str, Any]:
+        clean = normalize_tag(tag)
+        return {'tag': clean, 'clans': self.store.player_clan_history(clean)}
 
     async def lookup_clan(self, tag: str) -> dict[str, Any]:
         tag = normalize_tag(tag)

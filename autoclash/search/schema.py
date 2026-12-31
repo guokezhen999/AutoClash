@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import sqlite3
 import tempfile
+from collections import defaultdict
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
 from autoclash.search.catalog import DEFAULT_PLAYER_GROUPS
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 _SYNC_LOGS = '''CREATE TABLE sync_logs (
     id INTEGER PRIMARY KEY,
@@ -50,6 +52,25 @@ _CWL_WARS = '''CREATE TABLE IF NOT EXISTS cwl_wars (
 _CWL_WARS_INDEX = (
     'CREATE INDEX IF NOT EXISTS idx_cwl_wars_clan_season '
     'ON cwl_wars(clan_tag, season DESC, round_num DESC)'
+)
+
+_PLAYER_CLAN_HISTORY = '''CREATE TABLE IF NOT EXISTS player_clan_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_tag TEXT NOT NULL,
+    clan_tag TEXT NOT NULL,
+    clan_name TEXT NOT NULL DEFAULT '',
+    clan_badge_url TEXT,
+    role TEXT,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    left_at TEXT
+)'''
+
+_PLAYER_CLAN_HISTORY_INDEXES = (
+    'CREATE INDEX IF NOT EXISTS idx_player_clan_history_player '
+    'ON player_clan_history(player_tag, last_seen_at DESC, id DESC)',
+    'CREATE INDEX IF NOT EXISTS idx_player_clan_history_open_clan '
+    'ON player_clan_history(clan_tag, left_at)',
 )
 
 # Only these identifiers are interpolated into write and trend queries.
@@ -140,6 +161,7 @@ _TABLES = (
         PRIMARY KEY(clan_tag, end_time)
     )''',
     _CWL_WARS,
+    _PLAYER_CLAN_HISTORY,
     '''CREATE TABLE IF NOT EXISTS meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -226,6 +248,7 @@ _TABLES = (
 _INDEXES = (
     'CREATE INDEX IF NOT EXISTS idx_war_logs_clan_end ON war_logs(clan_tag, end_time DESC)',
     _CWL_WARS_INDEX,
+    *_PLAYER_CLAN_HISTORY_INDEXES,
     'CREATE INDEX idx_group_members_order ON player_group_members(group_type, id)',
     'CREATE INDEX idx_clan_members_tag ON clan_members(tag)',
     'CREATE INDEX idx_payload_digest ON player_payloads(digest)',
@@ -433,6 +456,169 @@ def _create_clan_follows(db: sqlite3.Connection) -> None:
                        ORDER BY recorded_at DESC''')
 
 
+def _clean_history_tag(raw: object) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().upper()
+    if not cleaned or cleaned in ('#0', '0'):
+        return None
+    return cleaned if cleaned.startswith('#') else f'#{cleaned}'
+
+
+def _parse_history_time(text: str | None) -> datetime | None:
+    if not text:
+        return None
+    cleaned = text.strip()
+    if not cleaned:
+        return None
+    try:
+        dt = datetime.fromisoformat(cleaned)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _snapshot_observed_time(snapshot_date: str | None, recorded_at: str | None) -> tuple[datetime | None, str]:
+    snap_str = (snapshot_date or '').strip()
+    rec_str = (recorded_at or '').strip()
+    snap_dt = _parse_history_time(snap_str)
+    rec_dt = _parse_history_time(rec_str)
+    if rec_dt is not None and (snap_dt is None or abs((rec_dt.date() - snap_dt.date()).days) <= 1):
+        return rec_dt, rec_str
+    if snap_dt is not None:
+        return snap_dt, snap_str
+    if rec_str:
+        return rec_dt, rec_str
+    return None, snap_str
+
+
+def _create_player_clan_history(db: sqlite3.Connection) -> None:
+    """Create player_clan_history and backfill historical stints from local tables."""
+    db.execute(_PLAYER_CLAN_HISTORY)
+    for stmt in _PLAYER_CLAN_HISTORY_INDEXES:
+        db.execute(stmt)
+    if db.execute('SELECT 1 FROM player_clan_history LIMIT 1').fetchone():
+        return
+
+    observations: dict[str, list[tuple[int, float, str, int, str | None, str, str | None, str | None]]] = defaultdict(list)
+
+    def add_obs(
+        player_tag_raw: object,
+        clan_tag_raw: object,
+        clan_name_raw: object,
+        clan_badge_raw: object,
+        role_raw: object,
+        dt: datetime | None,
+        ts_text: str,
+        priority: int,
+    ) -> None:
+        p_tag = _clean_history_tag(player_tag_raw)
+        if not p_tag or not ts_text:
+            return
+        c_tag = _clean_history_tag(clan_tag_raw)
+        c_name = (clan_name_raw or '').strip() if isinstance(clan_name_raw, str) else ''
+        c_badge = (clan_badge_raw or '').strip() or None if isinstance(clan_badge_raw, str) else None
+        c_role = (role_raw or '').strip() or None if isinstance(role_raw, str) else None
+        sort_valid = 1 if dt is not None else 0
+        sort_ts = dt.timestamp() if dt is not None else 0.0
+        observations[p_tag].append((sort_valid, sort_ts, ts_text, priority, c_tag, c_name, c_badge, c_role))
+
+    for row in db.execute('SELECT tag, clan_tag, clan_name, snapshot_date, recorded_at FROM player_snapshots'):
+        dt, ts_text = _snapshot_observed_time(row[3], row[4])
+        add_obs(row[0], row[1], row[2], None, None, dt, ts_text, 0)
+
+    clan_cols = {row[1] for row in db.execute('PRAGMA table_info(clans)')}
+    if {'tag', 'name', 'payload_json', 'updated_at'} <= clan_cols:
+        badge_expr = 'badge_url' if 'badge_url' in clan_cols else 'NULL'
+        for row in db.execute(
+            f'SELECT tag, name, {badge_expr}, payload_json, updated_at FROM clans WHERE updated_at IS NOT NULL'
+        ):
+            clan_tag = _clean_history_tag(row[0])
+            ts_text = (row[4] or '').strip()
+            if not clan_tag or not ts_text:
+                continue
+            dt = _parse_history_time(ts_text)
+            try:
+                payload = json.loads(row[3] or '{}')
+            except ValueError:
+                payload = {}
+            members = payload.get('member_summary') if isinstance(payload, dict) else None
+            if not isinstance(members, list):
+                continue
+            for member in members:
+                if not isinstance(member, dict):
+                    continue
+                add_obs(member.get('tag'), clan_tag, row[1], row[2], member.get('role'), dt, ts_text, 1)
+
+    for row in db.execute(
+        "SELECT tag, clan_tag, clan_name, updated_at FROM player_history "
+        "WHERE updated_at IS NOT NULL AND clan_tag IS NOT NULL AND clan_tag != ''"
+    ):
+        ts_text = (row[3] or '').strip()
+        add_obs(row[0], row[1], row[2], None, None, _parse_history_time(ts_text), ts_text, 2)
+
+    for row in db.execute(
+        'SELECT tag, clan_tag, clan_name, clan_badge_url, role, updated_at FROM players WHERE updated_at IS NOT NULL'
+    ):
+        ts_text = (row[5] or '').strip()
+        add_obs(row[0], row[1], row[2], row[3], row[4], _parse_history_time(ts_text), ts_text, 3)
+
+    rows_to_insert: list[tuple[str, str, str, str | None, str | None, str, str, str | None]] = []
+    for p_tag, items in observations.items():
+        items.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+        stints: list[dict[str, str | None]] = []
+        current: dict[str, str | None] | None = None
+        for _, _, ts_text, _, c_tag, c_name, c_badge, c_role in items:
+            if c_tag:
+                if current is not None and current['clan_tag'] == c_tag:
+                    if c_name:
+                        current['clan_name'] = c_name
+                    if c_badge:
+                        current['clan_badge_url'] = c_badge
+                    if c_role:
+                        current['role'] = c_role
+                    current['last_seen_at'] = ts_text
+                else:
+                    if current is not None:
+                        current['left_at'] = ts_text
+                    current = {
+                        'player_tag': p_tag,
+                        'clan_tag': c_tag,
+                        'clan_name': c_name,
+                        'clan_badge_url': c_badge,
+                        'role': c_role,
+                        'first_seen_at': ts_text,
+                        'last_seen_at': ts_text,
+                        'left_at': None,
+                    }
+                    stints.append(current)
+            elif current is not None:
+                current['left_at'] = ts_text
+                current = None
+        for stint in stints:
+            rows_to_insert.append((
+                stint['player_tag'] or p_tag,
+                stint['clan_tag'] or '',
+                stint['clan_name'] or '',
+                stint['clan_badge_url'],
+                stint['role'],
+                stint['first_seen_at'] or '',
+                stint['last_seen_at'] or '',
+                stint['left_at'],
+            ))
+
+    if rows_to_insert:
+        db.executemany(
+            '''INSERT INTO player_clan_history(
+                   player_tag, clan_tag, clan_name, clan_badge_url, role,
+                   first_seen_at, last_seen_at, left_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+            rows_to_insert,
+        )
+
+
 def initialize(db: sqlite3.Connection, path: Path | None) -> None:
     """Create or migrate the whole schema atomically, including DDL and version changes."""
     db.execute('PRAGMA foreign_keys = ON')
@@ -441,7 +627,7 @@ def initialize(db: sqlite3.Connection, path: Path | None) -> None:
         version = db.execute('PRAGMA user_version').fetchone()[0]
         if version == SCHEMA_VERSION:
             return
-        if version in (1, 2, 3, 4, 5, 6):
+        if version in (1, 2, 3, 4, 5, 6, 7):
             if version == 1:
                 db.execute(_SYNC_LOGS)
             if version < 3:
@@ -456,6 +642,8 @@ def initialize(db: sqlite3.Connection, path: Path | None) -> None:
             if version < 7:
                 db.execute(_CWL_WARS)
                 db.execute(_CWL_WARS_INDEX)
+            if version < 8:
+                _create_player_clan_history(db)
             db.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
             return
         if version != 0:
@@ -482,6 +670,7 @@ def initialize(db: sqlite3.Connection, path: Path | None) -> None:
         _create_player_history(db)
         _create_clan_follows(db)
         _add_history_first_seen(db)
+        _create_player_clan_history(db)
         _create_cleanup_triggers(db)
         if db.execute('PRAGMA foreign_key_check').fetchone() is not None:
             raise RuntimeError('查询数据库迁移后存在无效关联，已取消迁移。')

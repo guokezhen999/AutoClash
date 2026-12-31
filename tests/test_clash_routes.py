@@ -403,6 +403,40 @@ class SearchRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.service.store.get_player('my_player', '#BBB')['note'], 'new')
         await self.request('GET', '/workbench/devices', group='missing', status=404)
 
+    async def test_player_clan_history_route_and_lookup_payload(self):
+        await self.request('PATCH', '/settings', {'min_update_minutes': 0})
+        self.client.get_player = AsyncMock(side_effect=[
+            {'tag': '#AAA', 'name': 'Alice', 'role': 'member', 'clan': {'tag': '#C11', 'name': 'Alpha'}},
+            {'tag': '#AAA', 'name': 'Alice', 'role': 'coLeader', 'clan': {'tag': '#C22', 'name': 'Beta'}},
+        ])
+        self.client.get_clan = AsyncMock(return_value={
+            'tag': '#C11', 'name': 'Alpha', 'clanLevel': 20, 'members': 0, 'memberList': [],
+        })
+        with patch('autoclash.search.store._now_iso', side_effect=[
+            '2026-02-01T10:00:00+00:00',
+            '2026-02-05T10:00:00+00:00',
+            '2026-02-06T10:00:00+00:00',
+        ]):
+            first = await self.request('GET', '/lookup/player', tag='aaa')
+            self.assertEqual([(c['clan_tag'], c['is_current']) for c in first['clan_history']], [('#C11', True)])
+
+            second = await self.request('GET', '/lookup/player', tag='#AAA')
+            self.assertEqual(
+                [(c['clan_tag'], c['is_current'], c['left_at']) for c in second['clan_history']],
+                [('#C22', True, None), ('#C11', False, '2026-02-05T10:00:00+00:00')],
+            )
+            self.assertFalse(second['clan_history'][1]['clan_in_db'])
+
+            # Resolving the historical clan stores it locally and enriches subsequent history queries.
+            await self.request('GET', '/clans/#C11/resolve')
+            history = await self.request('GET', '/history/players/aaa/clans')
+            self.assertEqual(history['tag'], '#AAA')
+            self.assertEqual([c['clan_tag'] for c in history['clans']], ['#C22', '#C11'])
+            self.assertTrue(history['clans'][1]['clan_in_db'])
+            self.assertEqual(history['clans'][1]['clan_level'], 20)
+
+        await self.request('GET', '/history/players/!!/clans', status=422)
+
 
 class ClientAuthTest(unittest.IsolatedAsyncioTestCase):
     async def test_developer_login_shared_across_concurrent_requests(self):

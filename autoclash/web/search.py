@@ -206,6 +206,11 @@ async def search_player_history(request: Request):
     return {'players': _svc(request).store.player_history()}
 
 
+@router.get('/api/search/history/players/{tag}/clans')
+async def search_player_clan_history(request: Request, tag: str):
+    return _svc(request).player_clan_history(tag)
+
+
 @router.post('/api/search/history/players/import')
 async def search_import_recent_players(request: Request, body: RecentPlayersBody):
     _svc(request).store.import_recent_players(body.model_dump()['players'])

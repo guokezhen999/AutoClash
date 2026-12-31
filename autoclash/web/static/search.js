@@ -828,7 +828,7 @@ function localProfileBadge(item) {
 function buildOnlineClanCard(clan, {inline = true} = {}) {
     const card = element('div', null, inline ? 'cs-detail-card' : '');
 
-    const banner = element('div', null, 'cs-profile-banner');
+    const banner = element('div', null, 'cs-profile-banner cs-clan-banner');
     const title = element('div', null, 'cs-detail-title');
 
     const emblem = element('div', null, 'cs-emblem-frame');
@@ -837,30 +837,12 @@ function buildOnlineClanCard(clan, {inline = true} = {}) {
     title.append(emblem);
 
     const idCol = element('div', null, 'cs-profile-id');
-    const nameRow = element('div', null, 'cs-profile-name-row');
-    nameRow.append(element('h3', clan.name || clan.tag), copyTagButton(clan.tag));
-    if (clan.source === 'database') nameRow.append(localProfileBadge(clan));
+    const nameRow = element('div', null, 'cs-profile-name-row cs-clan-name-row');
+    const nameMain = element('div', null, 'cs-clan-name-main');
+    nameMain.append(element('h3', clan.name || clan.tag), copyTagButton(clan.tag));
+    if (clan.source === 'database') nameMain.append(localProfileBadge(clan));
 
-    const metaPills = element('div', null, 'cs-profile-meta-pills');
-    metaPills.append(
-        element('span', `胜 ${clan.war_wins}`, 'cs-pill win'),
-        element('span', `连胜 ${clan.war_win_streak}`, 'cs-pill streak'),
-    );
-    if (clan.public_war_log) {
-        metaPills.append(
-            element('span', `平 ${clan.war_ties}`, 'cs-pill tie'),
-            element('span', `负 ${clan.war_losses}`, 'cs-pill lose'),
-        );
-    }
-    appendClanMeta(metaPills, clan);
-    idCol.append(nameRow, metaPills);
-    title.append(idCol);
-
-    const actions = element('div', null, 'cs-detail-actions');
-    const warBtn = element('button', '查看当前对战');
-    warBtn.type = 'button';
-    warBtn.onclick = () => openWarDialogForClans([clan.tag], `部落 ${clan.name} 当前对战`);
-
+    const actions = element('div', null, 'cs-detail-actions cs-clan-top-actions');
     const followBtn = element('button', clan.followed ? '已关注此部落' : '+ 加入关注部落', clan.followed ? '' : 'primary');
     followBtn.type = 'button';
     followBtn.disabled = Boolean(clan.followed);
@@ -876,18 +858,26 @@ function buildOnlineClanCard(clan, {inline = true} = {}) {
             followBtn.disabled = false;
         }
     };
-    actions.append(warBtn, followBtn);
-    banner.append(title, actions);
+    actions.append(followBtn);
+    nameRow.append(nameMain, actions);
+
+    const metaPills = element('div', null, 'cs-profile-meta-pills');
+    appendClanMeta(metaPills, clan);
+    idCol.append(nameRow);
+    if (metaPills.childElementCount) idCol.append(metaPills);
+    title.append(idCol);
+
+    banner.append(title);
     card.append(banner);
 
     const body = element('div', null, inline ? 'cs-detail-body-pad' : '');
     body.append(buildClanStatsGrid(clan));
     if (clan.description) body.append(element('p', clan.description, 'cs-desc'));
-
-    const districts = clan.payload?.districts || [];
-    if (districts.length) {
-        body.append(buildDistrictsSection(districts));
-    }
+    body.append(
+        buildClanRequirementRow(clan),
+        buildClanWarInfoRow(clan, {showWarLog: Boolean(clan.followed)}),
+        buildCapitalSection(clan),
+    );
 
     const members = clan.payload?.member_summary || [];
     if (members.length) {
@@ -1008,6 +998,116 @@ function buildSectionHead(title, count, maxCount = null) {
     return head;
 }
 
+function buildPlayerClanHistorySection(player) {
+    const sec = element('section', null, 'cs-section cs-clan-history-section');
+    const initial = Array.isArray(player.clan_history) ? player.clan_history : null;
+    const head = buildSectionHead('历史部落', initial ? initial.length : 0);
+    const badge = head.querySelector('.cs-section-badge');
+    if (!initial && badge) badge.textContent = '读取中…';
+    head.append(element('span', '本地追踪记录', 'muted'));
+    sec.append(head);
+
+    const bodyWrap = element('div', null, 'cs-clan-history-body');
+    sec.append(bodyWrap);
+
+    const renderItems = (items) => {
+        if (badge) badge.textContent = `${items.length} 条`;
+        if (!items.length) {
+            bodyWrap.replaceChildren(element('p', '暂无本地追踪到的历史部落记录。', 'muted cs-clan-history-empty'));
+            return;
+        }
+        const list = element('div', null, 'cs-clan-history-list');
+        for (const item of items) {
+            const row = element('div', null, `cs-clan-history-row${item.is_current ? ' is-current' : ''}`);
+
+            const main = element('div', null, 'cs-clan-history-main');
+            if (item.clan_badge_url) {
+                main.append(imgEl(assetUrl(item.clan_badge_url), 'cs-clan-history-badge', item.clan_name || item.clan_tag));
+            } else {
+                const ph = element('span', (item.clan_name || item.clan_tag || '?').slice(0, 1), 'cs-clan-history-badge is-placeholder');
+                ph.setAttribute('aria-hidden', 'true');
+                main.append(ph);
+            }
+
+            const info = element('div', null, 'cs-clan-history-info');
+            const titleRow = element('div', null, 'cs-clan-history-title');
+            const openClan = () => openClanByTag(item.clan_tag, {
+                clanName: item.clan_name || item.clan_tag,
+                inDb: Boolean(item.clan_in_db),
+            });
+            const nameBtn = element('button', item.clan_name || item.clan_tag, 'cs-row-link');
+            nameBtn.type = 'button';
+            nameBtn.title = item.clan_in_db
+                ? `点击查看部落详情 ${item.clan_tag}（已关联本地数据库）`
+                : `点击查看部落详情 ${item.clan_tag}`;
+            nameBtn.onclick = openClan;
+            titleRow.append(nameBtn, element('code', item.clan_tag, 'cs-code-pill'));
+            if (item.clan_level != null) {
+                titleRow.append(element('span', `Lv.${item.clan_level}`, 'cs-lv-pill'));
+            }
+            titleRow.append(element('span', item.is_current ? '当前所在' : '已离开', `cs-pill ${item.is_current ? 'win' : 'tie'}`));
+            if (item.role) {
+                titleRow.append(element('span', roleLabel(item.role), `cs-role-pill ${item.role}`));
+            }
+            info.append(titleRow);
+
+            const meta = element('div', null, 'cs-clan-history-meta');
+            const addTime = (label, iso) => {
+                if (!iso) return;
+                const sp = element('span');
+                sp.append(document.createTextNode(`${label} `), element('time', formatDateTime(iso)));
+                sp.title = formatDateTime(iso, true);
+                meta.append(sp);
+            };
+            addTime('首次记录', item.first_seen_at);
+            if (item.is_current) {
+                if (item.last_seen_at && item.last_seen_at !== item.first_seen_at) {
+                    addTime('最近确认', item.last_seen_at);
+                }
+            } else {
+                if (item.last_seen_at && item.last_seen_at !== item.first_seen_at) {
+                    addTime('最后在队', item.last_seen_at);
+                }
+                addTime('离开记录', item.left_at);
+            }
+            if (item.clan_in_db) {
+                meta.append(element('span', '本地已收录', 'cs-clan-history-local'));
+            }
+            info.append(meta);
+            main.append(info);
+
+            const actions = element('div', null, 'cs-clan-history-actions');
+            const viewBtn = element('button', '查看部落', 'plain op-detail');
+            viewBtn.type = 'button';
+            viewBtn.onclick = openClan;
+            actions.append(viewBtn);
+
+            row.append(main, actions);
+            list.append(row);
+        }
+        bodyWrap.replaceChildren(list);
+    };
+
+    if (initial) {
+        renderItems(initial);
+    } else if (player.tag) {
+        bodyWrap.replaceChildren(element('p', '正在读取本地历史部落记录…', 'muted cs-clan-history-empty'));
+        api(`/search/history/players/${encodeURIComponent(player.tag)}/clans`)
+            .then(res => {
+                if (!sec.isConnected) return;
+                renderItems(res.clans || []);
+            })
+            .catch(err => {
+                if (!sec.isConnected) return;
+                if (badge) badge.textContent = '0 条';
+                bodyWrap.replaceChildren(element('p', `读取历史部落失败：${err.message}`, 'muted cs-clan-history-empty'));
+            });
+    } else {
+        renderItems([]);
+    }
+    return sec;
+}
+
 function buildPlayerDetailNode(player, {inline = false} = {}) {
     const card = element('div', null, inline ? 'cs-detail-card' : '');
     const icons = catalog?.icons || {};
@@ -1106,6 +1206,7 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
     if (player.partial) {
         body.append(element('p', '这条旧记录只保存了部分资料。', 'muted'));
         if (player.trophies != null) body.append(element('p', '奖杯 ' + fmtNum(player.trophies)));
+        body.append(buildPlayerClanHistorySection(player));
         card.append(body);
         return card;
     }
@@ -1452,6 +1553,9 @@ function buildPlayerDetailNode(player, {inline = false} = {}) {
         sec.append(det);
         body.append(sec);
     }
+
+    // Tracked Clan History (local database records)
+    body.append(buildPlayerClanHistorySection(player));
 
     card.append(body);
     return card;
@@ -2480,25 +2584,15 @@ function buildClanStatsGrid(clan) {
     const grid = element('div', null, 'cs-stat-grid cs-clan-stats');
     const icons = catalog?.icons || {};
     const warLeague = clan.war_league;
-    const capitalLeague = clan.payload?.capital_league;
-    const reqInfo = clanRequirementSummary(clan);
     const items = [
         {label: '成员数', val: `${clan.member_count}/50`, icon: '/search_icons/clan/info/memberCount.png'},
         {label: '部落战联赛', val: translated('war_league', warLeague) || '未排名',
             icon: icons.war_league?.[warLeague] || icons.war_league?.Unranked || '/search_icons/clan/info/trophy.png'},
-        {label: '部落积分', val: fmtNum(clan.points), icon: '/search_icons/player/info/legend_trophies.png'},
+        {label: '部落积分', val: fmtNum(clan.points), icon: icons.ui_icons?.Trophy || '/search_icons/player/info/legend_trophies.png'},
         {label: '夜世界积分', val: fmtNum(clan.builder_base_points), icon: '/search_icons/player/info/builder_base_icon.png'},
-        {label: '都城之巅 / 积分', val: `Lv.${clan.capital_peak_level} / ${fmtNum(clan.capital_points)}`, icon: icons.capital_peak?.[String(clan.capital_peak_level)] || ''},
-        {label: '对战频率', val: warFreqLabel(clan.war_frequency), icon: '/search_icons/clan/info/warFrequency.png'},
-        {label: '加入门槛', val: reqInfo.main, sub: reqInfo.sub, title: reqInfo.full, icon: reqInfo.icon},
     ];
-    if (capitalLeague) {
-        items.push({label: '都城联赛', val: translated('capital_league', capitalLeague),
-            icon: icons.capital_league?.[capitalLeague]});
-    }
     for (const it of items) {
         const box = element('div', null, 'cs-stat-box');
-        if (it.title) box.title = it.title;
         if (it.icon) {
             const ic = element('div', null, 'cs-stat-icon');
             ic.append(imgEl(it.icon, '', ''));
@@ -2506,23 +2600,132 @@ function buildClanStatsGrid(clan) {
         }
         const inner = element('div', null, 'cs-stat-content');
         inner.append(element('span', it.label), element('strong', it.val));
-        if (it.sub) inner.append(element('small', it.sub));
         box.append(inner);
         grid.append(box);
     }
     return grid;
 }
 
-function buildDistrictsSection(districts) {
-    const sec = element('section', null, 'cs-section');
-    sec.append(buildSectionHead('部落都城各卫城等级', districts.length));
-    const grid = element('div', null, 'cs-district-grid');
-    for (const d of districts) {
-        const card = element('div', null, 'cs-district-card');
-        card.append(element('span', translated('districts', d.name)), element('strong', `Lv.${d.level}`));
-        grid.append(card);
+function buildClanIconItem(text, iconSrc = '', title = '') {
+    const chip = element('span', null, 'cs-clan-icon-item');
+    if (title) chip.title = title;
+    if (iconSrc) chip.append(imgEl(iconSrc, '', ''));
+    chip.append(element('strong', text));
+    return chip;
+}
+
+function buildClanRequirementRow(clan) {
+    const row = element('div', null, 'cs-clan-strip cs-clan-req-strip');
+    row.append(element('span', '加入门槛', 'cs-clan-strip-label'));
+    const items = element('div', null, 'cs-clan-strip-items');
+    const icons = catalog?.icons || {};
+
+    const th = clan.required_townhall || 1;
+    items.append(buildClanIconItem(`TH${th}`, icons.town_hall?.[String(th)] || '', `需要 ${th} 级大本营`));
+
+    const reqLeague = clanRequiredLeague(clan);
+    if (reqLeague && reqLeague.name !== 'Unranked') {
+        items.append(buildClanIconItem(reqLeague.label, reqLeague.icon, reqLeague.label));
+    } else {
+        items.append(buildClanIconItem(
+            '未排名',
+            icons.league_tier?.Unranked || '/search_icons/league/noLeague.png',
+            '联赛无要求',
+        ));
     }
-    sec.append(grid);
+
+    const bb = Number(clan.required_builder_base_trophies || 0);
+    items.append(buildClanIconItem(
+        bb > 0 ? fmtNum(bb) : '未排名',
+        '/search_icons/player/info/builder_base_icon.png',
+        bb > 0 ? `夜世界 ${fmtNum(bb)} 杯` : '夜世界无要求',
+    ));
+
+    row.append(items);
+    return row;
+}
+
+function buildClanWarInfoRow(clan, {showWarLog = false, warLogCount = 0} = {}) {
+    const row = element('div', null, 'cs-clan-strip cs-clan-war-strip');
+    row.append(element('span', '部落战信息', 'cs-clan-strip-label'));
+
+    const icons = catalog?.icons || {};
+    const items = element('div', null, 'cs-clan-strip-items');
+    items.append(buildClanIconItem(
+        warFreqLabel(clan.war_frequency) || '未设置',
+        icons.ui_icons?.['Clan War'] || '/search_icons/clan/info/warFrequency.png',
+        '对战频率',
+    ));
+    items.append(element('span', `胜 ${clan.war_wins || 0}`, 'cs-pill win'));
+    if (clan.public_war_log) {
+        items.append(
+            element('span', `平 ${clan.war_ties || 0}`, 'cs-pill tie'),
+            element('span', `负 ${clan.war_losses || 0}`, 'cs-pill lose'),
+        );
+    } else {
+        const tieHidden = element('span', '平 —', 'cs-pill tie');
+        tieHidden.title = '对战日志已设为私密';
+        const loseHidden = element('span', '负 —', 'cs-pill lose');
+        loseHidden.title = '对战日志已设为私密';
+        items.append(tieHidden, loseHidden);
+    }
+    items.append(element('span', `连胜 ${clan.war_win_streak || 0}`, 'cs-pill streak'));
+    row.append(items);
+
+    const actions = element('div', null, 'cs-clan-strip-actions');
+    const warBtn = element('button', '查看当前对战', 'primary');
+    warBtn.type = 'button';
+    warBtn.onclick = () => openWarDialogForClans([clan.tag], `${clan.name || clan.tag} 当前对战`);
+    actions.append(warBtn);
+
+    if (showWarLog && clan.public_war_log) {
+        const logBtn = element('button', warLogCount > 0 ? `历史对战 (${warLogCount})` : '历史对战', 'accent-outline');
+        logBtn.type = 'button';
+        logBtn.onclick = () => openWarLogDialog(clan.tag, clan.name);
+        actions.append(logBtn);
+    }
+    row.append(actions);
+    return row;
+}
+
+function buildCapitalSection(clan) {
+    const sec = element('section', null, 'cs-section cs-capital-section');
+    const icons = catalog?.icons || {};
+    const head = element('div', null, 'cs-section-head cs-capital-head');
+    const headMain = element('div', null, 'cs-capital-head-main');
+    headMain.append(element('h4', '都城信息'));
+
+    const capitalLeague = clan.payload?.capital_league;
+    const leagueLabel = capitalLeague ? translated('capital_league', capitalLeague) : '未排名';
+    const leagueIcon = icons.capital_league?.[capitalLeague] || icons.capital_league?.Unranked || '';
+    headMain.append(buildClanIconItem(leagueLabel, leagueIcon, leagueLabel));
+
+    const trophyIcon = icons.ui_icons?.Trophy || '/search_icons/clan/info/trophy.png';
+    headMain.append(buildClanIconItem(fmtNum(clan.capital_points || 0), trophyIcon, '都城积分'));
+
+    head.append(headMain);
+    sec.append(head);
+
+    const rawDistricts = clan.payload?.districts || [];
+    const districts = rawDistricts.length
+        ? rawDistricts
+        : (clan.capital_peak_level > 0 ? [{name: 'Capital Peak', level: clan.capital_peak_level}] : []);
+
+    if (districts.length) {
+        const grid = element('div', null, 'cs-district-grid');
+        for (const d of districts) {
+            const card = element('div', null, 'cs-district-card');
+            const left = element('div', null, 'cs-district-name');
+            const dIcon = d.name === 'Capital Peak'
+                ? icons.capital_peak?.[String(d.level)]
+                : icons.district_hall?.[String(d.level)];
+            if (dIcon) left.append(imgEl(dIcon, 'cs-district-icon', ''));
+            left.append(element('span', translated('districts', d.name)));
+            card.append(left, element('strong', `Lv.${d.level}`));
+            grid.append(card);
+        }
+        sec.append(grid);
+    }
     return sec;
 }
 
@@ -2618,7 +2821,7 @@ function renderClanDetailBody() {
     }
 
     // Profile Banner
-    const banner = element('div', null, 'cs-profile-banner');
+    const banner = element('div', null, 'cs-profile-banner cs-clan-banner');
     const title = element('div', null, 'cs-detail-title');
     const emblem = element('div', null, 'cs-emblem-frame');
     if (clan.badge_url) emblem.append(imgEl(assetUrl(clan.badge_url), '', clan.name));
@@ -2626,37 +2829,12 @@ function renderClanDetailBody() {
     title.append(emblem);
 
     const idCol = element('div', null, 'cs-profile-id');
-    const nameRow = element('div', null, 'cs-profile-name-row');
-    nameRow.append(element('h3', clan.name || clan.tag), copyTagButton(clan.tag));
-    if (activeClanDetail.source === 'database') nameRow.append(localProfileBadge(clan));
-    const badges = element('div', null, 'cs-war-badges');
-    badges.append(
-        element('span', `胜 ${clan.war_wins}`, 'cs-pill win'),
-        element('span', `连胜 ${clan.war_win_streak}`, 'cs-pill streak'),
-    );
-    if (clan.public_war_log) {
-        badges.append(
-            element('span', `平 ${clan.war_ties}`, 'cs-pill tie'),
-            element('span', `负 ${clan.war_losses}`, 'cs-pill lose'),
-        );
-    }
-    appendClanMeta(badges, clan);
-    idCol.append(nameRow, badges);
-    title.append(idCol);
+    const nameRow = element('div', null, 'cs-profile-name-row cs-clan-name-row');
+    const nameMain = element('div', null, 'cs-clan-name-main');
+    nameMain.append(element('h3', clan.name || clan.tag), copyTagButton(clan.tag));
+    if (activeClanDetail.source === 'database') nameMain.append(localProfileBadge(clan));
 
-    const actions = element('div', null, 'cs-detail-actions');
-    const warBtn = element('button', '查看当前对战', 'primary');
-    warBtn.type = 'button';
-    warBtn.onclick = () => openWarDialogForClans([clan.tag], `${clan.name} 当前对战`);
-    actions.append(warBtn);
-
-    if (clan.public_war_log) {
-        const logBtn = element('button', `历史战绩 (${war_log_count})`, 'accent-outline');
-        logBtn.type = 'button';
-        logBtn.onclick = () => openWarLogDialog(clan.tag, clan.name);
-        actions.append(logBtn);
-    }
-
+    const topActions = element('div', null, 'cs-detail-actions cs-clan-top-actions');
     if (!clan.followed) {
         const followBtn = element('button', '+ 关注部落', 'accent-outline');
         followBtn.type = 'button';
@@ -2674,7 +2852,7 @@ function renderClanDetailBody() {
                 followBtn.disabled = false;
             }
         };
-        actions.append(followBtn);
+        topActions.append(followBtn);
     }
 
     const refreshBtn = element('button', '刷新数据');
@@ -2689,28 +2867,36 @@ function renderClanDetailBody() {
             refreshBtn.textContent = '刷新数据';
         }
     };
-    actions.append(refreshBtn);
+    topActions.append(refreshBtn);
+    nameRow.append(nameMain, topActions);
 
-    const colBtn = element('button', '成员筛选列');
-    colBtn.type = 'button';
-    colBtn.onclick = () => openColumnPicker('clan_members', '选择部落成员显示列', () => renderClanDetailBody());
-    actions.append(colBtn);
+    const metaPills = element('div', null, 'cs-profile-meta-pills');
+    appendClanMeta(metaPills, clan);
+    idCol.append(nameRow);
+    if (metaPills.childElementCount) idCol.append(metaPills);
+    title.append(idCol);
 
-    banner.append(title, actions);
+    banner.append(title);
     root.append(banner, buildClanStatsGrid(clan));
     if (clan.description) root.append(element('p', clan.description, 'cs-desc'));
-
-    const districts = clan.payload?.districts || [];
-    if (districts.length) {
-        root.append(buildDistrictsSection(districts));
-    }
+    root.append(
+        buildClanRequirementRow(clan),
+        buildClanWarInfoRow(clan, {showWarLog: true, warLogCount: war_log_count}),
+        buildCapitalSection(clan),
+    );
 
     const sec = element('section', null, 'cs-section');
     const sHead = buildSectionHead(members.some(m => m.partial) ? '部落成员' : '部落成员完整数据', members.length);
+    const sHeadRight = element('div', null, 'cs-section-head-actions');
     if (!members.length) {
         const message = !clan.followed ? '暂无本地成员资料' : '请先点击「更新部落与成员」同步';
-        sHead.append(element('span', message, 'muted'));
+        sHeadRight.append(element('span', message, 'muted'));
     }
+    const colBtn = element('button', '成员筛选列');
+    colBtn.type = 'button';
+    colBtn.onclick = () => openColumnPicker('clan_members', '选择部落成员显示列', () => renderClanDetailBody());
+    sHeadRight.append(colBtn);
+    sHead.append(sHeadRight);
     sec.append(sHead);
 
     if (members.length) {
